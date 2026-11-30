@@ -222,6 +222,17 @@ defineExpose({ focus, resize, getTextarea, setCaret })
   -webkit-text-fill-color: transparent !important;
   text-shadow: none;
   caret-color: var(--sf-ink);
+  /*
+   * 滚动条会占用内容宽度（约 15px），而且 clientWidth 是取整的，
+   * 镜像层再怎么同步都会差零点几像素，长文本换行点一错，光标就跳到下一行。
+   * 直接隐藏滚动条，两层宽度都是父容器的 100%，几何完全一致。
+   */
+  scrollbar-width: none;
+}
+
+.mi-input::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 
 /*

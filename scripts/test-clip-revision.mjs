@@ -453,6 +453,12 @@ try {
   assert.match(composerSource, /\.attach-tray \{[\s\S]*?flex-wrap: nowrap/, '附件 tray 必须单行横滚，加素材时不得上下跳')
   assert.match(mentionMenuSource, /width: auto/, '@ 引用面板宽度必须跟随输入框')
   assert.match(mentionMenuSource, /max-width: min\(380px, calc\(100vw - 24px\)\)/, '@ 引用面板不得超出视口')
+  // 输入框的可见文字画在镜像层，光标画在 textarea：两层只要有 1px 宽度差，长文本换行点就会错开。
+  const mentionInputSource = readFileSync(new URL('../src/components/agent/MentionInput.vue', import.meta.url), 'utf8')
+  assert.match(mentionInputSource, /\.mi-mirror,\s*\n\.mi-input \{[\s\S]*?width: 100%[\s\S]*?padding: 0/, '镜像层与输入层必须共用同一盒模型')
+  assert.match(mentionInputSource, /scrollbar-width: none/, '输入层必须隐藏滚动条，避免出现宽度差导致光标与文字错行')
+  assert.match(mentionInputSource, /\.mi-input::-webkit-scrollbar \{[\s\S]*?width: 0/, 'Chromium 下也要隐藏滚动条')
+  assert.doesNotMatch(mentionInputSource, /mirror\.style\.width/, '不得用取整的 clientWidth 去改镜像层宽度')
   assert.match(composerSource, /if \(!accepted\) return/, '未受理时不得清空 Composer 草稿')
   assert.doesNotMatch(composerSource, /emit\('send', payload\)\s*text\.value = ''/, '发送事件后不得无条件清空')
   assert.match(studioChatSource, /\.then\(\(accepted\) => \{[\s\S]*?acknowledge\(accepted\)[\s\S]*?if \(!accepted\) return[\s\S]*?emit\('consume-pending'\)/, '待发送批次只能在 store 受理后消费')
