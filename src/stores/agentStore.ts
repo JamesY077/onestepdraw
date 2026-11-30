@@ -52,6 +52,7 @@ import {
   selectedClipPrompt,
   stripAgentAnimationBlocks,
 } from '@/features/agent/clipRevision'
+import { buildTemplateStyleContract, STYLE_CONTRACT_MARK } from '@/features/template/styleContract'
 import {
   buildAgentGeneration,
   describeAgentGeneration,
@@ -447,6 +448,13 @@ export const useAgentStore = defineStore('agent', () => {
       if (history[index].role === 'user') return history[index]
     }
     return null
+  }
+
+  /** 当前对话引用的模板包 → 生成时强制对齐的风格约束。 */
+  function templateStyleContractFor(conversation: AgentConversation) {
+    return buildTemplateStyleContract(
+      resolveTemplatePackage(conversation.messages, latestUserMessage(conversation.messages)),
+    )
   }
 
   async function buildContext(
@@ -1034,6 +1042,12 @@ export const useAgentStore = defineStore('agent', () => {
     }
     const built = existing || buildAgentGeneration(call)
     if (!built) return undefined
+    // 本轮引用了模板，或这是模板分镜里的某一镜：生成时强制对齐风格，而不是只靠模型记忆。
+    const latestUser = latestUserMessage(conversation.messages)
+    if ((latestUser?.templates?.length || built.sceneId) && !built.prompt.includes(STYLE_CONTRACT_MARK)) {
+      const styleContract = templateStyleContractFor(conversation)
+      if (styleContract?.prompt) built.prompt = `${styleContract.prompt}\n\n${built.prompt}`
+    }
     if (built.kind === 'video' && conversation.storyboard?.status === 'draft') {
       message.status = 'error'
       message.error = '分镜仍等待确认，本次未发起视频生成。请先在剪辑台确认或修改分镜。'
@@ -1268,6 +1282,8 @@ export const useAgentStore = defineStore('agent', () => {
     const sameStory = !!previous && previous.title === plan.title && previous.brief === plan.brief
     const inheritedReference = userReferences.find((reference) => reference.image)?.image ||
       (sameStory ? previous?.shots.find((shot) => shot.referenceImage)?.referenceImage : undefined)
+    // 逐镜参考图是后面所有镜头的风格种子，必须先把模板风格约束写进提示词。
+    const styleContract = templateStyleContractFor(conversation)
     const pending = plan.shots.filter((shot) => shot.referenceStatus === 'pending')
     await runGenerationQueue(pending, async (shot) => {
       shot.referenceStatus = 'running'
@@ -1277,7 +1293,11 @@ export const useAgentStore = defineStore('agent', () => {
       const generation = buildAgentGeneration({
         name: 'generate_image',
         args: {
-          prompt: `${shot.prompt}\n\n这是用于确认分镜的单张参考图，不要生成组图或添加镜号文字。`,
+          prompt: [
+            styleContract?.prompt || '',
+            shot.prompt,
+            '这是用于确认分镜的单张参考图，不要生成组图或添加镜号文字。',
+          ].filter(Boolean).join('\n\n'),
           aspect_ratio: plan.aspectRatio,
         },
       })
@@ -1666,6 +1686,8 @@ export const useAgentStore = defineStore('agent', () => {
     }
     try {
       production.status = 'running'
+      // 模板风格在每一镜都强制带上，避免逐镜执行到后面只记得剧情、忘了风格。
+      const styleContract = templateStyleContractFor(conversation)
       for (const shot of production.shots) {
         if (pauseIfCancelled()) return
         if (shot.status === 'succeeded' && shot.motionId && shot.clipId) continue
@@ -1691,6 +1713,7 @@ export const useAgentStore = defineStore('agent', () => {
             ? `本镜已有独立工程 motionId=${shot.motionId}、clipId=${shot.clipId}。直接 read_motion_project / write_motion_project 修复并写回完整源码，禁止重复 create_motion_project。`
             : `必须创建独立 HyperFrames 工程并写回完整源码，HTML 中含 ${shot.id} 标记；不得把其他镜号并入本工程。`,
           `本镜脚本：${shot.prompt}`,
+          styleContract?.prompt ? `${styleContract.prompt}\n本镜必须延续这套风格；完成后自查配色、材质、字体与镜头语言是否与模板一致，偏差大就修正再写回。` : '',
           `整片连续性：${production.continuity}`,
           draft?.referenceSvg ? `本镜已确认参考 SVG（作为构图依据，不要重绘用户上传 Logo）：\n${draft.referenceSvg}` : '',
           shot.requiredAssetSources?.length

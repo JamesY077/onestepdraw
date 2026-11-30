@@ -443,6 +443,10 @@ try {
   assert.equal(motionClip.thumbnail, undefined)
   const studioPreviewSource = readFileSync(new URL('../src/components/edit/StudioPreview.vue', import.meta.url), 'utf8')
   const composerSource = readFileSync(new URL('../src/components/agent/AgentComposer.vue', import.meta.url), 'utf8')
+  const agentStoreSource = readFileSync(new URL('../src/stores/agentStore.ts', import.meta.url), 'utf8')
+  assert.match(agentStoreSource, /templateStyleContractFor\(conversation\)/, '生成链路必须带模板风格约束')
+  assert.match(agentStoreSource, /styleContract\?\.prompt \|\| ''/, '逐镜参考图提示词必须先写模板风格')
+  assert.match(agentStoreSource, /styleContract\?\.prompt \? `\$\{styleContract\.prompt\}/, '动画逐镜提示词必须带模板风格')
   const studioChatSource = readFileSync(new URL('../src/components/edit/StudioChat.vue', import.meta.url), 'utf8')
   const mentionMenuSource = readFileSync(new URL('../src/components/agent/MentionMenu.vue', import.meta.url), 'utf8')
   assert.match(composerSource, /\.applied-templates \{[\s\S]*?flex-wrap: nowrap/, '模板 chip 必须单行横滚，不得把输入区撑高')
@@ -832,6 +836,30 @@ try {
   const noImageText = describeTemplates([{ name: '纯文字风格', category: '风格', guide: '只有说明。', images: [] }])
   assert.match(noImageText, /参考图：没有/)
   assert.match(noImageText, /动手前先列出你提取到的视觉特征/)
+
+  // 生成时必须带模板风格约束：图片 / 视频 / 动效三条链路共用同一段文字。
+  const { buildTemplateStyleContract } = await server.ssrLoadModule('/src/features/template/styleContract.ts')
+  const styleContract = buildTemplateStyleContract([
+    { name: papercraft.name, category: papercraft.category, guide: papercraft.guide, images: ['/templates/papercraft/poster.jpg'] },
+  ])
+  assert.match(styleContract.prompt, /【模板风格约束/)
+  assert.match(styleContract.prompt, /纸雕立体书/)
+  assert.match(styleContract.prompt, /1 张模板参考图/)
+  assert.ok(styleContract.prompt.length <= 700, '风格约束必须压到 700 字以内')
+  assert.equal(buildTemplateStyleContract([]), undefined)
+  const noImageContract = buildTemplateStyleContract([
+    { name: '纯文字风格', category: '风格', guide: '风格：只有说明，没有参考图。', images: [] },
+  ])
+  assert.match(noImageContract.prompt, /没有参考图/)
+  const longContract = buildTemplateStyleContract([
+    {
+      name: '长说明',
+      category: '风格',
+      guide: Array.from({ length: 80 }, (_, index) => `配色第 ${index} 条：主色 #123456，强调色 #abcdef。`).join('\n'),
+      images: [],
+    },
+  ])
+  assert.ok(longContract.prompt.length <= 700)
 
   const { OPENMOTION_TEMPLATES } = await server.ssrLoadModule('/src/features/template/openmotionCatalog.ts')
   assert.ok(OPENMOTION_TEMPLATES.length > 0)

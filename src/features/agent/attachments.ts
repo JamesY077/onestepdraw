@@ -301,7 +301,7 @@ export function describeAttachments(
   return `\n\n[用户上传的参考素材]${mentionLine}\n${lines.join('\n')}`
 }
 
-type TemplateLike = {
+export type TemplateLike = {
   id?: string
   name: string
   category: string
