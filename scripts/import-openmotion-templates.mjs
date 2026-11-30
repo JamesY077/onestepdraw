@@ -115,8 +115,15 @@ for (const [id, record] of records) {
 
 templates.sort((a, b) => Number(b.editable) - Number(a.editable) || a.name.localeCompare(b.name, 'zh-CN'))
 
+/** 没有封面、参考视频或可编辑工程的条目无法稳定复现，不进入模板库。 */
+const usableTemplates = templates.filter(
+  (template) =>
+    Boolean(template.cover || template.video || template.editable) &&
+    Boolean(String(template.style || '').trim() || String(template.motionDoc || '').trim() || String(template.summary || '').trim()),
+)
+
 const tags = new Map()
-for (const tpl of templates) {
+for (const tpl of usableTemplates) {
   for (const value of [tpl.useCase, tpl.presentation]) {
     if (!value) continue
     tags.set(value, (tags.get(value) || 0) + 1)
@@ -130,16 +137,26 @@ const header = `/**
  * 来源：OpenMotion（https://github.com/nexu-io/openmotion，Apache-2.0）。
  * 参考视频、品牌、截图与字体的原始权利归各自作者，导出目录不代表重新授权；
  * 每条模板保留 sourceUrl 署名，复刻产物属于独立的再创作。
- * 生成时间：${new Date().toISOString().slice(0, 10)}，共 ${templates.length} 条。
+ * 生成时间：${new Date().toISOString().slice(0, 10)}，共 ${usableTemplates.length} 条。
  */
 import type { OpenMotionTemplate } from './openmotionTypes'
 
-export const OPENMOTION_TEMPLATES: OpenMotionTemplate[] = `
+export const OPENMOTION_TEMPLATES_RAW: OpenMotionTemplate[] = `
+
+const footer = `
+
+/** 模板库只保留「有视觉依据」的条目：封面、参考视频或可编辑工程至少有一个，并且有风格/动效说明。 */
+export const OPENMOTION_TEMPLATES = OPENMOTION_TEMPLATES_RAW.filter(
+  (template) =>
+    Boolean(template.cover || template.video || template.editable) &&
+    Boolean(template.style?.trim() || template.motionDoc?.trim() || template.summary?.trim()),
+)
+`
 
 fs.writeFileSync(
   path.join(root, 'src/features/template/openmotionCatalog.ts'),
-  `${header}${JSON.stringify(templates, null, 2)}\n`,
+  `${header}${JSON.stringify(usableTemplates, null, 2)}\n${footer}`,
 )
 
-console.log(`导出 ${templates.length} 条模板（可编辑工程 ${templates.filter((t) => t.editable).length} 条）`)
+console.log(`导出 ${usableTemplates.length} 条模板（可编辑工程 ${usableTemplates.filter((t) => t.editable).length} 条）`)
 console.log('标签分布：', Object.fromEntries([...tags.entries()].sort((a, b) => b[1] - a[1])))

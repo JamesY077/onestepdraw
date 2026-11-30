@@ -444,6 +444,11 @@ try {
   const studioPreviewSource = readFileSync(new URL('../src/components/edit/StudioPreview.vue', import.meta.url), 'utf8')
   const composerSource = readFileSync(new URL('../src/components/agent/AgentComposer.vue', import.meta.url), 'utf8')
   const studioChatSource = readFileSync(new URL('../src/components/edit/StudioChat.vue', import.meta.url), 'utf8')
+  const mentionMenuSource = readFileSync(new URL('../src/components/agent/MentionMenu.vue', import.meta.url), 'utf8')
+  assert.match(composerSource, /\.applied-templates \{[\s\S]*?flex-wrap: nowrap/, '模板 chip 必须单行横滚，不得把输入区撑高')
+  assert.match(composerSource, /\.attach-tray \{[\s\S]*?flex-wrap: nowrap/, '附件 tray 必须单行横滚，加素材时不得上下跳')
+  assert.match(mentionMenuSource, /width: auto/, '@ 引用面板宽度必须跟随输入框')
+  assert.match(mentionMenuSource, /max-width: min\(380px, calc\(100vw - 24px\)\)/, '@ 引用面板不得超出视口')
   assert.match(composerSource, /if \(!accepted\) return/, '未受理时不得清空 Composer 草稿')
   assert.doesNotMatch(composerSource, /emit\('send', payload\)\s*text\.value = ''/, '发送事件后不得无条件清空')
   assert.match(studioChatSource, /\.then\(\(accepted\) => \{[\s\S]*?acknowledge\(accepted\)[\s\S]*?if \(!accepted\) return[\s\S]*?emit\('consume-pending'\)/, '待发送批次只能在 store 受理后消费')
@@ -767,6 +772,37 @@ try {
   assert.equal(templateStore.applied.length, 2)
   assert.match(templateStore.applied[1].guide, /不包含原仓库的第三方角色/)
   templateStore.clearApplied()
+
+  const papercraft = BUILTIN_TEMPLATES.find((item) => item.id === 'pc-papercraft')
+  assert.ok(papercraft, 'papercraft 模板应已入库')
+  assert.equal(papercraft.category, 'Code Video')
+  assert.match(papercraft.guide, /纸雕立体书/)
+  assert.match(papercraft.guide, /死哑光/)
+  assert.ok(existsSync(new URL(`../public${papercraft.poster}`, import.meta.url)))
+  for (const reference of papercraft.references || []) {
+    assert.ok(existsSync(new URL(`../public${reference}`, import.meta.url)), `缺少参考图 ${reference}`)
+  }
+  templateStore.applyBuiltin(papercraft)
+  assert.equal(templateStore.applied[0].images.length, 1 + (papercraft.references || []).length)
+  assert.match(describeTemplates(templateStore.applied), /ID pc-papercraft/)
+  assert.match(describeTemplates(templateStore.applied), /没有可复制的工程文件/)
+  templateStore.clearApplied()
+
+  const { OPENMOTION_TEMPLATES } = await server.ssrLoadModule('/src/features/template/openmotionCatalog.ts')
+  assert.ok(OPENMOTION_TEMPLATES.length > 0)
+  assert.ok(!OPENMOTION_TEMPLATES.some((item) => item.id === 'motion-orbit-launch'))
+  assert.ok(
+    OPENMOTION_TEMPLATES.every((item) => Boolean(item.cover || item.video || item.editable)),
+    'OpenMotion 模板必须至少有一项视觉依据',
+  )
+
+  const { buildAgentSystemPrompt } = await server.ssrLoadModule('/src/features/agent/prompt.ts')
+  const prompt = buildAgentSystemPrompt({ mode: 'create', automation: 'auto', creativeEngine: 'animation' })
+  assert.match(prompt, /禁止.*需要我继续吗/)
+  assert.match(prompt, /完全模式：所有未定细节按推荐值自行决定/)
+  assert.match(prompt, /整片用新模板重做/)
+  const chatPrompt = buildAgentSystemPrompt({ mode: 'chat', automation: 'default' })
+  assert.match(chatPrompt, /「要不要继续」不是需要拍板的问题/)
 
   const { BUILTIN_DISTILLED_SKILLS } = await server.ssrLoadModule('/src/features/skill/library/builtin.ts')
   const { MAX_ACTIVE_SKILLS } = await server.ssrLoadModule('/src/stores/skillStore.ts')

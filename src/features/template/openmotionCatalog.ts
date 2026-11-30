@@ -9,7 +9,7 @@
  */
 import type { OpenMotionTemplate } from './openmotionTypes'
 
-export const OPENMOTION_TEMPLATES: OpenMotionTemplate[] = [
+export const OPENMOTION_TEMPLATES_RAW: OpenMotionTemplate[] = [
   {
     "id": "motion-a28f0e5d-aa8b-45a7-87f9-9afcac65a09b",
     "name": "免费语音输入",
@@ -7555,3 +7555,13 @@ export const OPENMOTION_TEMPLATES: OpenMotionTemplate[] = [
     "files": []
   }
 ]
+
+/**
+ * 模板库只保留「有视觉依据」的条目：封面、参考视频或可编辑工程至少有一个，
+ * 并且有风格/动效说明。缺这些的条目无法稳定复现，宁可不展示。
+ */
+export const OPENMOTION_TEMPLATES = OPENMOTION_TEMPLATES_RAW.filter(
+  (template) =>
+    Boolean(template.cover || template.video || template.editable) &&
+    Boolean(template.style?.trim() || template.motionDoc?.trim() || template.summary?.trim()),
+)

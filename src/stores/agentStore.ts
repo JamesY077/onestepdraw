@@ -90,7 +90,7 @@ import { useEditProjectStore } from '@/stores/editProjectStore'
 import { useMotionStore } from '@/stores/motionStore'
 import { useChatModeStore, type AutomationMode, type ConversationMode, type CreativeEngineMode } from '@/stores/chatModeStore'
 import type { EditProject } from '@/types/edit'
-import { runAgentHarness } from '@/features/agent/harness'
+import { runAgentHarness, stopsWithContinueQuestion } from '@/features/agent/harness'
 import { recoverInterruptedMessage } from '@/features/agent/recovery'
 import {
   createAnimationStoryboardImage,
@@ -2702,6 +2702,21 @@ export const useAgentStore = defineStore('agent', () => {
           onToolEnd: ({ call, step, result, error }) => {
             recordToolEnd(assistant, call, step, result, error)
             conversation.updatedAt = Date.now()
+          },
+          // 模型把「要不要继续」抛回用户时自动续跑，与提示词里的硬规则双保险。
+          shouldNudge: (text) => {
+            if (/```onestep-ask/.test(text)) return false
+            const planPending = Boolean(assistant.run?.plan?.some((item) => item.status !== 'completed'))
+            // 逐镜请求只负责当前这一镜，不能把「S05 要不要接着做」当成同一任务续跑，
+            // 否则会和宿主的下一镜队列重复建工程。
+            const singleShot = /只制作这一镜/.test(targetUser?.content || '')
+            return stopsWithContinueQuestion(text) && (planPending || (conversation.automation === 'auto' && !singleShot))
+          },
+          onNudge: ({ attempt }) => {
+            const note = `检测到回复停在半途，已自动继续执行（${attempt}）。`
+            assistant.logs = [assistant.logs, note].filter(Boolean).join('\n')
+            conversation.updatedAt = Date.now()
+            schedulePersist()
           },
         })
 

@@ -51,7 +51,7 @@ function event(payload) {
 
 try {
   const { streamAgentChat, AgentApiError } = await server.ssrLoadModule('/src/api/agent.ts')
-  const { runAgentHarness, AgentHarnessError, compactAgentMessages } = await server.ssrLoadModule('/src/features/agent/harness.ts')
+  const { runAgentHarness, AgentHarnessError, compactAgentMessages, stopsWithContinueQuestion } = await server.ssrLoadModule('/src/features/agent/harness.ts')
   const { AGENT_NATIVE_TOOLS, agentToolsForMode } = await server.ssrLoadModule('/src/features/agent/toolDefinitions.ts')
   const { normalizeAgentTimelineOps, normalizeAgentCreativeHandoff } = await server.ssrLoadModule('/src/features/agent/tools.ts')
   const { executeMotionTool, applyMotionEdits } = await server.ssrLoadModule('/src/features/agent/motionTools.ts')
@@ -193,6 +193,30 @@ try {
   assert.equal(streamRequests[1].at(-3).tool_calls.length, 2)
   assert.equal(streamRequests[1].at(-2).tool_call_id, 'read')
   assert.equal(streamRequests[1].at(-1).tool_call_id, 'edit')
+
+  // 模型用「需要我接着做就说一声」收尾时，不结束本轮，自动带提示续跑。
+  let nudgeRequests = 0
+  const nudged = await runAgentHarness({
+    messages: [{ role: 'user', content: '把整片按新模板重做' }],
+    tools: AGENT_NATIVE_TOOLS,
+    signal: new AbortController().signal,
+    shouldNudge: (text) => stopsWithContinueQuestion(text),
+    stream: async () => {
+      nudgeRequests += 1
+      if (nudgeRequests === 1) {
+        return { content: 'S04 已完成。需要我接着做 S05 就说一声。', toolCalls: [], finishReason: 'stop' }
+      }
+      return { content: 'S05 已完成，全片收尾。', toolCalls: [], finishReason: 'stop' }
+    },
+    executeTool: async () => ({}),
+    onDelta: () => {},
+    onReasoning: () => {},
+  })
+  assert.equal(nudgeRequests, 2)
+  assert.equal(nudged.steps, 2)
+  assert.ok(nudged.messages.some((message) => /不要等待用户确认/.test(String(message.content || ''))))
+  assert.equal(stopsWithContinueQuestion('```onestep-ask\n{"question":"选哪个"}\n```'), false)
+  assert.equal(stopsWithContinueQuestion('全片已完成，5 个镜头都已写回。'), false)
 
   // 业务异常不是 Turn 异常：错误结果回注，模型下一 Step 可解释或修正。
   let recoveredRequest

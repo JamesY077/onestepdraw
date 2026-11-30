@@ -17,6 +17,27 @@ const MAX_TRUNCATION_RETRIES = 2
 const MAX_STREAM_RETRIES = 3
 /** 纯文本达到输出上限时自动续写的次数。 */
 const MAX_TEXT_CONTINUATIONS = 2
+/** 模型把「是否继续」抛回给用户时，最多自动续跑几次。 */
+const MAX_TASK_NUDGES = 2
+
+/** 检测「停在半途还问用户要不要继续」的收尾句。 */
+export function stopsWithContinueQuestion(text: string): boolean {
+  const tail = text.trim().slice(-400)
+  if (!tail) return false
+  if (/onestep-ask/.test(tail)) return false
+  // 真的收尾时（全部镜头已完成 / 都做完了）允许出现「要改就说一声」，不续跑。
+  if (/(已经|已)?(全部|所有|全部镜头|全片|整片|每一步).{0,10}(完成|做完|就绪|收尾|搞定)/.test(tail)) return false
+  return /(需要|要|让|等)(我|你)?\s*(继续|接着|往下)/.test(tail)
+    || /(要不要|是否)\s*(我)?\s*(继续|接着)/.test(tail)
+    || /(说|告诉|通知)\s*(我)?\s*(一|1)?\s*(声|下)/.test(tail)
+    || /(你|您)\s*(确认|点头|回复).{0,12}(我|后)?.{0,8}(继续|开始|做)/.test(tail)
+}
+
+const TASK_NUDGE_HINT = [
+  '[内部提示] 你刚才把「是否继续」抛回给用户，但这一轮还没有完成。',
+  '不要等待用户确认：从第一个未完成步骤直接继续，直到任务完成或遇到真实阻塞。',
+  '不要重复已完成步骤，也不要再问「要不要继续」。',
+].join('')
 
 const TRUNCATION_HINT = [
   '[内部提示] 上一次回复在工具参数完成前达到输出上限被截断，那个不完整的调用没有执行。',
@@ -85,6 +106,10 @@ export interface AgentHarnessOptions {
   onStepRetry?: (info: { reason: 'interrupted' | 'truncated' | 'network' | 'context'; attempt: number }) => void
   onToolStart?: (call: AgentToolCall, step: number) => void
   onToolEnd?: (event: AgentHarnessToolEvent) => void
+  /** 模型停在半个任务上（例如问「要不要继续」）时，返回 true 直接续跑。 */
+  shouldNudge?: (text: string) => boolean
+  nudgeText?: string
+  onNudge?: (info: { attempt: number }) => void
 }
 
 export interface AgentHarnessResult {
@@ -319,6 +344,7 @@ export async function runAgentHarness(options: AgentHarnessOptions): Promise<Age
   const messages = [...options.messages]
   const tools = options.tools || []
   const completedToolIds = new Set<string>()
+  let taskNudges = 0
 
   // 持续执行到模型给出最终答复或用户主动停止，不按固定步数截断已确认任务。
   for (let step = 1; ; step += 1) {
@@ -390,7 +416,15 @@ export async function runAgentHarness(options: AgentHarnessOptions): Promise<Age
       ...(calls.length ? { tool_calls: asModelToolCalls(calls) } : {}),
     })
 
-    if (!calls.length) return { messages, steps: step }
+    if (!calls.length) {
+      if (taskNudges < MAX_TASK_NUDGES && options.shouldNudge?.(content || '') && !options.signal.aborted) {
+        taskNudges += 1
+        options.onNudge?.({ attempt: taskNudges })
+        messages.push({ role: 'user', content: options.nudgeText || TASK_NUDGE_HINT })
+        continue
+      }
+      return { messages, steps: step }
+    }
     // 不限制单步工具数量与生成次数：模型可以按任务需要连续调用，
     // 只保留用户主动停止、参数截断和重复调用 ID 的保护。
     // 默认顺序执行：创作工具包含付费任务与项目写入，不能声明为并发安全。

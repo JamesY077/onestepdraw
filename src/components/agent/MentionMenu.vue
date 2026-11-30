@@ -105,7 +105,9 @@ defineExpose({ hasItems })
 <style scoped>
 .mention-menu {
   z-index: 60;
-  width: min(380px, calc(100vw - 32px));
+  /* 宽度跟随输入框，绝不超过可视区，避免引用面板把剪辑台撑出横向滚动。 */
+  width: auto;
+  max-width: min(380px, calc(100vw - 24px));
   max-height: 320px;
   overflow: auto;
   padding: 6px;

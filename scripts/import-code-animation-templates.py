@@ -729,6 +729,13 @@ def main() -> int:
         if not guide:
             skipped.append(style["code"])
             continue
+        # 源素材里的参考图路径（<skill>/docs/styles/...）在模板库里不存在，
+        # 直接写进 guide 会让模型去找一个不存在的文件；统一改成封面说明。
+        guide = re.sub(
+            r"(?m)^.*(?:<skill>|docs/styles/).*$",
+            "参考图见本模板封面与随附静帧。",
+            guide,
+        )
         if len(guide) < 160:
             # 原素材有些条目只有一句母题，补一句用法，避免模型无从下手。
             guide += (

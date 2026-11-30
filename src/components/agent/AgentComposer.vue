@@ -1092,11 +1092,13 @@ defineExpose({ focus })
 .applied-templates {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  /* 单行横向滚动：加模板只增加这一行里的条目，不改变输入区高度。 */
+  flex-wrap: nowrap;
   gap: 5px;
-  max-height: 78px;
   margin: 8px 12px 0;
-  overflow-y: auto;
+  padding-bottom: 1px;
+  overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: thin;
 }
 
@@ -1307,9 +1309,13 @@ defineExpose({ focus })
 
 .attach-tray {
   display: flex;
-  flex-wrap: wrap;
+  /* 附件同样只占固定高度的一行，横向滚动，避免添加素材时对话区上下跳动。 */
+  flex-wrap: nowrap;
   gap: 6px;
-  padding: 9px 12px 0;
+  padding: 9px 12px 1px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
 }
 
 .attach-chip {

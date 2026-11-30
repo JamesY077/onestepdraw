@@ -1,5 +1,6 @@
 import type { BuiltinTemplate, TemplateCategory } from './types'
 import wallstreetExplainerGuide from './guides/wallstreet-explainer.md?raw'
+import papercraftGuide from './guides/papercraft.md?raw'
 import { GIF_FACTORY_CATEGORIES, GIF_FACTORY_TEMPLATES } from './gifFactory'
 
 /**
@@ -36,6 +37,24 @@ export const EXTRA_TEMPLATES: BuiltinTemplate[] = [
       '/templates/wallstreet/chart.jpg',
     ],
     guide: wallstreetExplainerGuide,
+  },
+  {
+    id: 'pc-papercraft',
+    code: 'PC1',
+    name: '纸雕立体书',
+    nameEn: 'Pop-up Papercraft',
+    category: 'Code Video',
+    categoryEn: 'Code Video',
+    demo: '任何题材：把产品、城市、基地或故事做成一本从内部看过去的立体纸雕书；可附参考图、品牌色与必须出现的元素。',
+    poster: '/templates/papercraft/poster.jpg',
+    still: true,
+    generated: false,
+    references: [
+      '/templates/papercraft/reference-space-station.jpg',
+      '/templates/papercraft/reference-city-rain.jpg',
+      '/templates/papercraft/reference-reef.jpg',
+    ],
+    guide: papercraftGuide,
   },
   ...GIF_FACTORY_TEMPLATES,
 ]

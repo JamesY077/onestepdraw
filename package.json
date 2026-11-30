@@ -8,10 +8,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "test": "npm run test:clip-revision && npm run test:agent-harness && npm run test:motion",
+    "test": "npm run test:clip-revision && npm run test:agent-harness && npm run test:motion && npm run test:templates",
     "test:clip-revision": "node scripts/test-clip-revision.mjs",
     "test:agent-harness": "node scripts/test-agent-harness.mjs",
     "test:motion": "node scripts/test-motion.mjs",
+    "test:templates": "node scripts/audit-templates.mjs",
     "preview": "vite preview",
     "serve": "node server/local/server.mjs",
     "start": "npm run build && npm run serve",
