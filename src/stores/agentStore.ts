@@ -1466,7 +1466,7 @@ export const useAgentStore = defineStore('agent', () => {
     try {
       await sendMessage(
         `只重做分镜 ${shotId}，其他镜号、脚本和时长必须原样保留。修改意见：${note}\n` +
-        `请调用 prepare_storyboard 返回完整分镜，只修改 ${shotId} 的 prompt（动画同时重写该镜 reference_svg）；宿主会保留其他镜头参考图，并只重做 ${shotId} 的参考图。不得生成正式视频、创建工程或渲染。\n\n${describeStoryboardPlan(plan)}`,
+        `调用 prepare_storyboard 时 shots 只放 ${shotId} 一镜（不要重发其他镜头的 prompt 或 SVG，宿主会沿用原镜头），只改这一镜的 prompt；动画同时重写该镜 reference_svg。不得生成正式视频、创建工程或渲染。\n\n${describeStoryboardPlan(plan)}`,
         {
           conversationId: conversation.id,
           mode: 'create',

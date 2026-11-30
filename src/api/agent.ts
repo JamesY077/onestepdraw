@@ -207,9 +207,10 @@ export async function streamAgentChat(options: AgentStreamOptions): Promise<Agen
     throw new AgentApiError('网络连接失败，请检查本机网络或服务地址后重试。', 'network')
   }
 
-  if (!response.ok && options.maxTokens === undefined && response.status === 400) {
+  if (!response.ok && response.status === 400) {
     const error = await readErrorResponse(response)
     // 有些模型不支持 8K 输出，明确报 max_tokens 超限时退回服务端默认值，避免整轮不可用。
+    // 提额重试（16K/32K）也会走到这里：额度被拒时同样退回默认值，而不是整轮失败。
     if (/max[_ ]?tokens|output.{0,20}tokens?|token.{0,20}(?:too large|exceed|limit)/i.test(error.message)) {
       try {
         response = await post(undefined)

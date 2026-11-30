@@ -420,6 +420,47 @@ try {
   assert.equal(sawContinueHint, true, '续写请求要带上断点提示')
   assert.equal(continuedRun.messages.at(-1).content, '第一段：结论是按这个方案执行。')
 
+  // 推理模型把 8K 全花在思考上（正文与工具调用都为空、finish=length）：
+  // 不能直接报「没有返回内容」，要先逐级放大输出额度重来。
+  let budgetAttempts = 0
+  const budgetLadder = []
+  const budgetRun = await runAgentHarness({
+    messages: [],
+    signal: new AbortController().signal,
+    stream: async (request) => {
+      budgetAttempts += 1
+      budgetLadder.push(request.maxTokens)
+      if (budgetAttempts === 1) return { content: '', toolCalls: [], finishReason: 'length' }
+      return { content: '额度提升后写完了。', toolCalls: [], finishReason: 'stop' }
+    },
+    executeTool: async () => ({}),
+    onDelta: () => {},
+    onReasoning: () => {},
+  })
+  assert.equal(budgetAttempts, 2)
+  assert.deepEqual(budgetLadder, [8192, 16384], '思考占满额度时必须提升输出额度再试')
+  assert.equal(budgetRun.messages.at(-1).content, '额度提升后写完了。')
+
+  // 额度阶梯用尽仍只有思考：要报清楚「额度被思考吃掉」，而不是「模型没有返回内容」。
+  const exhaustedBudgets = []
+  await assert.rejects(
+    () => runAgentHarness({
+      messages: [],
+      signal: new AbortController().signal,
+      stream: async (request) => {
+        exhaustedBudgets.push(request.maxTokens)
+        return { content: '', toolCalls: [], finishReason: 'length' }
+      },
+      executeTool: async () => ({}),
+      onDelta: () => {},
+      onReasoning: () => {},
+    }),
+    (error) => error instanceof AgentHarnessError &&
+      error.code === 'output_budget' &&
+      /思考/.test(error.message),
+  )
+  assert.deepEqual(exhaustedBudgets, [8192, 16384, 32768], '输出额度必须逐级提升到上限后才放弃')
+
   // 长任务上下文压缩：保留系统提示与最后一轮，截断历史工具结果，不拆散 tool 配对。
   const longTranscript = [{ role: 'system', content: '系统提示' }]
   for (let turn = 1; turn <= 12; turn += 1) {

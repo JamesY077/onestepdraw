@@ -17,6 +17,11 @@ const MAX_TRUNCATION_RETRIES = 2
 const MAX_STREAM_RETRIES = 3
 /** 纯文本达到输出上限时自动续写的次数。 */
 const MAX_TEXT_CONTINUATIONS = 2
+/**
+ * 输出额度阶梯。推理模型的思考也占同一份额度：一次 8K 很可能全花在思考上，
+ * 正文和工具参数都还没开始写就被截断，所以截断时逐级放大额度再试。
+ */
+const OUTPUT_BUDGET_LADDER = [8_192, 16_384, 32_768]
 /** 模型把「是否继续」抛回给用户时，最多自动续跑几次。 */
 const MAX_TASK_NUDGES = 2
 
@@ -42,6 +47,7 @@ const TASK_NUDGE_HINT = [
 const TRUNCATION_HINT = [
   '[内部提示] 上一次回复在工具参数完成前达到输出上限被截断，那个不完整的调用没有执行。',
   '请缩短单次输出：把任务拆成更小的工具调用，或先写最小可用版本再逐步补全；',
+  '如果只是重做某一镜，只提交那一镜的脚本与 SVG，不要重发其他镜头已经完成的代码；',
   '不要重复已经成功完成的步骤，也不要输出半截 JSON。',
 ].join('')
 
@@ -66,7 +72,7 @@ const PROGRESS_HINT = [
 const PROGRESS_HINT_MIN_CALLS = 4
 
 export class AgentHarnessError extends Error {
-  code: 'incomplete_tool_call'
+  code: 'incomplete_tool_call' | 'output_budget'
 
   constructor(message: string, code: AgentHarnessError['code']) {
     super(message)
@@ -80,6 +86,8 @@ export interface AgentHarnessStreamOptions {
   tools: AgentToolDefinition[]
   step: number
   signal: AbortSignal
+  /** 本次请求可用的输出额度；由 Harness 按阶梯提升，调用方透传给模型。 */
+  maxTokens?: number
   onDelta: (text: string) => void
   onReasoning: (text: string) => void
 }
@@ -295,6 +303,7 @@ async function streamStep(
   tools: AgentToolDefinition[],
   step: number,
   initialBudget = CONTEXT_CHAR_BUDGET,
+  maxTokens?: number,
 ): Promise<AgentStreamResult> {
   let budget = initialBudget
   for (let attempt = 0; ; attempt += 1) {
@@ -304,6 +313,7 @@ async function streamStep(
         tools,
         step,
         signal: options.signal,
+        ...(maxTokens ? { maxTokens } : {}),
         onDelta: options.onDelta,
         onReasoning: options.onReasoning,
       })
@@ -345,14 +355,49 @@ export async function runAgentHarness(options: AgentHarnessOptions): Promise<Age
   const tools = options.tools || []
   const completedToolIds = new Set<string>()
   let taskNudges = 0
+  /** 当前输出额度在阶梯里的位置；整轮共享，避免每次重试都从 8K 重新爬。 */
+  let outputBudget = 0
+  const budgetLimit = OUTPUT_BUDGET_LADDER.length - 1
+  const currentMaxTokens = () => OUTPUT_BUDGET_LADDER[outputBudget]
+  const raiseBudget = () => {
+    if (outputBudget >= budgetLimit) return false
+    outputBudget += 1
+    return true
+  }
 
   // 持续执行到模型给出最终答复或用户主动停止，不按固定步数截断已确认任务。
   for (let step = 1; ; step += 1) {
     throwIfAborted(options.signal)
     options.onStepStart?.(step)
 
-    let result = await streamStep(options, messages, tools, step)
+    let result = await streamStep(options, messages, tools, step, CONTEXT_CHAR_BUDGET, currentMaxTokens())
     throwIfAborted(options.signal)
+
+    // 推理模型的思考也占输出额度：正文和工具调用都为空、只因 length 结束，
+    // 说明 8K 全花在思考上了。先放大额度重来，而不是直接报「模型没有返回内容」。
+    let budgetRetries = 0
+    while (
+      !result.content &&
+      !result.toolCalls.length &&
+      ['length', 'max_tokens'].includes(result.finishReason || '') &&
+      budgetRetries < budgetLimit &&
+      raiseBudget()
+    ) {
+      budgetRetries += 1
+      options.onStepRetry?.({ reason: 'truncated', attempt: budgetRetries })
+      result = await streamStep(options, messages, tools, step, CONTEXT_CHAR_BUDGET, currentMaxTokens())
+      throwIfAborted(options.signal)
+    }
+    if (
+      !result.content &&
+      !result.toolCalls.length &&
+      ['length', 'max_tokens'].includes(result.finishReason || '')
+    ) {
+      throw new AgentHarnessError(
+        `模型把 ${Math.round(currentMaxTokens() / 1024)}K 输出额度全用在了思考上，还没写出结果就被截断。请把这一镜拆小，或换一个支持更长输出的模型后重试。`,
+        'output_budget',
+      )
+    }
 
     // 纯文本被输出上限截断：从断点续写，不把半句话当成最终答复。
     let content = result.content
@@ -363,16 +408,17 @@ export async function runAgentHarness(options: AgentHarnessOptions): Promise<Age
       continuations < MAX_TEXT_CONTINUATIONS
     ) {
       continuations += 1
+      raiseBudget()
       result = await streamStep(options, [
         ...messages,
         { role: 'assistant', content },
         { role: 'user', content: CONTINUE_HINT },
-      ], tools, step)
+      ], tools, step, CONTEXT_CHAR_BUDGET, currentMaxTokens())
       throwIfAborted(options.signal)
       content += result.content
     }
 
-    // 工具参数可能只有一半：绝不执行半成品，带提示重来一步。
+    // 工具参数可能只有一半：绝不执行半成品，放大额度并带提示重来一步。
     let truncationRetries = 0
     while (
       result.toolCalls.length &&
@@ -380,12 +426,15 @@ export async function runAgentHarness(options: AgentHarnessOptions): Promise<Age
       truncationRetries < MAX_TRUNCATION_RETRIES
     ) {
       truncationRetries += 1
+      raiseBudget()
       options.onStepRetry?.({ reason: 'truncated', attempt: truncationRetries })
       result = await streamStep(
         options,
         [...messages, { role: 'user', content: TRUNCATION_HINT }],
         tools,
         step,
+        CONTEXT_CHAR_BUDGET,
+        currentMaxTokens(),
       )
       throwIfAborted(options.signal)
       content = result.content
@@ -394,7 +443,7 @@ export async function runAgentHarness(options: AgentHarnessOptions): Promise<Age
     // 与 DSH assembler 一致：max-tokens 下参数可能只有一半，绝不执行。
     if (result.toolCalls.length && ['length', 'max_tokens'].includes(result.finishReason || '')) {
       throw new AgentHarnessError(
-        '模型连续 3 次在工具参数完成前达到输出上限，这次调用没有执行。请把任务拆小，或换一个支持更长输出的模型后重试。',
+        `模型连续 3 次在工具参数完成前达到输出上限（已提升到 ${Math.round(currentMaxTokens() / 1024)}K），这次调用没有执行。请把任务拆小，或换一个支持更长输出的模型后重试。`,
         'incomplete_tool_call',
       )
     }

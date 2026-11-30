@@ -455,6 +455,12 @@ try {
   assert.match(mentionMenuSource, /max-width: min\(380px, calc\(100vw - 24px\)\)/, '@ 引用面板不得超出视口')
   // 输入框的可见文字画在镜像层，光标画在 textarea：两层只要有 1px 宽度差，长文本换行点就会错开。
   const mentionInputSource = readFileSync(new URL('../src/components/agent/MentionInput.vue', import.meta.url), 'utf8')
+  const toolDefinitionsSource = readFileSync(new URL('../src/features/agent/toolDefinitions.ts', import.meta.url), 'utf8')
+  const harnessSource = readFileSync(new URL('../src/features/agent/harness.ts', import.meta.url), 'utf8')
+  assert.match(toolDefinitionsSource, /单镜重做时只需要返回被重做的那个镜头/, '单镜重做不能逼模型重发全部镜头的 SVG')
+  assert.match(toolDefinitionsSource, /不要重发其他镜头的 SVG/, '单镜重做要明确不重发其他镜头')
+  assert.match(harnessSource, /OUTPUT_BUDGET_LADDER/, '输出被截断时必须逐级提升额度')
+  assert.match(agentStoreSource, /shots 只放 \$\{shotId\} 一镜/, '单镜重做的请求只能要求返回目标镜')
   assert.match(mentionInputSource, /\.mi-mirror,\s*\n\.mi-input \{[\s\S]*?width: 100%[\s\S]*?padding: 0/, '镜像层与输入层必须共用同一盒模型')
   assert.match(mentionInputSource, /scrollbar-width: none/, '输入层必须隐藏滚动条，避免出现宽度差导致光标与文字错行')
   assert.match(mentionInputSource, /\.mi-input::-webkit-scrollbar \{[\s\S]*?width: 0/, 'Chromium 下也要隐藏滚动条')
