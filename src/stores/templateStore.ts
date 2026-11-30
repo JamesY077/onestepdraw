@@ -142,11 +142,11 @@ export const useTemplateStore = defineStore('template', () => {
       name: template.name,
       category: template.category,
       guide: template.guide,
-      // 原素材静帧与 AI 示例图都能当视觉参考；纯占位图不带。
-      images:
-        template.still || template.generated
-          ? [templatePosterUrl(template.poster), ...(template.references || []).map(templatePosterUrl)]
-          : [],
+      // 引用模板就是整包带走：封面必须带上（没有参考图时它就是唯一视觉依据），
+      // 原素材静帧与 AI 示例图都能当参考；只有海报文件缺失时才为空。
+      images: template.poster
+        ? [templatePosterUrl(template.poster), ...(template.references || []).map(templatePosterUrl)]
+        : [],
       source: 'builtin',
     })
   }

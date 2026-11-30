@@ -313,13 +313,15 @@ type TemplateLike = {
 /** 模板参考说明，放在用户消息后面一起交给模型；引用多个时逐条列出来。 */
 export function describeTemplates(templates: TemplateLike[] | undefined | null): string {
   if (!templates?.length) return ''
-  const note = '\n消息里的 @模板1、@模板2 … 依次指下面第 1、2 … 个模板。'
+  const note =
+    '\n消息里的 @模板1、@模板2 … 依次指下面第 1、2 … 个模板。' +
+    '\n每个模板都是「风格说明 + 参考图」的整包：参考图已随本消息作为图片附上，必须实际看图对齐，不要只读文字。'
   return note + templates
     .map((template, index) => {
       const label = `模板 ${index + 1}`
       const images = template.images.length
-        ? `\n参考图：${template.images.length} 张（已随消息附带）`
-        : ''
+        ? `\n参考图：${template.images.length} 张（${template.images.length > 1 ? '封面在前，其余参考图按顺序' : '封面'}；已随本消息附上）`
+        : '\n参考图：没有（按上面的风格说明复刻；动手前先列出你提取到的视觉特征，并在每一镜逐条对齐）。'
       const id = template.id ? ` · ID ${template.id}` : ''
       const hint =
         template.source === 'builtin'
@@ -330,26 +332,64 @@ export function describeTemplates(templates: TemplateLike[] | undefined | null):
     .join('')
 }
 
+type TemplateMessageLike = { role: string; templates?: TemplateLike[] }
+
+/**
+ * 模板是这一轮对话的参考包，不是一次性附件：
+ * 最新消息没带模板时，继续沿用最近一次引用过的模板（跨多轮改稿仍然有图可看）。
+ */
+export function resolveTemplatePackage<T extends TemplateMessageLike>(
+  messages: T[],
+  latest?: T | null,
+): TemplateLike[] | undefined {
+  if (latest?.templates?.length) return latest.templates
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message.role === 'user' && message.templates?.length) return message.templates
+  }
+  return undefined
+}
+
 /** 模板组里的参考素材清单；组里的附件也要一起交给模型。 */
 export function templateAssets(templates: { assets?: AgentAttachment[] }[] | undefined | null): AgentAttachment[] {
   if (!templates?.length) return []
   return templates.flatMap((template) => template.assets || [])
 }
 
-/** 本轮可送进模型查看的图片：图片素材 + 视频关键帧 + 模板参考图。 */
+/** 单轮最多送进模型查看的图片数（含模板包）。 */
+export const MAX_MODEL_IMAGES = 12
+
+/** 本轮可送进模型查看的图片：模板包优先 + 图片素材 + 视频关键帧。 */
 export function collectAttachmentImages(
   attachments: AgentAttachment[] | undefined,
   templates?: { images: string[] }[] | null,
+  limit = MAX_MODEL_IMAGES,
 ): string[] {
-  const urls: string[] = []
+  const groups = (templates || [])
+    .map((template) => [...new Set((template.images || []).filter(Boolean))])
+    .filter((group) => group.length)
+  const attachmentUrls: string[] = []
   for (const item of attachments || []) {
-    if (item.kind === 'image' && item.url) urls.push(item.url)
-    if (item.kind === 'video' && item.frames?.length) urls.push(...item.frames)
+    if (item.kind === 'image' && item.url) attachmentUrls.push(item.url)
+    if (item.kind === 'video' && item.frames?.length) attachmentUrls.push(...item.frames)
   }
-  for (const template of templates || []) {
-    if (template.images?.length) urls.push(...template.images)
+
+  // 1) 每个模板的第一张（封面）先占位，保证「模板包」整包到达，不会被素材挤掉。
+  const ordered: string[] = groups.map((group) => group[0])
+  // 2) 其余参考图与用户素材交替补位，任何一边都不会被另一边饿死。
+  const extraTemplateImages: string[] = []
+  const depth = Math.max(0, ...groups.map((group) => group.length))
+  for (let index = 1; index < depth; index += 1) {
+    for (const group of groups) {
+      if (group[index]) extraTemplateImages.push(group[index])
+    }
   }
-  return [...new Set(urls)].slice(0, 10)
+  for (let index = 0; index < Math.max(extraTemplateImages.length, attachmentUrls.length); index += 1) {
+    if (extraTemplateImages[index]) ordered.push(extraTemplateImages[index])
+    if (attachmentUrls[index]) ordered.push(attachmentUrls[index])
+  }
+
+  return [...new Set(ordered)].slice(0, limit)
 }
 
 /** 把任意图片地址转成可发给远端模型的 data URL（只压缩一次）。 */

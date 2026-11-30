@@ -47,7 +47,7 @@
           v-for="(template, index) in templateStore.applied"
           :key="template.id"
           class="applied-template-chip"
-          :title="`${template.name} · ${template.category}`"
+          :title="`${template.name} · ${template.category} · 参考图 ${template.images.length} 张（随消息一起交给 AI）`"
         >
           <span class="applied-template-ref">@模板{{ index + 1 }}</span>
           <img

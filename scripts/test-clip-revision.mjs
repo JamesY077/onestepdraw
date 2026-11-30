@@ -755,7 +755,7 @@ try {
   }
 
   const { useTemplateStore } = await server.ssrLoadModule('/src/stores/templateStore.ts')
-  const { collectAttachmentImages, describeTemplates } = await server.ssrLoadModule('/src/features/agent/attachments.ts')
+  const { collectAttachmentImages, describeTemplates, resolveTemplatePackage, MAX_MODEL_IMAGES } = await server.ssrLoadModule('/src/features/agent/attachments.ts')
   const templateStore = useTemplateStore()
   templateStore.clearApplied()
   const pixelTemplate = GIF_FACTORY_TEMPLATES.find((item) => item.id === 'gf-pixel-light')
@@ -765,8 +765,14 @@ try {
   assert.deepEqual(templateStore.applied[0].images, [`${pixelTemplate.poster}?v=4`])
   assert.ok(!templateStore.applied[0].images[0].endsWith('.gif?v=4'))
   const referenceImages = collectAttachmentImages([attachmentImage], templateStore.applied)
-  assert.equal(referenceImages[0], attachmentImage.url)
-  assert.equal(referenceImages[1], `${pixelTemplate.poster}?v=4`)
+  assert.equal(referenceImages[0], `${pixelTemplate.poster}?v=4`, '模板封面必须先于素材送进模型')
+  assert.equal(referenceImages[1], attachmentImage.url)
+  // 没有参考图的模板也必须整包带走封面；不能被 still/generated 标记漏掉。
+  templateStore.applyBuiltin({ ...pixelTemplate, id: 'pc-test-no-still', still: false, generated: false })
+  const noStill = templateStore.applied.find((item) => item.id === 'pc-test-no-still')
+  assert.deepEqual(noStill.images, [`${pixelTemplate.poster}?v=4`])
+  templateStore.clearApplied()
+  templateStore.applyBuiltin(pixelTemplate)
   assert.match(describeTemplates(templateStore.applied), /## 素材输入/)
   templateStore.applyBuiltin(GIF_FACTORY_TEMPLATES.find((item) => item.id === 'gf-lenticular'))
   assert.equal(templateStore.applied.length, 2)
@@ -786,7 +792,46 @@ try {
   assert.equal(templateStore.applied[0].images.length, 1 + (papercraft.references || []).length)
   assert.match(describeTemplates(templateStore.applied), /ID pc-papercraft/)
   assert.match(describeTemplates(templateStore.applied), /没有可复制的工程文件/)
+  assert.ok(BUILTIN_TEMPLATES.every((item) => Boolean(item.poster)), '每个内置模板都必须有封面可以送进模型')
   templateStore.clearApplied()
+
+  // 多个模板 + 多张素材：每个模板包至少一张图，素材也不会被模板挤掉。
+  const manyTemplates = [
+    { id: 'tpl-a', name: 'A', category: '风格', guide: 'A 说明', images: ['/a-cover.jpg', '/a-1.jpg', '/a-2.jpg'] },
+    { id: 'tpl-b', name: 'B', category: '风格', guide: 'B 说明', images: ['/b-cover.jpg', '/b-1.jpg'] },
+    { id: 'tpl-c', name: 'C', category: '风格', guide: 'C 说明', images: ['/c-cover.jpg'] },
+  ]
+  const manyAttachments = [
+    { id: 'u1', kind: 'image', name: '1.png', url: '/user-1.jpg' },
+    { id: 'u2', kind: 'image', name: '2.png', url: '/user-2.jpg' },
+    { id: 'u3', kind: 'image', name: '3.png', url: '/user-3.jpg' },
+  ]
+  const packageImages = collectAttachmentImages(manyAttachments, manyTemplates)
+  for (const cover of ['/a-cover.jpg', '/b-cover.jpg', '/c-cover.jpg']) {
+    assert.ok(packageImages.includes(cover), `模板封面必须随包送出：${cover}`)
+  }
+  assert.ok(packageImages.includes('/user-1.jpg'), '用户素材不能被模板挤光')
+  assert.ok(packageImages.length <= MAX_MODEL_IMAGES)
+  assert.equal(new Set(packageImages).size, packageImages.length, '送的图片不能重复')
+  assert.ok(
+    packageImages.slice(0, 3).every((url) => /-cover\.jpg$/.test(url)),
+    '每张模板封面必须排在最前，避免被截断',
+  )
+
+  // 本轮没有重新引用模板时，沿用最近一次引用过的模板包（跨轮改稿仍然有图）。
+  const history = [
+    { role: 'user', content: '用这个模板做片子', templates: manyTemplates },
+    { role: 'assistant', content: '已出分镜' },
+    { role: 'user', content: '把 S03 的节奏改慢一点' },
+  ]
+  assert.equal(resolveTemplatePackage(history, history.at(-1)).length, 3)
+  assert.equal(resolveTemplatePackage(history, history[0]).length, 3)
+  assert.equal(resolveTemplatePackage([{ role: 'user', content: '没有模板' }], null), undefined)
+
+  // 完全没有参考图的模板也要明确告诉模型「只能按说明复刻」，不能假装有图。
+  const noImageText = describeTemplates([{ name: '纯文字风格', category: '风格', guide: '只有说明。', images: [] }])
+  assert.match(noImageText, /参考图：没有/)
+  assert.match(noImageText, /动手前先列出你提取到的视觉特征/)
 
   const { OPENMOTION_TEMPLATES } = await server.ssrLoadModule('/src/features/template/openmotionCatalog.ts')
   assert.ok(OPENMOTION_TEMPLATES.length > 0)
@@ -801,6 +846,8 @@ try {
   assert.match(prompt, /禁止.*需要我继续吗/)
   assert.match(prompt, /完全模式：所有未定细节按推荐值自行决定/)
   assert.match(prompt, /整片用新模板重做/)
+  assert.match(prompt, /「模板包」/)
+  assert.match(prompt, /先真正看图再动手/)
   const chatPrompt = buildAgentSystemPrompt({ mode: 'chat', automation: 'default' })
   assert.match(chatPrompt, /「要不要继续」不是需要拍板的问题/)
 

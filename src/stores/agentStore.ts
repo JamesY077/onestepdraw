@@ -27,11 +27,13 @@ import type {
 import { buildAgentSystemPrompt } from '@/features/agent/prompt'
 import {
   MAX_ATTACHMENTS,
+  MAX_MODEL_IMAGES,
   collectAttachmentImages,
   describeAttachments,
   describeTemplates,
   persistableAttachment,
   readAttachment,
+  resolveTemplatePackage,
   templateAssets,
   toModelImage,
 } from '@/features/agent/attachments'
@@ -465,17 +467,20 @@ export const useAgentStore = defineStore('agent', () => {
       .slice(-MAX_CONTEXT_MESSAGES)
 
     const latestUser = latestUserMessage(source)
+    // 模板是对话级的参考包：本轮没新引用时，沿用最近一次引用过的模板，图和说明都不能丢。
+    const templatePackage = resolveTemplatePackage(conversation.messages, latestUser)
+    const carriesTemplates = Boolean(latestUser?.templates?.length)
     const imageUrls = latestUser
       ? [
           ...collectClipImages(latestUser.clips),
-          ...collectAttachmentImages(latestUser.attachments, latestUser.templates),
+          ...collectAttachmentImages(latestUser.attachments, templatePackage),
         ]
       : []
     const modelImages: string[] = []
     for (const url of imageUrls) {
       const data = await toModelImage(url)
       if (data) modelImages.push(data)
-      if (modelImages.length >= 10) break
+      if (modelImages.length >= MAX_MODEL_IMAGES) break
     }
 
     // 当前模型不支持图片时，用可用的多模态模型先做一次视觉分析，
@@ -516,7 +521,9 @@ export const useAgentStore = defineStore('agent', () => {
       const text = historyText(message)
       // 只有本轮用户消息带图片，历史里保留文字清单，避免每轮都重传。
       if (message === latestUser) {
-        const finalText = visualNote ? `${text}\n\n${visualNote}`.trim() : text
+        // 本轮没重新引用模板时，把沿用的模板说明补回本轮，保证「包」在多轮改稿里不断档。
+        const carried = !carriesTemplates && templatePackage?.length ? describeTemplates(templatePackage) : ''
+        const finalText = [text, carried, visualNote].filter(Boolean).join('\n\n').trim()
         if (modelImages.length && supportsVision) {
           const parts: AgentContentPart[] = [
             { type: 'text', text: finalText || '请查看这些参考素材。' },
