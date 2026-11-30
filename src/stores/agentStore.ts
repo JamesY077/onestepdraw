@@ -93,7 +93,7 @@ import { useEditProjectStore } from '@/stores/editProjectStore'
 import { useMotionStore } from '@/stores/motionStore'
 import { useChatModeStore, type AutomationMode, type ConversationMode, type CreativeEngineMode } from '@/stores/chatModeStore'
 import type { EditProject } from '@/types/edit'
-import { runAgentHarness, stopsWithContinueQuestion } from '@/features/agent/harness'
+import { contextBudgetCharsFor, runAgentHarness, stopsWithContinueQuestion } from '@/features/agent/harness'
 import { recoverInterruptedMessage } from '@/features/agent/recovery'
 import {
   createAnimationStoryboardImage,
@@ -118,7 +118,8 @@ import {
 const STORAGE_KEY = 'onestep_agent_conversations_v1'
 const MAX_CONVERSATIONS = 50
 const MAX_MESSAGES_PER_CONVERSATION = 200
-const MAX_CONTEXT_MESSAGES = 40
+// 消息窗口与字符预算配合：这里只防无限增长，真正的裁剪由 harness 按模型上下文做。
+const MAX_CONTEXT_MESSAGES = 120
 const EMPTY_CONVERSATION_TITLE = '新对话'
 
 function createId(): string {
@@ -513,12 +514,15 @@ export const useAgentStore = defineStore('agent', () => {
 
     // 只有最近两轮逐字保留（用户的要求 + 上一轮结论），更早的轮次压成摘要。
     // 长对话逐条重发会把请求体越堆越大，最后被网关超时或 400 踢断。
+    // 但 1M 上下文的模型没必要只留两轮：按模型上下文决定逐字保留几轮，更早的才摘要。
+    const contextTokens = model.selectedModel.context
+    const recentTurns = contextTokens >= 400_000 ? 8 : contextTokens >= 120_000 ? 5 : 2
     const recentStart = (() => {
       let seen = 0
       for (let index = source.length - 1; index >= 0; index -= 1) {
         if (source[index].role !== 'user') continue
         seen += 1
-        if (seen === 2) return index
+        if (seen === recentTurns) return index
       }
       return 0
     })()
@@ -2663,6 +2667,8 @@ export const useAgentStore = defineStore('agent', () => {
           messages: await buildContext(conversation, controller.signal),
           tools: nativeTools,
           signal: controller.signal,
+          // 1M 上下文的模型用满 60 万字符；老模型按自身上下文收窄，不再一律 6.4 万。
+          contextChars: contextBudgetCharsFor(modelStore.selectedModel.context),
           legacyToolCalls: createMode && (!selectedClips.length || selectedRoute === 'motion'),
           stream: async (request) => {
             try {

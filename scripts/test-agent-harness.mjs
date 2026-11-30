@@ -51,7 +51,7 @@ function event(payload) {
 
 try {
   const { streamAgentChat, AgentApiError } = await server.ssrLoadModule('/src/api/agent.ts')
-  const { runAgentHarness, AgentHarnessError, compactAgentMessages, stopsWithContinueQuestion } = await server.ssrLoadModule('/src/features/agent/harness.ts')
+  const { runAgentHarness, AgentHarnessError, compactAgentMessages, contextBudgetCharsFor, stopsWithContinueQuestion } = await server.ssrLoadModule('/src/features/agent/harness.ts')
   const { AGENT_NATIVE_TOOLS, agentToolsForMode } = await server.ssrLoadModule('/src/features/agent/toolDefinitions.ts')
   const { normalizeAgentTimelineOps, normalizeAgentCreativeHandoff } = await server.ssrLoadModule('/src/features/agent/tools.ts')
   const { executeMotionTool, applyMotionEdits } = await server.ssrLoadModule('/src/features/agent/motionTools.ts')
@@ -438,7 +438,7 @@ try {
     onReasoning: () => {},
   })
   assert.equal(budgetAttempts, 2)
-  assert.deepEqual(budgetLadder, [8192, 16384], '思考占满额度时必须提升输出额度再试')
+  assert.deepEqual(budgetLadder, [32768, 65536], '思考占满额度时必须提升输出额度再试')
   assert.equal(budgetRun.messages.at(-1).content, '额度提升后写完了。')
 
   // 额度阶梯用尽仍只有思考：要报清楚「额度被思考吃掉」，而不是「模型没有返回内容」。
@@ -459,7 +459,44 @@ try {
       error.code === 'output_budget' &&
       /思考/.test(error.message),
   )
-  assert.deepEqual(exhaustedBudgets, [8192, 16384, 32768], '输出额度必须逐级提升到上限后才放弃')
+  assert.deepEqual(
+    exhaustedBudgets,
+    [32768, 65536, 131072, 262144],
+    '输出额度必须逐级提升到 256K 上限后才放弃',
+  )
+
+  // 上下文预算必须按模型真实上下文给：1M token 的模型不能还被压到 6 万字。
+  assert.equal(contextBudgetCharsFor(0), 200_000, '拿不到模型元数据时用 20 万字符兜底')
+  assert.equal(contextBudgetCharsFor(32_768), 40_000, '小上下文模型不能被塞爆')
+  assert.equal(contextBudgetCharsFor(131_072), Math.floor(131_072 * 0.8))
+  assert.equal(contextBudgetCharsFor(1_048_576), 600_000, '1M 上下文模型要用满 60 万字符')
+
+  // 同一个长历史，按 1M 上下文给预算时必须比默认预算保留更多轮次。
+  const bigHistory = [{ role: 'system', content: '系统提示' }]
+  for (let turn = 1; turn <= 120; turn += 1) {
+    bigHistory.push({ role: 'user', content: `第 ${turn} 轮需求：${'需'.repeat(3_000)}` })
+    bigHistory.push({ role: 'assistant', content: `第 ${turn} 轮答复：${'答'.repeat(3_000)}` })
+  }
+  const sentChars = async (contextChars) => {
+    let seen = 0
+    await runAgentHarness({
+      messages: bigHistory,
+      signal: new AbortController().signal,
+      ...(contextChars ? { contextChars } : {}),
+      stream: async (request) => {
+        seen = request.messages.reduce((total, message) => total + String(message.content || '').length, 0)
+        return { content: '收到。', toolCalls: [], finishReason: 'stop' }
+      },
+      executeTool: async () => ({}),
+      onDelta: () => {},
+      onReasoning: () => {},
+    })
+    return seen
+  }
+  const defaultChars = await sentChars(0)
+  const millionChars = await sentChars(contextBudgetCharsFor(1_048_576))
+  assert.ok(defaultChars <= 200_000, '默认预算仍要落在 20 万字符内')
+  assert.ok(millionChars > defaultChars * 2, '1M 上下文模型必须保留远超默认预算的历史')
 
   // 长任务上下文压缩：保留系统提示与最后一轮，截断历史工具结果，不拆散 tool 配对。
   const longTranscript = [{ role: 'system', content: '系统提示' }]
@@ -533,7 +570,7 @@ try {
 
   // 网关报上下文超限时自动压得更狠再试，而不是让整轮任务中断。
   const longMessages = [{ role: 'system', content: '系统提示' }]
-  for (let turn = 1; turn <= 16; turn += 1) {
+  for (let turn = 1; turn <= 100; turn += 1) {
     longMessages.push({ role: 'user', content: `第 ${turn} 轮需求 ${'甲'.repeat(2_000)}` })
     longMessages.push({ role: 'assistant', content: `第 ${turn} 轮结果 ${'乙'.repeat(2_000)}` })
   }
@@ -542,6 +579,7 @@ try {
   const shrunkRun = await runAgentHarness({
     messages: longMessages,
     signal: new AbortController().signal,
+    contextChars: 600_000,
     stream: async (request) => {
       contextSizes.push(JSON.stringify(request.messages).length)
       if (contextSizes.length === 1) throw new Error("This model's maximum context length is 8192 tokens")

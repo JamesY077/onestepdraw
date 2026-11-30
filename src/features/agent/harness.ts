@@ -2,13 +2,21 @@ import type { AgentStreamResult } from '@/api/agent'
 import type { AgentChatMessage, AgentToolDefinition } from '@/types/agent'
 import { extractAgentToolCalls, type AgentToolCall } from './tools'
 
-const MAX_TOOL_RESULT_CHARS = 16_000
-/** 单次请求的消息体积上限（字符数）。超过后从最早的整轮对话开始压缩。 */
-const CONTEXT_CHAR_BUDGET = 64_000
+const MAX_TOOL_RESULT_CHARS = 48_000
+/**
+ * 默认上下文预算（字符）。只在拿不到模型元数据时兜底：
+ * 现在的对话模型普遍是 128K–1M token，旧的 6.4 万字符（约 3 万 token）
+ * 会让长任务频繁丢掉早期镜头与工具结果。调用方用 contextBudgetCharsFor 按真实上下文传入。
+ */
+const CONTEXT_CHAR_BUDGET = 200_000
+/** 单次请求最多塞多少字符：即使模型标称 1M，也不把整个工程历史一次塞进去。 */
+const MAX_CONTEXT_CHAR_BUDGET = 600_000
+/** 请求体太小同样有问题：太低会把几百字的工具结果也切碎。 */
+const MIN_CONTEXT_CHAR_BUDGET = 40_000
 /** 最近两轮里工具结果仍保留多少字符；再早的只留索引级摘要。 */
-const RECENT_TOOL_RESULT_CHARS = 6_000
+const RECENT_TOOL_RESULT_CHARS = 24_000
 /** 历史工具结果保留的字符数；长源码留在磁盘上，需要时可重新读取。 */
-const OLD_TOOL_RESULT_CHARS = 600
+const OLD_TOOL_RESULT_CHARS = 1_500
 /** 压缩到底仍然超限时，逐级把工具结果压到这么小。 */
 const MIN_TOOL_RESULT_CHARS = 400
 /** 工具参数被输出上限截断时自动重试的次数。 */
@@ -19,11 +27,25 @@ const MAX_STREAM_RETRIES = 3
 const MAX_TEXT_CONTINUATIONS = 2
 /**
  * 输出额度阶梯。推理模型的思考也占同一份额度：一次 8K 很可能全花在思考上，
- * 正文和工具参数都还没开始写就被截断，所以截断时逐级放大额度再试。
+ * 正文和工具参数都还没开始写就被截断。DeepSeek-V4.1-Flash 这类模型标称 1M
+ * 上下文，单次输出实测可接受到 256K，所以从 32K 起，截断再逐级放大。
+ * max_tokens 只是上限，没写完就停不会多收费。
  */
-const OUTPUT_BUDGET_LADDER = [8_192, 16_384, 32_768]
+const OUTPUT_BUDGET_LADDER = [32_768, 65_536, 131_072, 262_144]
 /** 模型把「是否继续」抛回给用户时，最多自动续跑几次。 */
 const MAX_TASK_NUDGES = 2
+
+/**
+ * 按模型真实上下文（token）算每次请求可用的字符预算。
+ * 中文约 1 字/token、源码约 3 字/token，取 0.8 字/token 给回答和工具参数留余量。
+ * 1M 上下文的模型因此能用满 60 万字符，而 32K 的老模型也不会被塞爆。
+ */
+export function contextBudgetCharsFor(contextTokens?: number): number {
+  const tokens = Number(contextTokens) || 0
+  if (!tokens) return CONTEXT_CHAR_BUDGET
+  const chars = Math.floor(tokens * 0.8)
+  return Math.min(MAX_CONTEXT_CHAR_BUDGET, Math.max(MIN_CONTEXT_CHAR_BUDGET, chars))
+}
 
 /** 检测「停在半途还问用户要不要继续」的收尾句。 */
 export function stopsWithContinueQuestion(text: string): boolean {
@@ -105,6 +127,11 @@ export interface AgentHarnessOptions {
   signal: AbortSignal
   /** 仅在内置 Agent 非固定片段路由开启旧文本工具回退。 */
   legacyToolCalls?: boolean
+  /**
+   * 本次任务可用的上下文字符预算。聊天模型动辄 128K–1M token，
+   * 不按真实上下文给预算会让长任务反复丢掉早期镜头与工具结果。
+   */
+  contextChars?: number
   stream: (options: AgentHarnessStreamOptions) => Promise<AgentStreamResult>
   executeTool: (call: AgentToolCall, step: number, signal: AbortSignal) => Promise<unknown>
   onDelta: (text: string) => void
@@ -355,7 +382,11 @@ export async function runAgentHarness(options: AgentHarnessOptions): Promise<Age
   const tools = options.tools || []
   const completedToolIds = new Set<string>()
   let taskNudges = 0
-  /** 当前输出额度在阶梯里的位置；整轮共享，避免每次重试都从 8K 重新爬。 */
+  // 按模型真实上下文给预算：1M token 的模型不再被压到 6 万字，长任务不用反复丢镜头。
+  const contextChars = options.contextChars && options.contextChars > 0
+    ? Math.min(MAX_CONTEXT_CHAR_BUDGET, Math.max(MIN_CONTEXT_CHAR_BUDGET, Math.round(options.contextChars)))
+    : CONTEXT_CHAR_BUDGET
+  /** 当前输出额度在阶梯里的位置；整轮共享，避免每次重试都从最低额度重新爬。 */
   let outputBudget = 0
   const budgetLimit = OUTPUT_BUDGET_LADDER.length - 1
   const currentMaxTokens = () => OUTPUT_BUDGET_LADDER[outputBudget]
@@ -370,11 +401,11 @@ export async function runAgentHarness(options: AgentHarnessOptions): Promise<Age
     throwIfAborted(options.signal)
     options.onStepStart?.(step)
 
-    let result = await streamStep(options, messages, tools, step, CONTEXT_CHAR_BUDGET, currentMaxTokens())
+    let result = await streamStep(options, messages, tools, step, contextChars, currentMaxTokens())
     throwIfAborted(options.signal)
 
     // 推理模型的思考也占输出额度：正文和工具调用都为空、只因 length 结束，
-    // 说明 8K 全花在思考上了。先放大额度重来，而不是直接报「模型没有返回内容」。
+    // 说明额度全花在思考上了。先放大额度重来，而不是直接报「模型没有返回内容」。
     let budgetRetries = 0
     while (
       !result.content &&
@@ -385,7 +416,7 @@ export async function runAgentHarness(options: AgentHarnessOptions): Promise<Age
     ) {
       budgetRetries += 1
       options.onStepRetry?.({ reason: 'truncated', attempt: budgetRetries })
-      result = await streamStep(options, messages, tools, step, CONTEXT_CHAR_BUDGET, currentMaxTokens())
+      result = await streamStep(options, messages, tools, step, contextChars, currentMaxTokens())
       throwIfAborted(options.signal)
     }
     if (
@@ -394,7 +425,7 @@ export async function runAgentHarness(options: AgentHarnessOptions): Promise<Age
       ['length', 'max_tokens'].includes(result.finishReason || '')
     ) {
       throw new AgentHarnessError(
-        `模型把 ${Math.round(currentMaxTokens() / 1024)}K 输出额度全用在了思考上，还没写出结果就被截断。请把这一镜拆小，或换一个支持更长输出的模型后重试。`,
+        `模型用满 ${Math.round(currentMaxTokens() / 1024)}K 输出额度，还没写出正文或工具调用就被截断（推理模型常见原因是思考占满了额度）。请把这一镜拆小，或换一个支持更长输出的模型后重试。`,
         'output_budget',
       )
     }
@@ -413,7 +444,7 @@ export async function runAgentHarness(options: AgentHarnessOptions): Promise<Age
         ...messages,
         { role: 'assistant', content },
         { role: 'user', content: CONTINUE_HINT },
-      ], tools, step, CONTEXT_CHAR_BUDGET, currentMaxTokens())
+      ], tools, step, contextChars, currentMaxTokens())
       throwIfAborted(options.signal)
       content += result.content
     }
@@ -433,7 +464,7 @@ export async function runAgentHarness(options: AgentHarnessOptions): Promise<Age
         [...messages, { role: 'user', content: TRUNCATION_HINT }],
         tools,
         step,
-        CONTEXT_CHAR_BUDGET,
+        contextChars,
         currentMaxTokens(),
       )
       throwIfAborted(options.signal)
