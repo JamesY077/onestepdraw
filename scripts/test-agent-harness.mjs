@@ -465,11 +465,12 @@ try {
     '输出额度必须逐级提升到 256K 上限后才放弃',
   )
 
-  // 上下文预算必须按模型真实上下文给：1M token 的模型不能还被压到 6 万字。
+  // 上下文预算必须按模型真实上下文给：1M token 的模型直接开到 100 万字符。
   assert.equal(contextBudgetCharsFor(0), 200_000, '拿不到模型元数据时用 20 万字符兜底')
   assert.equal(contextBudgetCharsFor(32_768), 40_000, '小上下文模型不能被塞爆')
-  assert.equal(contextBudgetCharsFor(131_072), Math.floor(131_072 * 0.8))
-  assert.equal(contextBudgetCharsFor(1_048_576), 600_000, '1M 上下文模型要用满 60 万字符')
+  assert.equal(contextBudgetCharsFor(131_072), 131_072, '128K 模型按真实上下文给满')
+  assert.equal(contextBudgetCharsFor(1_048_576), 1_000_000, '1M 上下文模型要开到 100 万字符')
+  assert.equal(contextBudgetCharsFor(4_000_000), 1_000_000, '超过 1M 也封顶 100 万字符')
 
   // 同一个长历史，按 1M 上下文给预算时必须比默认预算保留更多轮次。
   const bigHistory = [{ role: 'system', content: '系统提示' }]
@@ -496,7 +497,8 @@ try {
   const defaultChars = await sentChars(0)
   const millionChars = await sentChars(contextBudgetCharsFor(1_048_576))
   assert.ok(defaultChars <= 200_000, '默认预算仍要落在 20 万字符内')
-  assert.ok(millionChars > defaultChars * 2, '1M 上下文模型必须保留远超默认预算的历史')
+  assert.ok(millionChars > defaultChars * 3, '1M 上下文模型必须保留远超默认预算的历史')
+  assert.ok(millionChars >= 700_000, '预算 100 万字符时 72 万字符的历史应全部保留')
 
   // 长任务上下文压缩：保留系统提示与最后一轮，截断历史工具结果，不拆散 tool 配对。
   const longTranscript = [{ role: 'system', content: '系统提示' }]
@@ -537,14 +539,14 @@ try {
       oversizedToolMessages = request.messages
       return { content: '读完。', toolCalls: [], finishReason: 'stop' }
     },
-    executeTool: async () => ({ ok: true, source: 'x'.repeat(40_000) }),
+    executeTool: async () => ({ ok: true, source: 'x'.repeat(200_000) }),
     onDelta: () => {},
     onReasoning: () => {},
   })
   const oversizedToolMessage = oversizedToolMessages.find((message) => message.role === 'tool')
   const oversizedPayload = JSON.parse(oversizedToolMessage.content)
   assert.equal(oversizedPayload.truncated, true)
-  assert.ok(oversizedPayload.chars > 40_000)
+  assert.ok(oversizedPayload.chars > 200_000)
   assert.match(oversizedPayload.note, /offset\/limit/, '超长结果要告诉模型怎么分页读取')
   assert.ok(oversizedPayload.preview.length > 0)
 

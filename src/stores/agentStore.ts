@@ -119,7 +119,7 @@ const STORAGE_KEY = 'onestep_agent_conversations_v1'
 const MAX_CONVERSATIONS = 50
 const MAX_MESSAGES_PER_CONVERSATION = 200
 // 消息窗口与字符预算配合：这里只防无限增长，真正的裁剪由 harness 按模型上下文做。
-const MAX_CONTEXT_MESSAGES = 120
+const MAX_CONTEXT_MESSAGES = 200
 const EMPTY_CONVERSATION_TITLE = '新对话'
 
 function createId(): string {
@@ -515,8 +515,9 @@ export const useAgentStore = defineStore('agent', () => {
     // 只有最近两轮逐字保留（用户的要求 + 上一轮结论），更早的轮次压成摘要。
     // 长对话逐条重发会把请求体越堆越大，最后被网关超时或 400 踢断。
     // 但 1M 上下文的模型没必要只留两轮：按模型上下文决定逐字保留几轮，更早的才摘要。
+    // 逐字保留的轮次远超预算时，harness 会在整轮边界做文本压缩，不会把请求撑爆。
     const contextTokens = model.selectedModel.context
-    const recentTurns = contextTokens >= 400_000 ? 8 : contextTokens >= 120_000 ? 5 : 2
+    const recentTurns = contextTokens >= 900_000 ? 30 : contextTokens >= 400_000 ? 12 : contextTokens >= 120_000 ? 5 : 2
     const recentStart = (() => {
       let seen = 0
       for (let index = source.length - 1; index >= 0; index -= 1) {

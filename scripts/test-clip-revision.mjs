@@ -461,6 +461,7 @@ try {
   assert.match(toolDefinitionsSource, /不要重发其他镜头的 SVG/, '单镜重做要明确不重发其他镜头')
   assert.match(harnessSource, /OUTPUT_BUDGET_LADDER/, '输出被截断时必须逐级提升额度')
   assert.match(harnessSource, /contextBudgetCharsFor/, '上下文预算必须按模型真实上下文计算')
+  assert.match(harnessSource, /MAX_CONTEXT_CHAR_BUDGET = 1_000_000/, '1M 上下文的模型要开到 100 万字符')
   assert.match(harnessSource, /262_144/, '输出额度阶梯要能吃满推理模型的长思考')
   assert.match(agentStoreSource, /contextChars: contextBudgetCharsFor\(/, '请求必须把模型上下文预算传给 harness')
   assert.match(agentStoreSource, /shots 只放 \$\{shotId\} 一镜/, '单镜重做的请求只能要求返回目标镜')

@@ -2,21 +2,24 @@ import type { AgentStreamResult } from '@/api/agent'
 import type { AgentChatMessage, AgentToolDefinition } from '@/types/agent'
 import { extractAgentToolCalls, type AgentToolCall } from './tools'
 
-const MAX_TOOL_RESULT_CHARS = 48_000
+const MAX_TOOL_RESULT_CHARS = 120_000
 /**
  * 默认上下文预算（字符）。只在拿不到模型元数据时兜底：
  * 现在的对话模型普遍是 128K–1M token，旧的 6.4 万字符（约 3 万 token）
  * 会让长任务频繁丢掉早期镜头与工具结果。调用方用 contextBudgetCharsFor 按真实上下文传入。
  */
 const CONTEXT_CHAR_BUDGET = 200_000
-/** 单次请求最多塞多少字符：即使模型标称 1M，也不把整个工程历史一次塞进去。 */
-const MAX_CONTEXT_CHAR_BUDGET = 600_000
+/**
+ * 单次请求最多塞多少字符。直接放到 100 万：1M 上下文的模型不人为设上限，
+ * 真超了由 compactAgentMessages 文本压缩与上下文超限的减半重试兜底。
+ */
+const MAX_CONTEXT_CHAR_BUDGET = 1_000_000
 /** 请求体太小同样有问题：太低会把几百字的工具结果也切碎。 */
 const MIN_CONTEXT_CHAR_BUDGET = 40_000
 /** 最近两轮里工具结果仍保留多少字符；再早的只留索引级摘要。 */
-const RECENT_TOOL_RESULT_CHARS = 24_000
+const RECENT_TOOL_RESULT_CHARS = 60_000
 /** 历史工具结果保留的字符数；长源码留在磁盘上，需要时可重新读取。 */
-const OLD_TOOL_RESULT_CHARS = 1_500
+const OLD_TOOL_RESULT_CHARS = 3_000
 /** 压缩到底仍然超限时，逐级把工具结果压到这么小。 */
 const MIN_TOOL_RESULT_CHARS = 400
 /** 工具参数被输出上限截断时自动重试的次数。 */
@@ -37,14 +40,14 @@ const MAX_TASK_NUDGES = 2
 
 /**
  * 按模型真实上下文（token）算每次请求可用的字符预算。
- * 中文约 1 字/token、源码约 3 字/token，取 0.8 字/token 给回答和工具参数留余量。
- * 1M 上下文的模型因此能用满 60 万字符，而 32K 的老模型也不会被塞爆。
+ * 中文最坏约 1 字/token，所以直接按 token 数给到 100 万字符，不预设缩水比例；
+ * 真撑爆时由上下文超限的减半重试 + compactAgentMessages 文本压缩兜底。
+ * 拿不到元数据时仍用 20 万字符。
  */
 export function contextBudgetCharsFor(contextTokens?: number): number {
   const tokens = Number(contextTokens) || 0
   if (!tokens) return CONTEXT_CHAR_BUDGET
-  const chars = Math.floor(tokens * 0.8)
-  return Math.min(MAX_CONTEXT_CHAR_BUDGET, Math.max(MIN_CONTEXT_CHAR_BUDGET, chars))
+  return Math.min(MAX_CONTEXT_CHAR_BUDGET, Math.max(MIN_CONTEXT_CHAR_BUDGET, Math.floor(tokens)))
 }
 
 /** 检测「停在半途还问用户要不要继续」的收尾句。 */
