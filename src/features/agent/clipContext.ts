@@ -83,7 +83,7 @@ function motionElementLines(clip: AgentClipRef): string {
       .filter(Boolean)
     const bounds = motionElementBounds(element)
     return [
-      `   选中元素 ${index + 1}：${element.label}（tag=${element.tagName}｜sourceFile=${element.sourceFile}）`,
+      `   选中元素 ${index + 1}：${element.label}（tag=${element.tagName}${element.sourceLine ? `｜源码第 ${element.sourceLine} 行` : ''}｜所在片段「${clip.name}」｜轨道 ${clip.trackName}｜sourceFile=${element.sourceFile}）`,
       `      所属镜头：${element.sectionLabel || '当前画面'}${element.sectionId ? `｜id=${element.sectionId}` : ''}${element.sectionSelector ? `｜${element.sectionSelector}` : ''}`,
       element.moduleLabel || element.modulePath
         ? `      所属模块：${element.moduleLabel || '未命名容器'}${element.moduleSelector ? `（${element.moduleSelector}）` : ''}${element.modulePath ? `｜层级 ${element.modulePath}` : ''}`

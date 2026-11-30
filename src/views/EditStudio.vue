@@ -309,6 +309,7 @@
           @remove-batch="removePendingBatch"
           @clear-pending="clearPendingBatches"
           @consume-pending="consumePendingBatches"
+          @sent="clearTimelineSelection"
         />
       </div>
 
@@ -416,6 +417,7 @@ import { motionFileUrl, type MotionProject } from '@/api/motion'
 import { playhead, setPlayhead } from '@/features/edit/playhead'
 import { motionElementKey } from '@/features/edit/motionElements'
 import {
+  elementSnippet,
   locateMotionElement,
   nudgeMotionElement,
   removeMotionElement,
@@ -959,14 +961,59 @@ function handleMotionElementSelect(payload: {
     else current.set(key, element)
   }
   selectedMotionElements.value = [...current.values()]
+  void attachElementSourceHints(payload.clipId, [...current.values()])
   // 选择只负责选中，不自动生成“修改这个元素”的意见：
   // 用户可能只是想删除 / 改字 / 移动，意见由用户自己写或直接点工具栏。
   const labels = selectedMotionElements.value.map((element) => element.label).filter(Boolean)
   if (labels.length) {
+    const place = labels.length === 1 ? motionElementPlace(selectedMotionElements.value[0]) : ''
     showToast(labels.length === 1
-      ? `已选中元素「${labels[0]}」`
+      ? `已选中元素「${labels[0]}」${place ? `（${place}）` : ''}`
       : `已选中 ${labels.length} 个元素：${labels.slice(0, 2).join('、')}${labels.length > 2 ? ' 等' : ''}`)
   }
+}
+
+/** 元素在成片里的位置说明：镜头 · 模块 · 九宫格位置 · 源码行号。 */
+function motionElementPlace(element: AgentMotionElementRef | undefined): string {
+  if (!element) return ''
+  return [
+    element.sectionLabel,
+    element.moduleLabel,
+    element.region,
+    element.sourceLine ? `第 ${element.sourceLine} 行` : '',
+  ].filter(Boolean).join(' · ')
+}
+
+/**
+ * 选中时就把源码行号与原文补到元素上。
+ * 检查器和待发送区要能直接回答「改的是哪一处」，模型也能省掉整份重读工程。
+ */
+async function attachElementSourceHints(clipId: string, elements: AgentMotionElementRef[]) {
+  if (!elements.length) return
+  const clip = project.value?.tracks.flatMap((track) => track.clips).find((item) => item.id === clipId)
+  const motionId = clip?.motionId
+  if (!motionId) return
+  let source = motion.stateOf(motionId).source || ''
+  if (!source) {
+    const state = await motion.load(motionId)
+    source = state.source || ''
+  }
+  if (!source) return
+  const enriched = new Map<string, AgentMotionElementRef>()
+  for (const element of elements) {
+    const location = locateMotionElement(source, element)
+    if (!location) continue
+    enriched.set(motionElementKey(element), {
+      ...element,
+      sourceLine: location.line,
+      sourceExcerpt: elementSnippet(source, location, 600),
+    })
+  }
+  if (!enriched.size) return
+  // 只回写仍然选中的元素，用户已经改选时不能被旧请求的结果覆盖。
+  selectedMotionElements.value = selectedMotionElements.value.map(
+    (element) => enriched.get(motionElementKey(element)) || element,
+  )
 }
 
 /**
@@ -1026,11 +1073,14 @@ async function handleMotionElementEdit(payload: {
       showToast('已删除这个元素')
     } else {
       // 同步本轮选择快照，避免下一次发给 AI 的还是改之前的文字/坐标。
+      // 源码已经变了，旧的行号与原文片段必须丢弃，发送前会按最新源码重新定位。
       selectedMotionElements.value = selectedMotionElements.value.map((element) => {
         if (motionElementKey(element) !== key) return element
-        if (payload.action === 'text') return { ...element, textContent: payload.text || '' }
+        const stale = { sourceLine: undefined, sourceExcerpt: undefined }
+        if (payload.action === 'text') return { ...element, ...stale, textContent: payload.text || '' }
         return {
           ...element,
+          ...stale,
           boundingBox: {
             ...element.boundingBox,
             x: Math.round((element.boundingBox.x + (payload.dx || 0)) * 10) / 10,
@@ -1038,6 +1088,7 @@ async function handleMotionElementEdit(payload: {
           },
         }
       })
+      void attachElementSourceHints(payload.clipId, selectedMotionElements.value)
       showToast(payload.action === 'text' ? '文字已更新' : '位置已更新')
     }
   } catch (error: any) {

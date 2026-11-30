@@ -151,6 +151,10 @@
                     <strong>{{ element.label }}</strong>
                     <small :title="element.selector">{{ elementPart(element) || element.selector }}</small>
                     <em v-if="elementNotes(clip, element)">{{ elementNotes(clip, element) }}</em>
+                    <details v-if="element.sourceExcerpt" class="sc-preview-element-src">
+                      <summary>查看原文片段</summary>
+                      <pre>{{ element.sourceExcerpt }}</pre>
+                    </details>
                   </span>
                 </li>
               </ul>
@@ -223,6 +227,8 @@ const emit = defineEmits<{
   (event: 'remove-batch', id: string): void
   (event: 'clear-pending'): void
   (event: 'consume-pending'): void
+  /** 带片段/元素的消息已经被 store 受理：清空输入框与选中元素，作为「已发送」反馈。 */
+  (event: 'sent'): void
 }>()
 
 const agentStore = useAgentStore()
@@ -344,10 +350,15 @@ function resolveSendClips(): { clips: AgentClipRef[]; queued: boolean; directNot
   return { clips, queued, directNote }
 }
 
-/** 预览里告诉用户：这个元素属于哪一部分、在画面哪里。 */
-/** 预览行先给「哪个模块」，再给画面位置；和画面上的选中框保持一致。 */
+/** 预览里告诉用户：这个元素属于哪个镜头/模块、在画面哪里、对应源码第几行。 */
 function elementPart(element: AgentMotionElementRef): string {
-  return [element.moduleLabel, element.region || element.sectionLabel].filter(Boolean).join(' · ')
+  const parts = [
+    element.sectionLabel,
+    element.moduleLabel,
+    element.region,
+    element.sourceLine ? `第 ${element.sourceLine} 行` : '',
+  ]
+  return [...new Set(parts.filter(Boolean))].join(' · ')
 }
 
 /** 展开预览时直接显示这条元素意见，避免用户只看到合并后的整段文字。 */
@@ -499,8 +510,11 @@ function send(payload: ComposerSubmit, acknowledge: ComposerSendAck) {
       attachments: payload.attachments,
       templates: payload.templates,
       clips: enriched?.length ? enriched : undefined,
-      // 受理即清空输入框，不让已发送的文字在长任务期间一直占着输入框。
-      onAccepted: () => acknowledge(true),
+      // 受理即清空输入框与选中的元素，不让已发送的内容在长任务期间继续占着界面。
+      onAccepted: () => {
+        acknowledge(true)
+        if (clips.length) emit('sent')
+      },
     })
   })().then((accepted) => {
     acknowledge(accepted)
@@ -1122,6 +1136,26 @@ defineExpose({ focusComposer })
   font-style: normal;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sc-preview-element-src summary {
+  color: var(--sf-ink-4);
+  font-size: 8.5px;
+  cursor: pointer;
+}
+
+.sc-preview-element-src pre {
+  max-height: 140px;
+  margin: 3px 0 0;
+  padding: 5px 6px;
+  overflow: auto;
+  border-radius: 4px;
+  background: rgba(38, 28, 22, 0.05);
+  color: var(--sf-ink-3);
+  font-size: 8.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 .sc-preview-name {

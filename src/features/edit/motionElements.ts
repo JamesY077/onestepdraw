@@ -319,6 +319,12 @@ export function isSelectableMotionElement(
   return true
 }
 
+function motionElementFallbackName(element: Element): string {
+  const tag = element.tagName.toLowerCase()
+  const ancestor = element.parentElement?.closest('[id]') || null
+  return ancestor?.id ? `${ancestor.id} › ${tag}` : tag
+}
+
 export function snapshotMotionElement(
   element: Element,
   iframeRect: DOMRect,
@@ -343,7 +349,7 @@ export function snapshotMotionElement(
     selector: motionElementSelector(element),
     label: text
       ? `${role}「${text.slice(0, 24)}」`
-      : `${role}${id ? `（${id}）` : hfId ? `（${hfId}）` : ''}`,
+      : `${role}${id ? `（${id}）` : hfId ? `（${hfId}）` : `（${motionElementFallbackName(element)}）`}`,
     tagName: element.tagName.toLowerCase(),
     textContent: text || undefined,
     src: source?.slice(0, 500),

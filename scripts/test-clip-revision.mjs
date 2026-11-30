@@ -472,7 +472,7 @@ try {
   assert.match(composerSource, /if \(!accepted\) return/, '未受理时不得清空 Composer 草稿')
   assert.doesNotMatch(composerSource, /emit\('send', payload\)\s*text\.value = ''/, '发送事件后不得无条件清空')
   assert.match(studioChatSource, /\.then\(\(accepted\) => \{[\s\S]*?acknowledge\(accepted\)[\s\S]*?if \(!accepted\) return[\s\S]*?emit\('consume-pending'\)/, '待发送批次只能在 store 受理后消费')
-  assert.match(studioChatSource, /onAccepted: \(\) => acknowledge\(true\)/, 'store 受理后必须立刻清空输入框，不等整轮任务结束')
+  assert.match(studioChatSource, /onAccepted: \(\) => \{[\s\S]{0,240}?acknowledge\(true\)/, 'store 受理后必须立刻清空输入框，不等整轮任务结束')
   assert.match(studioChatSource, /onMounted\(scrollToLatest\)/, '重新进入项目必须直接停在最新消息')
   assert.match(studioChatSource, /watch\(\(\) => props\.conversationId, scrollToLatest\)/, '切换会话也要定位到最新消息')
   const motionPlayer = studioPreviewSource.match(/<hyperframes-player[\s\S]*?\/>/)?.[0] || ''
@@ -526,6 +526,18 @@ try {
   assert.equal(snapshot.role, '文字')
   assert.equal(snapshot.region, '左上方')
   assert.equal(snapshot.sectionLabel, '当前画面')
+  // 没有 id 的元素也要能说清自己是谁：带上最近一层带 id 的容器。
+  const panel = fakeElement('DIV', { id: 'panel', parent: body })
+  panel.closest = (selector) => (selector === '[id]' ? panel : null)
+  const chip = fakeElement('SPAN', { parent: panel })
+  const chipSnapshot = snapshotMotionElement(
+    chip,
+    { left: 0, top: 0, width: 640, height: 360 },
+    { left: 0, top: 0, width: 640, height: 360 },
+    0,
+    { width: 1280, height: 720 },
+  )
+  assert.equal(chipSnapshot.label, '容器（panel › span）', '无 id 元素必须有可读的容器层级名称')
   const { describeClipContext } = await server.ssrLoadModule('/src/features/agent/clipContext.ts')
   const titleElement = {
     ...snapshot,
@@ -539,6 +551,8 @@ try {
     parentPath: 'div.copy',
     region: '画面中央',
     role: '文字',
+    sourceLine: 5,
+    sourceExcerpt: '<h1 data-hf-id="hero title">主标题</h1>',
   }
   const logoElement = {
     selector: '#logo', id: 'logo', label: 'Logo', tagName: 'img', src: 'assets/logo.svg',
@@ -547,6 +561,8 @@ try {
     sectionId: 's02', sectionLabel: 'S02 · 产品演示', sectionSelector: 'section#s02.clip',
     moduleLabel: 'header.brand', moduleSelector: 'header.brand', modulePath: 'header.brand',
     parentPath: 'header.brand', region: '左上方', role: 'Logo',
+    sourceLine: 9,
+    sourceExcerpt: '<img id="logo" src="assets/logo.svg">',
   }
   const motionContext = describeClipContext([{
     id: 'motion-clip', name: '品牌动画', kind: 'motion', trackId: 'track', trackName: '轨道 1', trackKind: 'video',
@@ -582,6 +598,38 @@ try {
   assert.match(editStudioSource, /@edit-motion-element="handleMotionElementEdit"/)
   assert.match(editStudioSource, /removeMotionElement\(/, '删除必须按元素源码位置做最小替换')
   assert.doesNotMatch(editStudioSource, /本轮只改这个元素/, '选择元素时不再提示“本轮只改这个元素”')
+  // 工具栏必须吞掉 pointerup：放行到选择层会重新点选，直接清掉「确认删除」状态，删除永远点不成功。
+  assert.match(
+    studioPreviewSource,
+    /class="motion-selection-tools"[\s\S]{0,220}@pointerup\.stop/,
+    '元素工具栏要吞掉 pointerup，否则确认删除会被重新点选打断',
+  )
+  assert.match(
+    studioPreviewSource,
+    /class="motion-text-edit"[\s\S]{0,160}@pointerup\.stop/,
+    '改字输入框也要吞掉 pointerup，点击确定不能被当成重新点选',
+  )
+  assert.match(
+    studioPreviewSource,
+    /closest\?\.\('\.motion-selection-tools, \.motion-text-edit'\)/,
+    '框选结束必须忽略来自工具栏/输入框的 pointerup',
+  )
+  assert.doesNotMatch(
+    studioPreviewSource,
+    /selectionStart \|\| \{/,
+    '没有 pointerdown 的 pointerup 不得补一次点选',
+  )
+  // 发送受理后同时清空输入框与选中元素。
+  assert.match(studioChatSource, /if \(clips\.length\) emit\('sent'\)/, '带片段的消息受理后要通知宿主清空选中元素')
+  assert.match(editStudioSource, /@sent="clearTimelineSelection"/, '宿主收到 sent 后清空时间轴与元素选择')
+  // 元素意见必须说清「改的是哪个元素」：名称 + 镜头/模块 + 画面位置 + 源码行号 + 原文。
+  assert.match(studioChatSource, /function elementPart[\s\S]{0,320}sourceLine/, '待发送区元素说明必须带源码行号')
+  assert.match(editStudioSource, /function motionElementPlace[\s\S]{0,320}region/, '选中提示必须给出镜头/模块/画面位置')
+  assert.match(editStudioSource, /attachElementSourceHints/, '选中元素时要补源码行号与原文片段')
+  assert.match(studioPreviewSource, /sourceLine: selected\.sourceLine/, '重建选中框时必须保留源码行号')
+  assert.match(studioPreviewSource, /watch\(selectionKeySignature/, '只有选中元素集合变化才清掉删除确认状态')
+  assert.match(motionContext, /所在片段「/, '元素上下文必须标明它属于哪个片段')
+  assert.match(motionContext, /源码第 \d+ 行/)
 
   const {
     locateMotionElement,

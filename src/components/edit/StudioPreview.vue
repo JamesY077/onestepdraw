@@ -93,13 +93,17 @@
               :style="selectionBoxStyle(box)"
             >
               <span>{{ box.label }}</span>
-              <em v-if="box.sectionLabel || box.region">
-                {{ [box.moduleLabel, box.region || box.sectionLabel].filter(Boolean).join(' · ') }}
+              <em v-if="box.sectionLabel || box.moduleLabel || box.region || box.sourceLine">
+                {{ [box.sectionLabel, box.moduleLabel, box.region, box.sourceLine ? `第 ${box.sourceLine} 行` : ''].filter(Boolean).join(' · ') }}
               </em>
+              <!-- 工具栏自己吞掉指针事件：否则 pointerup 会冒泡到选择层，
+                   重新点选一次元素，把「确认删除」的待确认状态清掉，删除永远点不下去。 -->
               <div
                 v-if="selectionBoxes.length === 1"
                 class="motion-selection-tools"
                 @pointerdown.stop
+                @pointerup.stop
+                @pointermove.stop
               >
                 <button
                   v-if="box.textEditable"
@@ -116,7 +120,7 @@
                 >{{ deleteArmedKey === box.key ? '确认删除' : '删除' }}</button>
               </div>
             </div>
-            <div v-if="textEdit" class="motion-text-edit" :style="textEditStyle" @pointerdown.stop>
+            <div v-if="textEdit" class="motion-text-edit" :style="textEditStyle" @pointerdown.stop @pointerup.stop @pointermove.stop>
               <input
                 ref="textEditInputRef"
                 v-model="textEdit.value"
@@ -706,6 +710,10 @@ function cancelMotionSelection() {
 }
 
 function finishMotionSelection(event: PointerEvent) {
+  // 点在工具栏 / 改字输入框上的 pointerup 不是框选结束；放行给按钮自己处理。
+  if ((event.target as Element | null)?.closest?.('.motion-selection-tools, .motion-text-edit')) {
+    return cancelMotionSelection()
+  }
   const drag = moveDrag.value
   if (drag && drag.pointerId === event.pointerId) {
     moveDrag.value = null
@@ -728,14 +736,10 @@ function finishMotionSelection(event: PointerEvent) {
     }
     // 没拖动 = 单击已选元素：继续按点选处理，用户才能从大容器里改选子元素。
   }
-  const start = selectionStart || {
-    pointerId: event.pointerId,
-    additive: event.shiftKey,
-    toggle: event.metaKey || event.ctrlKey,
-    x: 0,
-    y: 0,
-  }
+  const start = selectionStart
   const clip = selectionClip.value
+  // 没有从选择层开始的 pointerdown 就不该在这里补一次点选：
+  // 否则点击选中框、按钮、滚动条时的 pointerup 都会意外改选元素。
   if (!start || start.pointerId !== event.pointerId || !clip) return cancelMotionSelection()
   const context = motionDomContext(clip)
   if (!context) return cancelMotionSelection()
@@ -814,6 +818,9 @@ function refreshSelectionBoxes() {
       ...current,
       label: selected.label,
       key: motionElementKey(selected),
+      // 行号与原文是选中时异步补的，重新快照 DOM 拿不到，必须从选择快照带过来。
+      sourceLine: selected.sourceLine,
+      sourceExcerpt: selected.sourceExcerpt,
       // 有子元素时直接替换 textContent 会破坏内部结构，改字按钮只给纯文本元素。
       textEditable: element.childElementCount === 0 && !!current.textContent,
     })
@@ -829,9 +836,18 @@ function queueSelectionRefresh() {
   })
 }
 
-watch(() => [props.selectedMotionElements, props.motionSelectionClipId, selectionClip.value?.id], () => {
+const selectionKeySignature = computed(() =>
+  props.selectedMotionElements.map((element) => motionElementKey(element)).join('|'),
+)
+
+// 只有「选中的是哪些元素」真的变了才清掉待确认状态。
+// 异步补全源码行号会替换元素对象，深层 watch 也会触发；那种刷新不能打断确认删除。
+watch(selectionKeySignature, () => {
   deleteArmedKey.value = ''
   textEdit.value = null
+})
+
+watch(() => [props.selectedMotionElements, props.motionSelectionClipId, selectionClip.value?.id], () => {
   queueSelectionRefresh()
 }, { deep: true })
 

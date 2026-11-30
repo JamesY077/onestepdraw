@@ -140,9 +140,15 @@
       <div v-if="selectedMotionElements?.length" class="ci-elements">
         <strong>已选中 {{ selectedMotionElements.length }} 个元素</strong>
         <ul>
-          <li v-for="element in selectedMotionElements" :key="element.selector">
-            <span>{{ element.label }}</span>
-            <small>{{ element.sectionLabel || '当前画面' }}{{ element.region ? ` · ${element.region}` : '' }}</small>
+          <li v-for="element in selectedMotionElements" :key="motionElementKey(element)">
+            <div class="ci-element-head">
+              <span>{{ element.label }}</span>
+              <small>{{ elementPlace(element) }}</small>
+            </div>
+            <details v-if="element.sourceExcerpt" class="ci-element-source">
+              <summary>查看原文片段</summary>
+              <pre>{{ element.sourceExcerpt }}</pre>
+            </details>
           </li>
         </ul>
         <p>可以直接删除、改文字或拖动位置；写清要求再发给 AI，只会改这些元素。</p>
@@ -161,6 +167,7 @@ import MotionInspector from '@/components/edit/MotionInspector.vue'
 import KeyframeEditor from '@/components/edit/KeyframeEditor.vue'
 import type { EditTrackKind, TimelineClip } from '@/types/edit'
 import type { AgentMotionElementRef } from '@/types/agent'
+import { motionElementKey } from '@/features/edit/motionElements'
 
 interface InspectorEntry {
   clip: TimelineClip
@@ -193,6 +200,16 @@ const emit = defineEmits<{
 }>()
 
 const primary = computed(() => props.entries[0])
+
+/** 元素名之外的定位信息：镜头 · 模块 · 画面位置 · 源码行号。 */
+function elementPlace(element: AgentMotionElementRef): string {
+  return [
+    element.sectionLabel,
+    element.moduleLabel,
+    element.region,
+    element.sourceLine ? `第 ${element.sourceLine} 行` : '',
+  ].filter(Boolean).join(' · ') || '当前画面'
+}
 const ids = computed(() => props.entries.map((entry) => entry.clip.id))
 const hasAudio = computed(() =>
   props.entries.every((entry) => entry.clip.kind === 'audio' || entry.clip.kind === 'video' || entry.clip.kind === 'motion'),
@@ -642,6 +659,12 @@ function blurTarget(event: KeyboardEvent) {
 }
 
 .ci-elements li {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ci-element-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -659,8 +682,32 @@ function blurTarget(event: KeyboardEvent) {
 
 .ci-elements li small {
   flex: none;
+  max-width: 55%;
+  overflow: hidden;
   color: var(--sf-ink-4);
   font-size: 8.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ci-element-source summary {
+  color: var(--sf-ink-4);
+  font-size: 8.5px;
+  cursor: pointer;
+}
+
+.ci-element-source pre {
+  max-height: 120px;
+  margin: 3px 0 0;
+  padding: 5px 6px;
+  overflow: auto;
+  border-radius: 4px;
+  background: rgba(38, 28, 22, 0.05);
+  color: var(--sf-ink-3);
+  font-size: 8.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 .ci-elements p {
