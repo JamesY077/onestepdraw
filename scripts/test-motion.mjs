@@ -82,7 +82,13 @@ try {
   assert.ok(!motionSourceHasAsset('<!-- <img src="assets/uploads/fake.svg"> --><script>const fake="assets/uploads/fake.svg"</script>', 'assets/uploads/fake.svg'))
   const { routeConversationRequest } = await vite.ssrLoadModule('/src/features/agent/conversationRouting.ts')
   const { buildAgentSystemPrompt } = await vite.ssrLoadModule('/src/features/agent/prompt.ts')
-  const { motionFrameFixPrompt } = await vite.ssrLoadModule('/src/features/agent/motionCraft.ts')
+  const {
+    motionFrameFixPrompt,
+    motionRenderBlockMessage,
+    MOTION_FRAME_BLOCK_CODES,
+    MOTION_STANDARD_ID,
+  } = await vite.ssrLoadModule('/src/features/agent/motionCraft.ts')
+  const { agentToolsForMode } = await vite.ssrLoadModule('/src/features/agent/toolDefinitions.ts')
   const { flashComposerPrompt, consumeComposerPromptContext } = await vite.ssrLoadModule('/src/features/template/navigation.ts')
 
   // 1. 目录快照完整、ID 唯一、可编辑工程带文件清单。
@@ -498,10 +504,31 @@ try {
   const animationPrompt = buildAgentSystemPrompt({ mode: 'create', creativeEngine: 'animation' })
   assert.ok(animationPrompt.includes('首帧已成立'), '动画模式系统提示词必须带成片契约')
   assert.ok(animationPrompt.includes('至少一次看得见的尺度或状态变化'), '成片契约必须要求主体发生可感知变化')
+  assert.ok(animationPrompt.includes('OpenMotion 模板、内置风格模板'), '契约必须明确覆盖内置风格模板')
+  assert.ok(animationPrompt.includes('首帧状态') && animationPrompt.includes('视觉事件'), '动画模式必须带分镜三要素要求')
+  assert.ok(animationPrompt.includes(MOTION_STANDARD_ID), '系统提示词必须带规范版本号，便于追溯')
   assert.ok(
     !buildAgentSystemPrompt({ mode: 'create', creativeEngine: 'aigc' }).includes('首帧已成立'),
     'AIGC 模式不应带动效契约',
   )
+
+  // 出片门禁：error 级成片问题必须能拦下渲染，并给出可执行改法。
+  assert.ok(MOTION_FRAME_BLOCK_CODES.has('blank_opening') && MOTION_FRAME_BLOCK_CODES.has('static_shot'), '首帧空白与整镜静止必须是拦截项')
+  const blockMessage = motionRenderBlockMessage([
+    { code: 'blank_opening', message: '首帧几乎是空背景（有效像素 0.4%）。' },
+  ])
+  assert.ok(blockMessage.includes('已阻止渲染'), '门禁提示必须说明已阻止渲染')
+  assert.ok(blockMessage.includes('blank_opening') && blockMessage.includes('force=true'), '门禁提示必须带问题码与跳过方式')
+
+  // 工具 schema：分镜字段要写清三要素，出片工具要暴露 force 开关。
+  const animationTools = agentToolsForMode('create', 'animation')
+  const storyboardTool = animationTools.find((tool) => tool.function.name === 'prepare_storyboard')
+  assert.ok(
+    JSON.stringify(storyboardTool).includes('首帧状态') && JSON.stringify(storyboardTool).includes('视觉事件'),
+    'prepare_storyboard 必须要求写清首帧状态与视觉事件',
+  )
+  const renderTool = animationTools.find((tool) => tool.function.name === 'render_motion_project')
+  assert.ok(renderTool?.function.parameters?.properties?.force, 'render_motion_project 必须提供 force 跳过开关')
 
   const fixPrompt = motionFrameFixPrompt('S02', [
     { code: 'blank_opening', message: '首帧几乎是空背景（有效像素 0.4%）。' },

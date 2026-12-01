@@ -11,6 +11,7 @@ import {
   AGENT_VIDEO_MODEL,
   AGENT_VIDEO_MODEL_LABEL,
 } from '@/features/agent/tools'
+import { MOTION_EDIT_RULES } from './motionCraft'
 
 /** 选中片段的执行路由。代码动画与媒体素材不能共用文生视频工具。 */
 export type SelectedClipRoute = 'animation' | 'motion' | 'media' | 'audio' | 'mixed' | 'none'
@@ -198,7 +199,9 @@ export function buildMotionEditSystemPrompt(clips: AgentClipRef[]): string {
 - 写回后用 review_motion_project 复查字体、安全区、重叠/过近、对比度与运行时错误；有 error 时只修对应元素再复查。
 - 不得用另一个相似选择器替代选中目标；找不到目标时明确报错，不要重写整份工程。
 - 不调用 generate_video / generate_image 来替代动效工程，不改动未选中的片段。
-- 完成后用一两句中文说明改了什么、还差什么。`
+- 完成后用一两句中文说明改了什么、还差什么。
+
+${MOTION_EDIT_RULES}`
 }
 
 /** 代码动画使用独立协议，不能继承通用创作流程里的文生视频工具。 */
@@ -216,5 +219,7 @@ export function buildAnimationEditSystemPrompt(clips: AgentClipRef[]): string {
 - code 必须是可运行的完整源码，不是 diff、片段、说明或 Markdown。
 - sourceType 必须与原片段一致。
 - 不输出 onestep-tool、generate_video、generate_image、onestep-timeline 或 onestep-ask。
-- 不改动未选中的任何片段。代码块前最多写一句简短说明，代码块后不要写内容。`
+- 不改动未选中的任何片段。代码块前最多写一句简短说明，代码块后不要写内容。
+
+${MOTION_EDIT_RULES}`
 }

@@ -53,7 +53,7 @@ import {
   stripAgentAnimationBlocks,
 } from '@/features/agent/clipRevision'
 import { buildTemplateStyleContract, STYLE_CONTRACT_MARK } from '@/features/template/styleContract'
-import { MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, motionFrameFixPrompt } from '@/features/agent/motionCraft'
+import { MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_FRAME_BLOCK_CODES, motionFrameFixPrompt } from '@/features/agent/motionCraft'
 import {
   buildAgentGeneration,
   describeAgentGeneration,
@@ -1616,16 +1616,20 @@ export const useAgentStore = defineStore('agent', () => {
     })
   }
 
-  /** 完全模式下每镜完成后自动复查：代码层（check）+ 真实画面帧，只修 error，最多补一轮，避免无限扣时。 */
+  /**
+   * 完全模式下每镜完成后的成片规范复查：代码层（check）+ 真实画面帧。
+   * 有 blocking 问题最多补两轮；仍然不达标就不把这一镜记为完成，
+   * 免得把「开场一片空白」的镜头当成成功交付。
+   */
   async function reviewAnimationShot(
     conversation: AgentConversation,
     shot: AgentProduction['shots'][number],
     motion: ReturnType<typeof useMotionStore>,
     pauseIfCancelled: () => boolean,
-  ) {
-    if ((conversation.automation || 'default') !== 'auto' || !shot.motionId) return
-    const frameCodes = new Set(['blank_opening', 'faint_opening', 'static_shot', 'blank_ending'])
-    for (let round = 0; round < 2; round += 1) {
+  ): Promise<{ ok: boolean; reason?: string }> {
+    if ((conversation.automation || 'default') !== 'auto' || !shot.motionId) return { ok: true }
+    const maxRounds = 3
+    for (let round = 0; round < maxRounds; round += 1) {
       let report
       try {
         report = await checkMotionProject(shot.motionId, 3)
@@ -1638,28 +1642,42 @@ export const useAgentStore = defineStore('agent', () => {
           ok: false,
           error: `复查未完成：${(error as Error)?.message || error}`,
         }
-        return
+        // 复查链路本身失败时不要阻断交付，保留错误说明交给用户判断。
+        return { ok: true }
       }
-      if (pauseIfCancelled()) return
+      if (pauseIfCancelled()) return { ok: true }
       // 代码层复查通过也可能整段画面是空的：必须再看真实帧。
       const frameReport = await captureMotionFrames(shot.motionId, 5).catch(() => null)
-      if (pauseIfCancelled()) return
+      if (pauseIfCancelled()) return { ok: true }
       const frameFindings = frameReport?.findings || []
+      const craftFindings = frameFindings.filter(
+        (finding) => finding.severity === 'error' && MOTION_FRAME_BLOCK_CODES.has(finding.code),
+      )
       shot.review = {
         checkedAt: report.checkedAt,
         errorCount: report.summary.errorCount + (frameReport?.summary.errorCount || 0),
         warningCount: report.summary.warningCount + (frameReport?.summary.warningCount || 0),
         findings: report.summary.findings + frameFindings.length,
-        ok: report.passed && !frameFindings.some((finding) => finding.severity === 'error'),
-        error: frameReport ? undefined : '画面帧抓取失败，本轮只做了代码层复查。',
+        ok: report.passed && !craftFindings.length,
+        error: frameReport
+          ? craftFindings.length
+            ? `未通过成片规范：${craftFindings.map((finding) => finding.message).join('；')}`
+            : undefined
+          : '画面帧抓取失败，本轮只做了代码层复查。',
       }
       const lintErrors = report.findings
         .filter((finding) => finding.severity === 'error')
         .slice(0, 10)
         .map((finding) => `- [${finding.code}] ${finding.message}${finding.selector ? `（${finding.selector}）` : ''}`)
-      const craftFindings = frameFindings.filter((finding) => frameCodes.has(finding.code))
-      if (!lintErrors.length && !craftFindings.length) return
-      if (round === 1) return
+      if (!lintErrors.length && !craftFindings.length) return { ok: true }
+      if (round === maxRounds - 1) {
+        return {
+          ok: false,
+          reason: craftFindings.length
+            ? `未通过成片规范：${craftFindings.map((finding) => finding.message).join('；')}`
+            : `未通过代码层复查：${lintErrors.map((line) => line.replace(/^- /, '')).join('；')}`,
+        }
+      }
       const blocks: string[] = []
       if (craftFindings.length) blocks.push(motionFrameFixPrompt(shot.id, craftFindings))
       if (lintErrors.length) {
@@ -1677,10 +1695,11 @@ export const useAgentStore = defineStore('agent', () => {
           automation: 'auto',
         },
       )
-      if (pauseIfCancelled()) return
+      if (pauseIfCancelled()) return { ok: true }
       const state = await motion.load(shot.motionId, true)
-      if (!state.source) return
+      if (!state.source) return { ok: true }
     }
+    return { ok: true }
   }
 
   async function runAnimationStoryboardProduction(conversation: AgentConversation, production: AgentProduction) {
@@ -1763,9 +1782,21 @@ export const useAgentStore = defineStore('agent', () => {
               ? `${shot.id} 正式源码缺少镜号标记，未记为完成。`
               : `${shot.id} 正式源码未在真实媒体元素中引用全部用户原始素材，未记为完成。`
           } else {
-            // 完全模式下自检：字体缺失、安全区、元素重叠等 error 先自动修一轮。
-            await reviewAnimationShot(conversation, shot, motion, pauseIfCancelled)
+            // 完全模式下自检：代码层 error + 真实帧成片问题，修到达标才算这一镜完成。
+            const review = await reviewAnimationShot(conversation, shot, motion, pauseIfCancelled)
             if (pauseIfCancelled()) return
+            if (!review.ok) {
+              // 修不达标就如实标记失败并写清原因，不把空白开场的镜头当成功交付。
+              shot.status = 'failed'
+              shot.error = review.reason || '未通过成片规范复查。'
+              if (assistant) syncProductionPlan(assistant, production)
+              syncProductionPlan(
+                conversation.messages.find((message) => message.id === production.messageId) || assistant!,
+                production,
+              )
+              persistNow()
+              continue
+            }
             shot.status = 'succeeded'
             const projects = useEditProjectStore()
             shot.clipUrl = source && conversation.projectId

@@ -940,8 +940,28 @@ try {
   assert.match(prompt, /整片用新模板重做/)
   assert.match(prompt, /「模板包」/)
   assert.match(prompt, /先真正看图再动手/)
+  assert.match(prompt, /首帧已成立/)
+  assert.match(prompt, /首帧状态 \/ 视觉事件 \/ 落点/)
   const chatPrompt = buildAgentSystemPrompt({ mode: 'chat', automation: 'default' })
   assert.match(chatPrompt, /「要不要继续」不是需要拍板的问题/)
+
+  // 剪辑台改稿同样受成片规范约束：不能把首帧改回空白，也不能删掉本镜的视觉事件。
+  const motionEditPrompt = revision.buildMotionEditSystemPrompt([{
+    id: 'clip-1',
+    name: 'S01',
+    kind: 'motion',
+    motionId: 'motion_a48ac158ccf54819',
+    trackId: 'track-1',
+    trackName: '轨道 1',
+    start: 0,
+    duration: 6,
+  }])
+  const animationEditPrompt = revision.buildAnimationEditSystemPrompt([animation])
+  for (const [label, text] of [['动效工程', motionEditPrompt], ['代码动画', animationEditPrompt]]) {
+    assert.match(text, /改稿必须守住成片规范/, `${label}改稿提示必须带成片规范`)
+    assert.match(text, /不得把首帧改成空白/, `${label}改稿提示必须守住首帧`)
+    assert.match(text, /stepframe-motion\/v1/, `${label}改稿提示必须带规范版本号`)
+  }
 
   const { BUILTIN_DISTILLED_SKILLS } = await server.ssrLoadModule('/src/features/skill/library/builtin.ts')
   const { MAX_ACTIVE_SKILLS } = await server.ssrLoadModule('/src/stores/skillStore.ts')

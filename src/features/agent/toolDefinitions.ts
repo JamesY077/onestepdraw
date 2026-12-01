@@ -135,8 +135,8 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
               required: ['id', 'prompt', 'duration'],
               properties: {
                 id: { type: 'string', description: '唯一镜号，如 S01、S02。' },
-                prompt: { type: 'string', description: '该镜完整画面、动效或生成提示词，并写明与前后镜的承接。' },
-                reference_svg: { type: 'string', description: '动画模式：本次画面有改动的镜头必传该镜代表帧的完整自包含 SVG 源码，直接表现主体、构图与字幕；禁止脚本、外链和位图。单镜重做只返回目标镜时，不要重发其他镜头的 SVG。AIGC 不传。' },
+                prompt: { type: 'string', description: '该镜完整画面、动效或生成提示词，并写明与前后镜的承接。动画模式必须写清「首帧状态 / 视觉事件 / 落点」：第 0 秒观众看到什么、这一镜唯一要表演的变化发生在哪个主体上、变化完成后停在哪里。' },
+                reference_svg: { type: 'string', description: '动画模式：本次画面有改动的镜头必传该镜代表帧的完整自包含 SVG 源码，直接表现主体、构图与字幕；画的就是首帧应有的样子（主体与主标题已在位），不要画「即将淡入的空画面」。禁止脚本、外链和位图。单镜重做只返回目标镜时，不要重发其他镜头的 SVG。AIGC 不传。' },
                 duration: { type: 'integer', minimum: 4, maximum: 15 },
               },
             },
@@ -177,8 +177,8 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
               required: ['id', 'prompt', 'duration'],
               properties: {
                 id: { type: 'string', description: '唯一镜号，如 S01、S02。' },
-                prompt: { type: 'string', description: '该镜完整提示词，重复必要的外观/场景/风格锚点，并写明与前后镜的承接。' },
-                reference_svg: { type: 'string', description: '动画模式：本次画面有改动的镜头必传该镜代表帧的完整自包含 SVG 源码；禁止脚本、外链和位图。单镜重做只返回目标镜时不要重发其他镜头。AIGC 不传。' },
+                prompt: { type: 'string', description: '该镜完整提示词，重复必要的外观/场景/风格锚点，并写明与前后镜的承接。动画模式必须写清「首帧状态 / 视觉事件 / 落点」。' },
+                reference_svg: { type: 'string', description: '动画模式：本次画面有改动的镜头必传该镜代表帧的完整自包含 SVG 源码；画首帧应有的样子，不要画「即将淡入的空画面」。禁止脚本、外链和位图。单镜重做只返回目标镜时不要重发其他镜头。AIGC 不传。' },
                 duration: { type: 'integer', minimum: 4, maximum: 15 },
               },
             },
@@ -329,7 +329,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'render_motion_project',
-      description: '用本机 HyperFrames CLI 把动效工程渲染成 MP4 导出产物；不改变时间轴上的实时工程片段。耗时较长，只有用户要出片或整片合成时才调用。',
+      description: '用本机 HyperFrames CLI 把动效工程渲染成 MP4 导出产物；不改变时间轴上的实时工程片段。渲染前会先抓真实帧做成片规范门禁：首帧空白、整镜静止、结尾空白会被拦下，必须先修源码再渲染；只有用户明确要求跳过规范才传 force=true。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -337,6 +337,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
         properties: {
           motionId: { type: 'string' },
           clipId: { type: 'string', description: '可选，指定要导出的时间轴片段。' },
+          force: { type: 'boolean', description: '用户明确要求跳过成片规范门禁时传 true；默认 false。' },
         },
       },
     },

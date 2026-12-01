@@ -3,6 +3,7 @@ import { openMotionTags, type OpenMotionTemplate } from '@/features/template/ope
 import { fetchMotionText, motionAssetUrl, checkMotionProject, captureMotionFrames } from '@/api/motion'
 import { useMotionStore } from '@/stores/motionStore'
 import { useEditProjectStore } from '@/stores/editProjectStore'
+import { MOTION_FRAME_BLOCK_CODES, motionRenderBlockMessage } from './motionCraft'
 import type { AgentToolCall } from './tools'
 import type { AgentConversation, AgentProduction } from '@/types/agent'
 import { aspectSize } from '@/types/edit'
@@ -544,6 +545,14 @@ export async function executeMotionTool(
   if (call.name === 'render_motion_project') {
     const motionId = String(call.args.motionId || '').trim()
     if (!motionId) throw new Error('缺少 motionId。')
+    // 成片规范门禁：渲染是不可逆的交付动作，先看真实帧再决定能不能出片。
+    if (call.args.force !== true) {
+      const frames = await captureMotionFrames(motionId, 5).catch(() => null)
+      const blocking = (frames?.findings || []).filter(
+        (finding) => finding.severity === 'error' && MOTION_FRAME_BLOCK_CODES.has(finding.code),
+      )
+      if (blocking.length) throw new Error(motionRenderBlockMessage(blocking))
+    }
     // 模板工程可能长达几十秒；本镜只占时间轴的 duration 秒，
     // 只渲染这一段，避免为 5 秒镜头整段渲染 48 秒模板。
     const shot = activeAnimationShot(conversation)

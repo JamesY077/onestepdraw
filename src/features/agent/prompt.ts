@@ -4,7 +4,7 @@
  */
 import grillMeVideoSkill from '../../../skills/grill-me/SKILL.md?raw'
 import videoScriptSkill from '../../../skills/video-script/SKILL.md?raw'
-import { MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK } from './motionCraft'
+import { MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_SHOT_BRIEF_REQUIREMENTS } from './motionCraft'
 import type { ConversationMode, AutomationMode, CreativeEngineMode } from '@/stores/chatModeStore'
 
 /** Skill 文件带 YAML frontmatter，注入提示词时只取正文。 */
@@ -49,6 +49,8 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
           ? '完全模式下宿主会在本轮结束后自动确认并逐镜制作，不要等待用户点击；'
           : '等用户逐镜编辑并总确认；') +
         '有模板 ID 可先 read_motion_template，但确认前不得 create/write/render。确认后再 create_motion_project；上传 Logo/截图后用 import_motion_asset 复制进工程。',
+      '- 分镜阶段就要按成片规范写，不要等到复查再补：每镜 prompt 说清「首帧状态 / 视觉事件 / 落点」，reference_svg 画的就是首帧应有的样子（主体与主标题已在位），不要画一张「即将淡入的空画面」。',
+      MOTION_SHOT_BRIEF_REQUIREMENTS,
       '- 用户在主画面点选的元素会带上「所属模块 + 画面位置 + selector + 源码行号 + 原文片段」。有这些信息时直接用 write_motion_project 的 mode=patch 改那一小段，不要再 read_motion_project 整份重读；确实缺上下文时，用 query 或 offset/limit 只补读目标附近 1-2 段。',
       '- 用 read_motion_project 读取工程：大工程不要一次要全量，传 offset/limit 分页，或用 query 按关键字定位要改的行；写回小改动用 write_motion_project 的 mode=patch（find/replace），只有新建或大改才用 replace 写最小骨架、append 分块补全（最后一块 final=true）。不要因为源码长就声称“无法读取/被截断”，按分页继续读即可。',
       '- 修改动效时保留参考镜头顺序、节奏、配色、字幕与原作署名；不要内嵌超大 base64，图片用 assets/ 路径。',
@@ -185,7 +187,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - import_motion_asset：把本轮上传的 Logo、截图、音视频从素材地址复制到工程，返回 assets/ 相对路径；写 HTML 前完成导入。
 - read_motion_project / write_motion_project：读取并写回工程源码。read 支持 offset/limit 分页和 query 关键字定位，工具结果过长只会返回带 truncated 标记的预览，不会给你半截 JSON；小改动一律用 write 的 mode=patch 替换原文，不要为了改一句文案重写整份文件。用户点选元素时上下文已带所属模块、画面位置、源码行号和原文片段：优先直接 patch，禁止再把整份工程读一遍。图片使用 <img src="assets/..."> 或 data-var-src 绑定，不把 Logo 交给 generate_image。
 - review_motion_project：用官方 HyperFrames check 复查字体、安全区、元素重叠/过近、对比度与运行时错误，并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白；按问题修改对应元素，不重写整份工程。
-- render_motion_project：用户确认出片后，才用本机 HyperFrames CLI 渲染 MP4 导出产物（不改时间轴片段）。
+- render_motion_project：用户确认出片后才渲染 MP4。渲染前会先抓真实帧做成片规范门禁，首帧空白 / 整镜静止 / 结尾空白会被拦下，先按提示修源码再渲染；只有用户明确要求跳过规范才传 force=true。
 - read_project / edit_timeline / update_plan / open_voice：通用项目、剪辑、规划与配音能力。上下文已有「当前任务计划」时，从第一个未完成步骤继续，不要重建计划。
 
 动画模式没有 generate_image、generate_video、generate_storyboard 或 open_3d。不要尝试用旧 onestep-tool 绕过；需要这些能力时说明应切换 AIGC 模式。

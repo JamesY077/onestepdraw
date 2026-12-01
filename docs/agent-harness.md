@@ -88,6 +88,8 @@ src/components/agent/AgentRunTrace.vue
 
 文案、脚本、分镜和提示词是完整的文字交付，不自动升级成生成任务。只有用户下一步明确要求实际生成或编辑素材时，模型才提议交接。宿主同时 fail-closed：即使模型在普通模式偷跑 `generate_image` / `generate_video`，也只记录 `confirmation_required` 与确认卡，不执行生成。
 
+动画模式的全部产出统一受《动画成片规范》（[`docs/motion-standard.md`](./motion-standard.md)）约束：OpenMotion 模板、内置风格模板与自建工程走同一条链路。规范分三段——分镜写清「首帧状态 / 视觉事件 / 落点」，生成时遵守成片契约，交付前抓真实帧判定首帧空白 / 整镜静止 / 结尾空白。完全模式自动复查未达标时这一镜记为失败；`render_motion_project` 在渲染前做硬门禁，只有用户明确要求时才可 `force=true` 跳过。
+
 结构化 `AgentCreativeHandoff` 持久化在 assistant 消息中，界面显示「是否切换到创作模式继续任务？」：
 
 1. **切换并继续**才将原会话改为 `mode=create`，创建或关联剪辑项目，并把交接 prompt、原用户附件和模板作为下一轮创作输入；conversationId 与历史消息不变。
