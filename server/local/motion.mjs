@@ -425,6 +425,43 @@ export function motionSourceReady(source, { width, height, shotId } = {}) {
   return true
 }
 
+/**
+ * 以左上角像素为背景基准，统计「与背景明显不同」的像素占比。
+ * 扁平背景的动效占绝大多数，这个口径简单且只会漏报、不会误报：
+ * 满幅照片那种背景会被算成「一直有内容」，不会把有画面的镜头判成空白。
+ */
+export function frameCoverage(buffer) {
+  if (!buffer?.length) return 0
+  let ink = 0
+  const background = buffer[0]
+  for (const value of buffer) {
+    if (Math.abs(value - background) > 14) ink += 1
+  }
+  return ink / buffer.length
+}
+
+/**
+ * 有变化像素的占比。
+ * 不能用平均像素差判断「整镜静止」：书写、填充、数字增长这类动作只改一小块画面，
+ * 全屏平均差会低到像静止。按「改变了多少像素」统计才和观众感受一致。
+ */
+export function frameChangedRatio(a, b, threshold = 6) {
+  if (!a || !b || a.length !== b.length) return 0
+  let changed = 0
+  for (let index = 0; index < a.length; index += 1) {
+    if (Math.abs(a[index] - b[index]) > threshold) changed += 1
+  }
+  return changed / a.length
+}
+
+/** 相邻采样帧的平均像素差，只作为强度参考，不用于判静止。 */
+export function frameDiff(a, b) {
+  if (!a || !b || a.length !== b.length) return 0
+  let sum = 0
+  for (let index = 0; index < a.length; index += 1) sum += Math.abs(a[index] - b[index])
+  return sum / a.length / 255
+}
+
 export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
   const projectRoot = path.join(dataDir, 'motion-projects')
   const cacheRoot = path.join(dataDir, 'motion-cache')
@@ -763,8 +800,133 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     }
   }
 
-  const REVIEW_STAGES = ['lint', 'runtime', 'layout', 'motion', 'contrast', 'craft', 'audio']
+  /**
+   * 把真实画面帧解码成小尺寸灰度图。
+   * check 只查字体/安全区/重叠/对比度，抓不到「开场空白」「整镜静止」这类成片问题；
+   * 这里用 ffmpeg 解一帧 64×36 灰度，成本只有几十毫秒，足够判断画面里有没有内容。
+   */
+  function frameLuma(file) {
+    const env = motionRenderEnvironment()
+    const ffmpeg = env.HYPERFRAMES_FFMPEG_PATH || bundledToolPath('ffmpeg') || 'ffmpeg'
+    const result = spawnSync(ffmpeg, [
+      '-v', 'error',
+      '-i', file,
+      '-vf', 'scale=64:36:flags=area',
+      '-f', 'rawvideo',
+      '-pix_fmt', 'gray',
+      '-',
+    ], { maxBuffer: 8_000_000, timeout: 20_000 })
+    if (result.status !== 0 || !result.stdout?.length) return null
+    return result.stdout
+  }
 
+  /**
+   * 抓帧并给出成片级判定：首帧空白、开场信息量不足、整镜静止、结尾空白。
+   * 返回的 url 走 /local/motion/view，前端和模型都能直接查看。
+   */
+  async function captureFrames(body) {
+    const id = safeId(body?.id)
+    if (!id || !readMeta(id)) throw new Error('动效工程不存在')
+    const count = Math.max(2, Math.min(8, Number(body?.frames) || 5))
+    const outDir = path.join(projectDir(id), '.hyperframes', 'frames')
+    fs.rmSync(outDir, { recursive: true, force: true })
+    fs.mkdirSync(outDir, { recursive: true })
+    const { code, stdout, stderr } = await runHyperframesCli(
+      ['snapshot', projectDir(id), '--json', '--frames', String(count), '--out', outDir],
+      { timeoutMs: 240_000 },
+    )
+    const report = parseCliJson(stdout)
+    const list = Array.isArray(report?.frames) ? report.frames : []
+    if (!list.length) {
+      throw new Error(`画面帧抓取失败（退出码 ${code}）：${stderr.trim().slice(-400) || '无输出'}`)
+    }
+
+    const frames = []
+    for (const item of list) {
+      const file = String(item?.path || '')
+      if (!file || !fs.existsSync(file)) continue
+      const luma = frameLuma(file)
+      if (!luma) continue
+      const relative = path.relative(projectDir(id), file).split(path.sep).map(encodeURIComponent).join('/')
+      frames.push({
+        time: Number(item?.time) || 0,
+        url: `/local/motion/view/${encodeURIComponent(id)}/${relative}`,
+        coverage: Number(frameCoverage(luma).toFixed(4)),
+        luma,
+      })
+    }
+    if (!frames.length) throw new Error('画面帧解码失败：本机 ffmpeg 不可用。')
+
+    const findings = []
+    const first = frames[0]
+    const last = frames[frames.length - 1]
+    if (first.time <= 0.05 && first.coverage < 0.03) {
+      findings.push({
+        stage: 'craft',
+        severity: 'error',
+        code: 'blank_opening',
+        message: `首帧几乎是空背景（有效像素 ${(first.coverage * 100).toFixed(1)}%）：观众看到的第 0 帧什么都没有。`,
+        selector: '[data-composition-id]',
+        sourceFile: 'index.html',
+        time: 0,
+      })
+    }
+    const maxCoverage = Math.max(...frames.map((frame) => frame.coverage))
+    if (first.time <= 0.05 && first.coverage >= 0.03 && first.coverage < maxCoverage * 0.35) {
+      findings.push({
+        stage: 'craft',
+        severity: 'warning',
+        code: 'faint_opening',
+        message: `开场信息量只有后段的 ${Math.round((first.coverage / maxCoverage) * 100)}%：主体和标题出现得太晚。`,
+        selector: '[data-composition-id]',
+        sourceFile: 'index.html',
+        time: 0,
+      })
+    }
+    let maxChanged = 0
+    let maxDiff = 0
+    for (let index = 1; index < frames.length; index += 1) {
+      maxChanged = Math.max(maxChanged, frameChangedRatio(frames[index - 1].luma, frames[index].luma))
+      maxDiff = Math.max(maxDiff, frameDiff(frames[index - 1].luma, frames[index].luma))
+    }
+    if (maxChanged < 0.006) {
+      findings.push({
+        stage: 'craft',
+        severity: 'error',
+        code: 'static_shot',
+        message: `整镜几乎静止：任意两个采样帧之间只有 ${(maxChanged * 100).toFixed(1)}% 的像素发生变化。`,
+        selector: '[data-composition-id]',
+        sourceFile: 'index.html',
+        time: 0,
+      })
+    }
+    if (last.coverage < 0.03) {
+      findings.push({
+        stage: 'craft',
+        severity: 'error',
+        code: 'blank_ending',
+        message: `末帧几乎是空背景（有效像素 ${(last.coverage * 100).toFixed(1)}%）：片子结束在空白上。`,
+        selector: '[data-composition-id]',
+        sourceFile: 'index.html',
+        time: last.time,
+      })
+    }
+
+    return {
+      ok: true,
+      motionId: id,
+      frames: frames.map(({ time, url, coverage }) => ({ time, url, coverage })),
+      findings,
+      summary: {
+        errorCount: findings.filter((item) => item.severity === 'error').length,
+        warningCount: findings.filter((item) => item.severity === 'warning').length,
+        motionRange: Number(maxDiff.toFixed(4)),
+        changedRatio: Number(maxChanged.toFixed(4)),
+      },
+    }
+  }
+
+  const REVIEW_STAGES = ['lint', 'runtime', 'layout', 'motion', 'contrast', 'craft', 'audio']
   /**
    * 复查校验：复用官方 hyperframes check（lint / runtime / layout / 对比度）。
    * 返回扁平问题列表，前端可直接渲染；CLI 失败时保留日志供排查。
@@ -1158,6 +1320,11 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
 
       if (pathname === '/local/motion/check' && req.method === 'POST') {
         sendJson(res, 200, await checkProject(await readBody()))
+        return
+      }
+
+      if (pathname === '/local/motion/frames' && req.method === 'POST') {
+        sendJson(res, 200, await captureFrames(await readBody()))
         return
       }
 

@@ -53,6 +53,7 @@ import {
   stripAgentAnimationBlocks,
 } from '@/features/agent/clipRevision'
 import { buildTemplateStyleContract, STYLE_CONTRACT_MARK } from '@/features/template/styleContract'
+import { MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, motionFrameFixPrompt } from '@/features/agent/motionCraft'
 import {
   buildAgentGeneration,
   describeAgentGeneration,
@@ -82,7 +83,7 @@ import {
 } from '@/features/agent/motionTools'
 import { pollVideoStatus, VideoTaskFailedError } from '@/features/generate/video'
 import { generateImage, generateVideo } from '@/api/aiping'
-import { checkMotionProject } from '@/api/motion'
+import { checkMotionProject, captureMotionFrames } from '@/api/motion'
 import { CUSTOM_ENGINE_ID, useLocalAgentStore } from '@/stores/localAgentStore'
 import { useApiStore } from '@/stores/apiStore'
 import { useModelStore } from '@/stores/modelStore'
@@ -1615,7 +1616,7 @@ export const useAgentStore = defineStore('agent', () => {
     })
   }
 
-  /** 完全模式下每镜完成后自动复查；只修 error，最多补一轮，避免无限扣时。 */
+  /** 完全模式下每镜完成后自动复查：代码层（check）+ 真实画面帧，只修 error，最多补一轮，避免无限扣时。 */
   async function reviewAnimationShot(
     conversation: AgentConversation,
     shot: AgentProduction['shots'][number],
@@ -1623,6 +1624,7 @@ export const useAgentStore = defineStore('agent', () => {
     pauseIfCancelled: () => boolean,
   ) {
     if ((conversation.automation || 'default') !== 'auto' || !shot.motionId) return
+    const frameCodes = new Set(['blank_opening', 'faint_opening', 'static_shot', 'blank_ending'])
     for (let round = 0; round < 2; round += 1) {
       let report
       try {
@@ -1639,21 +1641,34 @@ export const useAgentStore = defineStore('agent', () => {
         return
       }
       if (pauseIfCancelled()) return
+      // 代码层复查通过也可能整段画面是空的：必须再看真实帧。
+      const frameReport = await captureMotionFrames(shot.motionId, 5).catch(() => null)
+      if (pauseIfCancelled()) return
+      const frameFindings = frameReport?.findings || []
       shot.review = {
         checkedAt: report.checkedAt,
-        errorCount: report.summary.errorCount,
-        warningCount: report.summary.warningCount,
-        findings: report.summary.findings,
-        ok: report.passed,
+        errorCount: report.summary.errorCount + (frameReport?.summary.errorCount || 0),
+        warningCount: report.summary.warningCount + (frameReport?.summary.warningCount || 0),
+        findings: report.summary.findings + frameFindings.length,
+        ok: report.passed && !frameFindings.some((finding) => finding.severity === 'error'),
+        error: frameReport ? undefined : '画面帧抓取失败，本轮只做了代码层复查。',
       }
-      const errors = report.findings.filter((finding) => finding.severity === 'error').slice(0, 10)
-      if (report.passed || !errors.length || round === 1) return
-      const lines = errors.map((finding) =>
-        `- [${finding.code}] ${finding.message}${finding.selector ? `（${finding.selector}）` : ''}`,
-      ).join('\n')
+      const lintErrors = report.findings
+        .filter((finding) => finding.severity === 'error')
+        .slice(0, 10)
+        .map((finding) => `- [${finding.code}] ${finding.message}${finding.selector ? `（${finding.selector}）` : ''}`)
+      const craftFindings = frameFindings.filter((finding) => frameCodes.has(finding.code))
+      if (!lintErrors.length && !craftFindings.length) return
+      if (round === 1) return
+      const blocks: string[] = []
+      if (craftFindings.length) blocks.push(motionFrameFixPrompt(shot.id, craftFindings))
+      if (lintErrors.length) {
+        blocks.push(
+          `复查 ${shot.id} 时发现 error 级问题，请只修正下面这些元素，保留本轮之前的全部修改，不要重做整份工程：\n${lintErrors.join('\n')}`,
+        )
+      }
       await sendMessage(
-        `复查 ${shot.id} 时发现 error 级问题，请只修正下面这些元素，保留本轮之前的全部修改，不要重做整份工程：\n${lines}\n\n` +
-        `修正后用 write_motion_project 写回完整源码，再调用 review_motion_project 复查。`,
+        `${blocks.join('\n\n')}\n\n修正后用 write_motion_project 写回完整源码，再调用 review_motion_project 复查。`,
         {
           conversationId: conversation.id,
           mode: 'create',
@@ -1725,6 +1740,8 @@ export const useAgentStore = defineStore('agent', () => {
             ? `用户正式素材：${shot.requiredAssetSources.join('、')}。create_motion_project 会自动导入，返回的 requiredAssetPaths 必须以 <img src="..."> 等真实元素引用；禁止文字/图形近似重绘 Logo，禁止 invert、brightness(0) 或其他擅自改色。`
             : '',
           '完成 create_motion_project 后必须 read/write 校验本镜源码；不要渲染 MP4，宿主会在全部镜头完成后按顺序拼接并添加淡入淡出转场。',
+          MOTION_CRAFT_CONTRACT,
+          MOTION_CRAFT_SELF_CHECK,
         ].filter(Boolean).join('\n\n')
         await sendMessage(prompt, {
           conversationId: conversation.id,

@@ -1,6 +1,6 @@
 import { OPENMOTION_TEMPLATES } from '@/features/template/openmotionCatalog'
 import { openMotionTags, type OpenMotionTemplate } from '@/features/template/openmotionTypes'
-import { fetchMotionText, motionAssetUrl, checkMotionProject } from '@/api/motion'
+import { fetchMotionText, motionAssetUrl, checkMotionProject, captureMotionFrames } from '@/api/motion'
 import { useMotionStore } from '@/stores/motionStore'
 import { useEditProjectStore } from '@/stores/editProjectStore'
 import type { AgentToolCall } from './tools'
@@ -494,27 +494,50 @@ export async function executeMotionTool(
   if (call.name === 'review_motion_project') {
     const motionId = String(call.args.motionId || '').trim()
     if (!motionId) throw new Error('缺少 motionId。')
-    const report = await checkMotionProject(motionId, Number(call.args.samples) || 5)
-    const actionable = report.findings
-      .filter((finding) => finding.severity !== 'info')
-      .slice(0, 24)
-      .map((finding) => ({
+    // 代码层复查（lint / 字体 / 安全区 / 重叠 / 对比度）与画面层复查（真实帧）分开：
+    // 只有后者能发现「开场一片空白」「整镜没动」这类观众第一眼就看见的问题。
+    const [report, frames] = await Promise.all([
+      checkMotionProject(motionId, Number(call.args.samples) || 5),
+      captureMotionFrames(motionId, Number(call.args.frames) || 5).catch((error) => ({
+        ok: false,
+        motionId,
+        frames: [],
+        findings: [],
+        summary: { errorCount: 0, warningCount: 0, motionRange: 0 },
+        error: String((error as Error)?.message || error),
+      })),
+    ])
+    const frameReport = frames as Awaited<ReturnType<typeof captureMotionFrames>>
+    const findings = [
+      ...report.findings.filter((finding) => finding.severity !== 'info'),
+      ...frameReport.findings,
+    ].slice(0, 32)
+    const errors = findings.filter((finding) => finding.severity === 'error')
+    const passed = report.passed && !frameReport.findings.some((finding) => finding.severity === 'error')
+    return {
+      ok: passed,
+      motionId,
+      summary: {
+        errorCount: report.summary.errorCount + (frameReport.summary?.errorCount || 0),
+        warningCount: report.summary.warningCount + (frameReport.summary?.warningCount || 0),
+        findings: findings.length,
+      },
+      browserSkipped: report.browserSkipped,
+      findings: findings.map((finding) => ({
         severity: finding.severity,
         stage: finding.stage,
         code: finding.code,
         message: finding.message,
         selector: finding.selector,
         time: finding.time,
-      }))
-    return {
-      ok: report.passed,
-      motionId,
-      summary: report.summary,
-      browserSkipped: report.browserSkipped,
-      findings: actionable,
-      message: report.ok
-        ? '复查通过；没有 error 级问题。warning 可作为优化项，不必重写整份工程。'
-        : '复查发现 error 级问题：请只在最新源码上修正对应元素（字体、安全区、重叠、对比度），修完再调用 review_motion_project；禁止重做整份工程或回退此前的修改。',
+      })),
+      frames: frameReport.frames,
+      frameError: 'error' in frameReport ? String((frameReport as { error?: string }).error || '') : '',
+      message: passed
+        ? '复查通过：代码层与真实画面帧都没有 error。warning 可作为优化项，不必重写整份工程。'
+        : errors.some((finding) => ['blank_opening', 'faint_opening', 'static_shot', 'blank_ending'].includes(finding.code))
+          ? '复查发现成片级问题（首帧空白 / 开场太晚 / 整镜静止 / 结尾空白）：按提示改画面节奏与入场时机，然后重新写回源码再复查；不要只改 lint 报错。'
+          : '复查发现 error 级问题：请只在最新源码上修正对应元素（字体、安全区、重叠、对比度），修完再调用 review_motion_project；禁止重做整份工程或回退此前的修改。',
     }
   }
 

@@ -4,6 +4,7 @@
  */
 import grillMeVideoSkill from '../../../skills/grill-me/SKILL.md?raw'
 import videoScriptSkill from '../../../skills/video-script/SKILL.md?raw'
+import { MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK } from './motionCraft'
 import type { ConversationMode, AutomationMode, CreativeEngineMode } from '@/stores/chatModeStore'
 
 /** Skill 文件带 YAML frontmatter，注入提示词时只取正文。 */
@@ -53,7 +54,11 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
       '- 修改动效时保留参考镜头顺序、节奏、配色、字幕与原作署名；不要内嵌超大 base64，图片用 assets/ 路径。',
       '- 用户说「改这一部分，同时整片用新模板重做」时，先把指定修改合并进新方案，再按新模板的说明与参考图重建全部镜头；不得只 patch 指定部分，也不得保留旧模板的镜头。',
       '- 动画使用 paused GSAP 时间轴并注册 window.__timelines，不自动 play()。时间轴 key 必须与根合成的 data-composition-id 完全一致（通常是 main），不要额外注册镜号别名，否则播放器找不到时间轴。用户确认出片后才 render_motion_project。',
-      '- 写回后用 review_motion_project 复查字体、安全区、元素重叠/过近、对比度与运行时错误；只修正问题元素，不要重做整份工程。',
+      '- 写回后用 review_motion_project 复查字体、安全区、元素重叠/过近、对比度与运行时错误；只修正问题元素，不要重做整份工程。复查会顺带抓取真实画面帧检查成片问题（首帧空白、整镜静止、结尾空白），有这类问题时按提示改画面节奏，不要当成 lint 报错忽略。',
+      '',
+      MOTION_CRAFT_CONTRACT,
+      '',
+      MOTION_CRAFT_SELF_CHECK,
       automation === 'auto'
         ? '- 当前是完全模式：不再等待人工确认。缺失细节自行决定，prepare_storyboard 后宿主会自动确认并逐镜制作；本轮不要继续调用工程或生成工具。每镜写回后自行调用 review_motion_project，发现 error 先修再继续，全部完成后再输出结果。'
         : '- 当前是默认模式：产品名、核心文案等关键内容缺失时一次只问一个；已有模板和素材足够时先制作完整分镜草案，等待用户确认，不走 AIGC 拍摄单流程。',
@@ -179,7 +184,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - create_motion_project：分镜确认后，复制模板或创建独立 HyperFrames 工程并放入时间轴。
 - import_motion_asset：把本轮上传的 Logo、截图、音视频从素材地址复制到工程，返回 assets/ 相对路径；写 HTML 前完成导入。
 - read_motion_project / write_motion_project：读取并写回工程源码。read 支持 offset/limit 分页和 query 关键字定位，工具结果过长只会返回带 truncated 标记的预览，不会给你半截 JSON；小改动一律用 write 的 mode=patch 替换原文，不要为了改一句文案重写整份文件。用户点选元素时上下文已带所属模块、画面位置、源码行号和原文片段：优先直接 patch，禁止再把整份工程读一遍。图片使用 <img src="assets/..."> 或 data-var-src 绑定，不把 Logo 交给 generate_image。
-- review_motion_project：用官方 HyperFrames check 复查字体、安全区、元素重叠/过近、对比度与运行时错误；按问题修改对应元素，不重写整份工程。
+- review_motion_project：用官方 HyperFrames check 复查字体、安全区、元素重叠/过近、对比度与运行时错误，并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白；按问题修改对应元素，不重写整份工程。
 - render_motion_project：用户确认出片后，才用本机 HyperFrames CLI 渲染 MP4 导出产物（不改时间轴片段）。
 - read_project / edit_timeline / update_plan / open_voice：通用项目、剪辑、规划与配音能力。上下文已有「当前任务计划」时，从第一个未完成步骤继续，不要重建计划。
 

@@ -312,7 +312,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'review_motion_project',
-      description: '用官方 HyperFrames check 复查动效工程：字体缺失、元素重叠/过近、安全区、对比度与运行时错误。返回可修复的问题清单；发现问题后继续修改源码再复查，不要重做整份工程。',
+      description: '复查动效工程：官方 HyperFrames check 查字体缺失、元素重叠/过近、安全区、对比度与运行时错误，并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白。返回可修复的问题清单与帧链接；发现问题后继续修改源码再复查，不要重做整份工程。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -320,6 +320,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
         properties: {
           motionId: { type: 'string' },
           samples: { type: 'number', description: '抽样时间点数量，默认 5，范围 1-12。' },
+          frames: { type: 'number', description: '抓取真实画面帧的数量，默认 5，范围 2-8。' },
         },
       },
     },

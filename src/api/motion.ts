@@ -166,6 +166,37 @@ export async function checkMotionProject(projectId: string, samples = 5): Promis
   return request<MotionCheckReport>('/local/motion/check', { id: projectId, samples })
 }
 
+export interface MotionFrameSample {
+  /** 采样时间（秒）。 */
+  time: number
+  /** 可通过 /local/motion/view 直接查看的画面帧。 */
+  url: string
+  /** 与背景明显不同的像素占比，用来判断画面里到底有没有东西。 */
+  coverage: number
+}
+
+export interface MotionFrameReport {
+  ok: boolean
+  motionId: string
+  frames: MotionFrameSample[]
+  findings: MotionCheckFinding[]
+  summary: {
+    errorCount: number
+    warningCount: number
+    motionRange: number
+    /** 采样帧之间发生变化的像素占比；判断「整镜静止」用的是它。 */
+    changedRatio?: number
+  }
+}
+
+/**
+ * 抓取真实画面帧并做成片级判定（首帧空白、开场信息量不足、整镜静止、结尾空白）。
+ * check 查的是代码层问题，这里查的是观众真正看到的画面。
+ */
+export async function captureMotionFrames(projectId: string, frames = 5): Promise<MotionFrameReport> {
+  return request<MotionFrameReport>('/local/motion/frames', { id: projectId, frames })
+}
+
 export async function getMotionRenderJob(jobId: string): Promise<MotionRenderJob> {
   const payload = await request<{ job: MotionRenderJob }>(
     `/local/motion/render/status?jobId=${encodeURIComponent(jobId)}`,

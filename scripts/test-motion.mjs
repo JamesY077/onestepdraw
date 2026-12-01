@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { createServer } from 'vite'
-import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveRenderWorkers, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, motionSourceReady, validateMotionCompositionSource } from '../server/local/motion.mjs'
+import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveRenderWorkers, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, motionSourceReady, validateMotionCompositionSource, frameCoverage, frameDiff, frameChangedRatio } from '../server/local/motion.mjs'
 
 const values = new Map()
 const storage = {
@@ -81,6 +81,8 @@ try {
   assert.ok(motionSourceHasAsset('<!-- <img src="assets/uploads/fake.svg"> --><script>const fake="assets/uploads/fake.svg"</script><img src="assets/uploads/brand%20logo.svg">', 'assets/uploads/brand logo.svg'))
   assert.ok(!motionSourceHasAsset('<!-- <img src="assets/uploads/fake.svg"> --><script>const fake="assets/uploads/fake.svg"</script>', 'assets/uploads/fake.svg'))
   const { routeConversationRequest } = await vite.ssrLoadModule('/src/features/agent/conversationRouting.ts')
+  const { buildAgentSystemPrompt } = await vite.ssrLoadModule('/src/features/agent/prompt.ts')
+  const { motionFrameFixPrompt } = await vite.ssrLoadModule('/src/features/agent/motionCraft.ts')
   const { flashComposerPrompt, consumeComposerPromptContext } = await vite.ssrLoadModule('/src/features/template/navigation.ts')
 
   // 1. 目录快照完整、ID 唯一、可编辑工程带文件清单。
@@ -476,6 +478,36 @@ try {
   } finally {
     globalThis.fetch = originalFetch
   }
+
+  // 成片级检查：只靠 lint 抓不到「开场空白 / 整镜静止」，必须能对真实帧判定。
+  const flat = new Uint8Array(64 * 36).fill(240)
+  assert.equal(frameCoverage(flat), 0, '整幅纯背景必须判为零覆盖')
+  const halfInk = new Uint8Array(64 * 36).fill(240)
+  halfInk.fill(20, 0, halfInk.length / 2)
+  assert.ok(Math.abs(frameCoverage(halfInk) - 0.5) < 0.02, '半数像素有内容时应接近 50% 覆盖')
+  assert.equal(frameDiff(flat, flat), 0, '完全相同两帧的差异必须为 0')
+  assert.ok(frameDiff(flat, halfInk) > 0.1, '明暗变化必须被算进运动量')
+  assert.equal(frameChangedRatio(flat, flat), 0, '完全相同两帧的变化像素占比必须为 0')
+  assert.ok(Math.abs(frameChangedRatio(flat, halfInk) - 0.5) < 0.02, '半数像素变化必须被识别')
+  // 只改一小块画面（书写、数字增长）时平均差会很低，但变化像素占比仍能判定「在动」。
+  const smallChange = new Uint8Array(flat)
+  smallChange.fill(20, 0, 20)
+  assert.ok(frameDiff(flat, smallChange) < 0.01, '小面积变化的全屏平均差确实很低')
+  assert.ok(frameChangedRatio(flat, smallChange) > 0.005, '小面积变化必须仍被判定为有运动')
+
+  const animationPrompt = buildAgentSystemPrompt({ mode: 'create', creativeEngine: 'animation' })
+  assert.ok(animationPrompt.includes('首帧已成立'), '动画模式系统提示词必须带成片契约')
+  assert.ok(animationPrompt.includes('至少一次看得见的尺度或状态变化'), '成片契约必须要求主体发生可感知变化')
+  assert.ok(
+    !buildAgentSystemPrompt({ mode: 'create', creativeEngine: 'aigc' }).includes('首帧已成立'),
+    'AIGC 模式不应带动效契约',
+  )
+
+  const fixPrompt = motionFrameFixPrompt('S02', [
+    { code: 'blank_opening', message: '首帧几乎是空背景（有效像素 0.4%）。' },
+  ])
+  assert.ok(fixPrompt.includes('S02') && fixPrompt.includes('0.4%'), '改稿提示必须带上实测问题')
+  assert.ok(fixPrompt.includes('第 0 帧'), '首帧空白必须给出可执行的改法')
 
   console.log('✓ OpenMotion 目录、复刻提示词、参数契约、动效工程服务与 Agent 动效工具全部通过（无付费调用）')
 } finally {
