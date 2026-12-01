@@ -306,7 +306,8 @@ const mediaNodes = computed(() => {
       const sourceVersion = clip.kind === 'motion' && clip.motionId
         ? motionStore.stateOf(clip.motionId).sourceVersion
         : 0
-      list.push({ key: `${track.id}-${clip.id}-v${sourceVersion}`, clip })
+      // assetId 会随源码替换变化：iframe / Player 必须重建，不能沿用旧文档继续显示上一版画面。
+      list.push({ key: `${track.id}-${clip.id}-${clip.assetId || ''}-v${sourceVersion}`, clip })
     }
   }
   return list

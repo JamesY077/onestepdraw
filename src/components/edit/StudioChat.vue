@@ -195,6 +195,7 @@ import { useEditProjectStore, projectDuration } from '@/stores/editProjectStore'
 import { parseTimeRanges, resolveRevisionTargets } from '@/features/edit/revisionIntent'
 import { useChatModeStore, type CreativeEngineMode } from '@/stores/chatModeStore'
 import { useModelStore } from '@/stores/modelStore'
+import { useLocalAgentStore } from '@/stores/localAgentStore'
 import { describeClipContext } from '@/features/agent/clipContext'
 import { withMotionSourceHints } from '@/features/agent/clipSourceHints'
 import { motionElementKey } from '@/features/edit/motionElements'
@@ -235,6 +236,7 @@ const agentStore = useAgentStore()
 const projectStore = useEditProjectStore()
 const chatMode = useChatModeStore()
 const modelStore = useModelStore()
+const localAgentStore = useLocalAgentStore()
 const scrollRef = ref<HTMLElement | null>(null)
 const composerRef = ref<InstanceType<typeof AgentComposer> | null>(null)
 const draft = ref('')
@@ -252,8 +254,10 @@ const lastAssistantId = computed(() => {
   }
   return ''
 })
-// 创作统一经受控 Harness；本机 CLI 只用于普通对话，避免绕过工具权限与分镜确认。
-const engineLabel = computed(() => modelStore.selectedId)
+// 选了本机 Agent 就用它自己的模型：标题行显示 Agent 名字，不再假装还在用 AIPing 模型。
+const engineLabel = computed(() =>
+  localAgentStore.isLocalEngine ? localAgentStore.selectedLabel : modelStore.selectedId,
+)
 
 /** 同一片段多批修改时保留最精确的选择粒度：元素 > 轨道 > 片段。 */
 function strongestScope(a?: AgentClipRef['scope'], b?: AgentClipRef['scope']): AgentClipRef['scope'] {

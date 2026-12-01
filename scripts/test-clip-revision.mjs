@@ -481,7 +481,7 @@ try {
   assert.equal((studioPreviewSource.match(/@seeked="syncMedia"/g) || []).length, 2, '视频与音频在异步 seek 完成后都必须按最新播放头再定位')
   assert.match(studioPreviewSource, /@timeupdate="syncMotion\(item\.clip\)"/, 'HyperFrames 异步 state 回写后也必须按最新播放头校正')
   assert.match(studioPreviewSource, /Math\.abs\(el\.currentTime - target\) > 0\.24 && !el\.seeking/)
-  assert.match(studioPreviewSource, /\$\{track\.id\}-\$\{clip\.id\}-v\$\{sourceVersion\}/, 'motion 写回必须重建主 Player，而非只刷新检查器')
+  assert.match(studioPreviewSource, /\$\{track\.id\}-\$\{clip\.id\}-\$\{clip\.assetId \|\| ''\}-v\$\{sourceVersion\}/, 'motion 写回必须重建主 Player，而非只刷新检查器')
   assert.match(studioPreviewSource, /播放头正好停在片段末尾时继续显示最后一帧/, '片尾（工程总长）必须保留最后一帧，不能变黑屏')
   assert.match(studioPreviewSource, /clip\.duration - frame/, 'Player 在精确 duration 会渲染空白，定位需回退一帧')
 
@@ -974,6 +974,81 @@ try {
     assert.match(skill.origin, /WoYun520\/gif-factory/)
     assert.match(skill.license, /素材|字体|外部/)
   }
+
+  // 本机 Agent 没有宿主工具：改稿提示必须换成 /local/motion 接口，入轨用 onestep-motion-clip 块。
+  const localMotionPrompt = revision.buildMotionEditSystemPrompt([{
+    id: 'clip-1',
+    name: 'S01',
+    kind: 'motion',
+    motionId: 'motion_a48ac158ccf54819',
+    trackId: 'track-1',
+    trackName: '轨道 1',
+    start: 0,
+    duration: 6,
+  }], 'local')
+  assert.match(localMotionPrompt, /\/local\/motion\/read/)
+  assert.ok(!/直接用 write_motion_project/.test(localMotionPrompt), '本机 Agent 不能被要求调用宿主工具')
+  assert.match(localMotionPrompt, /stepframe-motion\/v1/)
+  const localRuntimePrompt = revision.buildLocalMotionRuntimePrompt()
+  assert.match(localRuntimePrompt, /\/local\/motion\/create/)
+  assert.match(localRuntimePrompt, /\/local\/motion\/write/)
+  assert.match(localRuntimePrompt, /```onestep-motion-clip/)
+
+  const { extractAgentMotionClips, stripAgentControlBlocks } = await server.ssrLoadModule('/src/features/agent/tools.ts')
+  const motionClips = extractAgentMotionClips(
+    '已建好工程。\n```onestep-motion-clip\n{"motionId":"motion_abc123","name":"S01 标题","start":0,"duration":6}\n```',
+  )
+  assert.equal(motionClips.length, 1)
+  assert.equal(motionClips[0].motionId, 'motion_abc123')
+  assert.equal(motionClips[0].duration, 6)
+  assert.equal(motionClips[0].start, 0)
+  assert.equal(
+    extractAgentMotionClips('```onestep-motion-clip\n{"motionId":"../etc/passwd"}\n```').length,
+    0,
+    'motionId 必须符合 motion_* 形式，不能写任意路径',
+  )
+  assert.ok(
+    !stripAgentControlBlocks('已建好。\n```onestep-motion-clip\n{"motionId":"motion_abc123"}\n```').includes('onestep-motion-clip'),
+    '控制块不能显示给用户',
+  )
+
+  // 剪辑台面板很窄：Agent 菜单必须收进视口，上方放不下就翻到下方。
+  const { placePopover } = await server.ssrLoadModule('/src/features/ui/popoverPlacement.ts')
+  const clippedMenu = placePopover({
+    button: { top: 800, right: 1200, bottom: 830, left: 1160 },
+    anchorLeft: 1154,
+    menuWidth: 320,
+    menuHeight: 367,
+    viewportWidth: 1440,
+    viewportHeight: 900,
+    align: 'left',
+  })
+  assert.ok(clippedMenu)
+  const menuRight = 1154 + Number.parseFloat(clippedMenu.left) + 320
+  assert.ok(menuRight <= 1440 - 12 + 0.5, `菜单右边缘 ${menuRight} 超出了视口`)
+  assert.ok(Number.parseFloat(clippedMenu.left) < 0, '靠右时应向左收，而不是继续向右顶')
+  assert.equal(clippedMenu.bottom, 'calc(100% + 8px)')
+  const flippedMenu = placePopover({
+    button: { top: 40, right: 600, bottom: 70, left: 560 },
+    anchorLeft: 556,
+    menuWidth: 320,
+    menuHeight: 367,
+    viewportWidth: 1440,
+    viewportHeight: 900,
+    align: 'left',
+  })
+  assert.equal(flippedMenu?.top, 'calc(100% + 8px)', '上方空间不足时菜单应向下展开')
+  assert.equal(flippedMenu?.bottom, 'auto')
+  const tinyMenu = placePopover({
+    button: { top: 400, right: 320, bottom: 430, left: 280 },
+    anchorLeft: 276,
+    menuWidth: 336,
+    menuHeight: 200,
+    viewportWidth: 320,
+    viewportHeight: 700,
+    align: 'right',
+  })
+  assert.equal(tinyMenu?.maxWidth, '296px', '窗口比菜单还窄时按视口宽度收边')
 
   console.log('✓ 对话路由、固定目标回写、GIF 工厂模板/预览/Skill 与原素材优先级测试通过')
 } finally {

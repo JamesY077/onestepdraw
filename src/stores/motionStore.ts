@@ -122,6 +122,23 @@ export const useMotionStore = defineStore('motion', () => {
     return state
   }
 
+  /**
+   * 本机 CLI Agent 与官方 Studio 会直接改盘，不经过 saveSource。
+   * 改动完成后重读一次源码，源码变了就升版，主画面与检查器才会重建为最新画面。
+   */
+  async function refreshFromDisk(id: string) {
+    const state = stateOf(id)
+    const source = await readMotionFile(id)
+    const changed = state.source === undefined || state.source !== source
+    state.source = source
+    state.variables = parseMotionVariables(source)
+    if (changed) {
+      state.sourceVersion += 1
+      invalidateRender(state)
+    }
+    return state
+  }
+
   async function saveSource(id: string, source: string) {
     const state = stateOf(id)
     state.saving = true
@@ -214,5 +231,5 @@ export const useMotionStore = defineStore('motion', () => {
     }
   }
 
-  return { states, projects, hasProjects, stateOf, refreshProjects, load, saveSource, setParams, create, discard, render }
+  return { states, projects, hasProjects, stateOf, refreshProjects, load, refreshFromDisk, saveSource, setParams, create, discard, render }
 })

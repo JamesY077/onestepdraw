@@ -45,6 +45,7 @@ import {
 import {
   animationEditsForSelection,
   buildAnimationEditSystemPrompt,
+  buildLocalMotionRuntimePrompt,
   buildMotionEditSystemPrompt,
   createMediaRevisionGeneration,
   mediaReferenceForClip,
@@ -59,6 +60,7 @@ import {
   describeAgentGeneration,
   extractAgentAsk,
   extractAgentCreativeHandoff,
+  extractAgentMotionClips,
   extractAgentTimelineOps,
   extractAgentToolCalls,
   extractLegacyAsk,
@@ -69,6 +71,7 @@ import {
   stripAgentControlBlocks,
   stripAgentTimelineBlocks,
   type AgentToolCall,
+  type AgentMotionClipRequest,
 } from '@/features/agent/tools'
 import {
   attachmentReferenceForGeneration,
@@ -90,7 +93,7 @@ import { useModelStore } from '@/stores/modelStore'
 import { useSkillStore } from '@/stores/skillStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { createFlowSystemPrompt } from '@/features/agent/createSkill'
-import { useEditProjectStore } from '@/stores/editProjectStore'
+import { useEditProjectStore, motionEntryUrl } from '@/stores/editProjectStore'
 import { useMotionStore } from '@/stores/motionStore'
 import { useChatModeStore, type AutomationMode, type ConversationMode, type CreativeEngineMode } from '@/stores/chatModeStore'
 import type { EditProject } from '@/types/edit'
@@ -590,16 +593,25 @@ export const useAgentStore = defineStore('agent', () => {
       )
       .slice(-MAX_CONTEXT_MESSAGES)
     const latestUser = latestUserMessage(source)
+    const animationMode =
+      conversation.mode === 'create' && (conversation.creativeEngine || 'aigc') === 'animation'
     return source.map<LocalAgentMessage>((message) => {
       const clipRoute = message === latestUser ? routeSelectedClips(message.clips) : 'none'
-      const animationProtocol = clipRoute === 'animation'
-        ? `\n\n[本轮执行协议]\n${buildAnimationEditSystemPrompt(message.clips || [])}`
-        : clipRoute === 'motion'
-          ? `\n\n[本轮执行协议]\n${buildMotionEditSystemPrompt(message.clips || [])}`
-          : ''
+      const protocols: string[] = []
+      if (clipRoute === 'animation') {
+        protocols.push(`[本轮执行协议]\n${buildAnimationEditSystemPrompt(message.clips || [])}`)
+      } else if (clipRoute === 'motion') {
+        // 本机 CLI 没有宿主动效工具，改稿规则要换成 /local/motion/* 的说法。
+        protocols.push(`[本轮执行协议]\n${buildMotionEditSystemPrompt(message.clips || [], 'local')}`)
+      }
+      if (animationMode) {
+        // 成片规范覆盖模板、自建工程和改稿：本机 Agent 也必须先看真实帧再交付。
+        protocols.push(`[成片规范]\n${MOTION_CRAFT_CONTRACT}\n\n${MOTION_CRAFT_SELF_CHECK}`)
+        if (clipRoute !== 'animation') protocols.push(`[本机运行环境]\n${buildLocalMotionRuntimePrompt()}`)
+      }
       return {
         role: message.role,
-        content: `${historyText(message, true)}${animationProtocol}`,
+        content: `${historyText(message, true)}${protocols.length ? `\n\n${protocols.join('\n\n')}` : ''}`,
       }
     })
   }
@@ -2218,6 +2230,71 @@ export const useAgentStore = defineStore('agent', () => {
     return true
   }
 
+  /**
+   * 本机 CLI Agent 用 /local/motion/* 建好工程后，用 onestep-motion-clip 块告诉宿主入轨。
+   * 宿主校验工程真实存在再插入片段，避免只拿到一个不存在的 id。
+   */
+  async function attachMotionClipsFromReply(
+    conversation: AgentConversation,
+    requests: AgentMotionClipRequest[],
+  ): Promise<number> {
+    if (!requests.length || !conversation.projectId) return 0
+    const projectId = conversation.projectId
+    const motion = useMotionStore()
+    const projects = useEditProjectStore()
+    let list = motion.projects
+    try {
+      list = await motion.refreshProjects()
+    } catch {
+      // 服务不可用时仍按已有列表尝试，失败就整块跳过。
+    }
+    let added = 0
+    for (const request of requests) {
+      const meta = list.find((item) => item.id === request.motionId)
+      if (!meta) continue
+      const clip = projects.appendAsset(
+        projectId,
+        {
+          kind: 'motion',
+          name: request.name || meta.name,
+          url: meta.entryUrl || motionEntryUrl(meta.id),
+          motionId: meta.id,
+          source: 'chat',
+        },
+        {
+          at: request.start,
+          duration: request.duration,
+        },
+      )
+      if (clip) {
+        added += 1
+        await motion.load(meta.id).catch(() => null)
+      }
+    }
+    return added
+  }
+
+  /**
+   * 本机 Agent 直接改盘，宿主不经过 saveSource。每次改稿结束都重读工程源码，
+   * 保证剪辑区预览显示的是这一轮之后的画面，而不是上一版。
+   */
+  async function refreshMotionPreviews(conversation: AgentConversation) {
+    if (!conversation.projectId) return
+    const project = useEditProjectStore().getProject(conversation.projectId)
+    if (!project) return
+    const ids = new Set<string>()
+    for (const track of project.tracks) {
+      for (const clip of track.clips) {
+        if (clip.kind === 'motion' && clip.motionId) ids.add(clip.motionId)
+      }
+    }
+    if (!ids.size) return
+    const motion = useMotionStore()
+    await Promise.all(
+      [...ids].map((id) => motion.refreshFromDisk(id).catch(() => null)),
+    )
+  }
+
   function retryGeneration(messageId: string, generationId?: string) {
     const conversation = activeConversation.value
     if (!conversation) return
@@ -2618,7 +2695,7 @@ export const useAgentStore = defineStore('agent', () => {
         assistant.model = '选中片段路由'
         assistant.status = 'error'
         assistant.error = '代码动画、媒体与音频不能混在同一轮修改。请按类型分别选择后发送；本次未修改任何片段。'
-      } else if (engine && conversation.mode !== 'create') {
+      } else if (engine) {
         assistant.model = engine.name
         const projects = useEditProjectStore()
         const project = projects.getProject(conversation.projectId)
@@ -2665,11 +2742,12 @@ export const useAgentStore = defineStore('agent', () => {
               : `${engine.name} 没有返回内容，请重试或展开运行日志查看。`
         } else {
           assistant.status = 'done'
+          const raw = assistant.content
           if (selectedRoute === 'animation') {
             applyAnimationEditsFromReply(conversation, assistant, selectedClips, startRevision)
+            await attachMotionClipsFromReply(conversation, extractAgentMotionClips(raw))
             assistant.content = stripAgentControlBlocks(assistant.content)
           } else {
-            const raw = assistant.content
             const toolCalls = extractAgentToolCalls(raw)
             const timelineHandled = applyTimelineOpsFromReply(
               conversation,
@@ -2677,6 +2755,7 @@ export const useAgentStore = defineStore('agent', () => {
               startRevision,
               allowedClipIds,
             )
+            const added = await attachMotionClipsFromReply(conversation, extractAgentMotionClips(raw))
             applyAskFromReply(assistant)
             applyCreativeHandoffFromReply(conversation, assistant)
             assistant.content = stripAgentControlBlocks(assistant.content)
@@ -2687,6 +2766,9 @@ export const useAgentStore = defineStore('agent', () => {
               conversation.mode === 'chat' ? [] : toolCalls,
               timelineHandled,
             )
+            if (added) {
+              assistant.content = `${assistant.content}${assistant.content ? '\n\n' : ''}已把 ${added} 个动效工程放上时间轴。`
+            }
             if (!selectedClips.length) attachLocalMediaToProject(conversation, raw)
           }
         }
@@ -2868,6 +2950,11 @@ export const useAgentStore = defineStore('agent', () => {
       }
       conversation.updatedAt = Date.now()
       persistNow()
+      // 本机 Agent 会直接改工程文件：每轮结束都重读一次，
+      // 剪辑区预览必须显示这一轮之后的画面，而不是停在上一版。
+      if (conversation.mode === 'create') {
+        await refreshMotionPreviews(conversation).catch(() => {})
+      }
     }
 
     if (pendingMediaClips) {

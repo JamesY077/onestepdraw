@@ -44,7 +44,7 @@ DSH 的核心价值不是“工具数量多”，而是以下运行时约束：
   → 无工具调用：解析提问卡片/旧时间轴格式，完成 Turn
 ```
 
-本机 Codex、DSH、Claude Code 等 CLI 只在普通对话走 `/local/agent/run`，其内部工具与权限由 CLI 自己管理；本期没有把 stdout 文本猜测成 Stepframe 已审批的结构化事件。普通模式的 CLI 提示词只提供文字任务与 `onestep-mode-handoff` 协议，不注入生成脚本使用的 `AIPING_API_KEY`，并以 `ONESTEP_ALLOW_GENERATION=0` 让 `scripts/onestep-generate.mjs` fail-closed；DSH 聊天凭据改用单独的 `ONESTEP_CHAT_API_KEY`。创作对话统一使用下面的受控 Harness，确保引擎白名单与分镜确认不能被本机命令绕过。
+本机 Codex、DSH、Claude Code 等 CLI 选中后接管全部对话（普通与创作），其内部工具与权限由 CLI 自己管理；本期没有把 stdout 文本猜测成 Stepframe 已审批的结构化事件。普通模式的 CLI 提示词只提供文字任务与 `onestep-mode-handoff` 协议；创作模式按引擎追加上下文与协议：AIGC 注入 `onestep-timeline` 等回写块并允许生成脚本，动画模式则注入成片契约 `stepframe-motion/v1`、本机 `/local/motion/*` 接口清单与 `onestep-motion-clip` 入轨块，并以 `ONESTEP_ALLOW_GENERATION=0` 让 `scripts/onestep-generate.mjs` fail-closed，禁止用付费生成替代动效工程。DSH 聊天凭据改用单独的 `ONESTEP_CHAT_API_KEY`。内置 Stepframe Agent 仍走下面的受控 Harness；两条路径都遵守同一份引擎白名单与分镜确认规则。
 
 ## 3. 模块职责
 
@@ -143,6 +143,7 @@ src/components/agent/AgentRunTrace.vue
 - 动效源码读取：`read_motion_project` 支持 `offset/limit` 分页（默认 8000、上限 12000 字符）和 `query` 关键字定位；`hasMore/nextOffset` 明确告知还有多少没读。
 - 动效写入：`write_motion_project` 新增 `mode=patch`，用 `edits[{find,replace,all}]` 在原文件上精确替换；找不到原文或命中多次会直接报错，只有新建/大改才用 `replace` + `append` 分块。
 - 元素级修改提速：主画面点选元素时，发送前在本地补上「所属镜头 / 所属模块 / 画面层级 / 画面位置 / selector / 源码行号 / 原文片段」。模型拿到原文后直接 `mode=patch` 改这一小段，不再整份读取工程；同一份源码一轮只读一次，缺上下文才用 `query` 或 `offset/limit` 定点补读。
+- 本机 Agent 改稿预览：本机 CLI 直接改工程文件、不经过 `saveSource`，宿主在每轮结束后重读时间轴上所有动效工程；源码变化才升 `sourceVersion`，主画面按版本号与 `assetId` 重建，不会停在上一版。新建工程用 `onestep-motion-clip` 块回报，宿主校验工程真实存在后再插入时间轴。
 - 单步工具数量、单轮生成任务和总步数都不设上限；持续执行到模型结束或用户停止，只保留取消、参数截断和重复调用 ID 的保护。工具参数被输出上限截断时先自动重试 2 次，并提示模型拆小任务；仍截断才停止，且绝不执行半成品 JSON。
 - 任务拆解：接到需求先判断阶段数，多阶段时用 `update_plan` 建立 2-12 步计划，一个 Step 只推进一个阶段，并在完成时用一句进度说明（“2/5 已完成…”）继续下一步。单步一次执行 4 个以上工具时，宿主在最后一条 tool result 追加 `[进度提醒]`，要求模型先汇报阶段成果再继续，避免静默跑完。
 - 大源码写回：`write_motion_project` 单次 `replace` 超过 24000 字符会被拒绝，并提示改用 `mode=replace` 写骨架、`mode=append` 分块追加、最后一块 `final=true` 再校验完整工程。
@@ -171,7 +172,7 @@ npm test                   # 两组一起
 npm run build              # 类型检查 + 生产构建
 ```
 
-Harness 测试覆盖：任意字节和 UTF-8 分片、CRLF、多行 data、多个 tool calls、JSON 响应、坏参数、结果有序回注、业务错误恢复、旧协议回退、取消、连续多步与大批次、截断自动重试、时间轴白名单、本机 EOF 和刷新恢复。Store 级回归还覆盖：文案不生成、普通模式偷跑工具只成交接卡、取消不切换、确认保留同一 conversationId 与历史、切换后开放创作工具，以及本机 CLI 普通模式生成门禁。
+Harness 测试覆盖：任意字节和 UTF-8 分片、CRLF、多行 data、多个 tool calls、JSON 响应、坏参数、结果有序回注、业务错误恢复、旧协议回退、取消、连续多步与大批次、截断自动重试、时间轴白名单、本机 EOF 和刷新恢复。Store 级回归还覆盖：文案不生成、普通模式偷跑工具只成交接卡、取消不切换、确认保留同一 conversationId 与历史、切换后开放创作工具、本机 CLI 普通模式生成门禁，以及选中本机 Agent 后创作轮次不再回落 AIPing 模型并注入 `stepframe-motion/v1` 成片规范。
 
 完整制作单回归额外覆盖：逐镜参考图先行、用户参考图优先、参考未就绪禁止总确认、单镜 AI 重做不波及其他镜头、正式视频使用分镜首帧、S01–S06 全部执行、账号级并发峰值不超过 4、固定时间轴位置、失败重试、改稿原位替换、轮询幂等，以及续跑跳过已成功镜头且不重复生成参考图。计划续跑回归覆盖：上一轮计划（已完成/进行中/待办）回注到本轮系统消息，并校验“不要新建计划、不要整份重读”的约束确实下发给模型。OpenMotion 封面另有入轨与 motion→MP4 残留回归，确保模板封面只用于模板浏览，不遮挡 HTML 首帧。
 

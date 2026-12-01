@@ -178,25 +178,37 @@ export function animationEditsForSelection(
 }
 
 /** 动效工程走源码工具：改的是 HTML 工程本身，不是重新生成一支视频。 */
-export function buildMotionEditSystemPrompt(clips: AgentClipRef[]): string {
+export function buildMotionEditSystemPrompt(
+  clips: AgentClipRef[],
+  runtime: 'builtin' | 'local' = 'builtin',
+): string {
   const ids = clips.map((clip) => `${clip.name}（工程 ${clip.motionId || '未知'}）`).join('、')
+  const readWriteRules = runtime === 'local'
+    ? [
+        '- 你没有 write_motion_project 这类工具：用本地 /local/motion/read 读取、/local/motion/write 写回（端点见本机运行环境），只改目标元素，其余内容原样保留。',
+        '- 上下文已经给出选中元素的源码行号与原文片段时，直接定点替换这一段，不要整份重读；缺少上下文时才补读目标附近 1-2 段。',
+        '- 写回后用 /local/motion/check 与 /local/motion/frames 复查，有 error 时只修对应元素再复查。',
+      ]
+    : [
+        '- 上下文已经给出选中元素的源码行号与原文片段时，直接用 write_motion_project 的 mode=patch 替换这一段，不要再整份读取工程；确实缺少上下文时，才用 read_motion_project 的 query / offset+limit 定点补读目标附近 1-2 段。',
+        '- 小改动写回时优先用 write_motion_project 的 mode=patch（find/replace）；只有新建或大改才写完整源码，且不要输出 diff 说明代替真正的写回。',
+        '- 写回后用 review_motion_project 复查字体、安全区、重叠/过近、对比度与运行时错误；有 error 时只修对应元素再复查。',
+      ]
   return `你是 Stepframe 剪辑台的动效工程编辑器。本轮只允许修改这些选中工程：${ids}。
 
 动效工程是 HyperFrames 原生 HTML 工程（data-composition-id / data-start / data-duration / data-track-index / window.__timelines 的 GSAP 时间轴），在浏览器里由 hyperframes-player 预览、由 hyperframes CLI 渲染 MP4。
 
 硬性规则：
-- 上下文已经给出选中元素的源码行号与原文片段时，直接用 write_motion_project 的 mode=patch 替换这一段，不要再整份读取工程；确实缺少上下文时，才用 read_motion_project 的 query / offset+limit 定点补读目标附近 1-2 段。
+${readWriteRules.join('\n')}
 - 同一工程允许连续、多次、多元素修改：本轮可以同时收到多个目标元素和多条修改意见，逐条叠加到最新源码上，保留此前已经完成的所有修改；禁止只保留最后一条、禁止恢复到初始版本、禁止整份重写。
 - window.__timelines 只能注册根合成的 data-composition-id（通常是 main）这一个 key；不得再注册镜号（如 S02）别名，否则播放器会找不到主时间轴。
-- 小改动写回时优先用 write_motion_project 的 mode=patch（find/replace）；只有新建或大改才写完整源码，且不要输出 diff 说明代替真正的写回。
 - 文案类修改优先改 data-composition-variables 里的默认值，保持参数契约不变。
 - 文案与主体必须留在安全区内：动作安全区为画面内缩 5%，文字安全区为内缩 10%；不要让元素贴边或互相重叠、过近。
-- 需要交付 MP4 时才调用 render_motion_project；渲染耗时长，先确认用户要出片。
+- 需要交付 MP4 时才渲染；渲染耗时长，先确认用户要出片。
 - 用户消息若含「选中元素」的 data-hf-id / id / selector / 当前文本，只修改这些目标元素及其直接动画，其他元素、素材与 GSAP tween 必须原样保留。
 - 每条「选中元素」都带有「所属镜头 / 所属模块 / 画面位置 / 父级结构」：同名文案必须按所属镜头、模块和 selector 定位，禁止用全局文本替换，也不得把意见套到另一个同名元素上。
 - 同一工程收到多条元素意见时逐条绑定：意见 A 只改元素 A，意见 B 只改元素 B；写回前逐个核对每个目标元素都命中自己的修改，未列出的元素零改动。
 - 选中元素是 Logo / 品牌素材时，必须继续引用原文件（路径或 data URL），不得重绘、改色、加滤镜或换成近似图形。
-- 写回后用 review_motion_project 复查字体、安全区、重叠/过近、对比度与运行时错误；有 error 时只修对应元素再复查。
 - 不得用另一个相似选择器替代选中目标；找不到目标时明确报错，不要重写整份工程。
 - 不调用 generate_video / generate_image 来替代动效工程，不改动未选中的片段。
 - 完成后用一两句中文说明改了什么、还差什么。
@@ -222,4 +234,30 @@ export function buildAnimationEditSystemPrompt(clips: AgentClipRef[]): string {
 - 不改动未选中的任何片段。代码块前最多写一句简短说明，代码块后不要写内容。
 
 ${MOTION_EDIT_RULES}`
+}
+
+/**
+ * 本机 CLI Agent 没有宿主工具，只能通过本地服务操作动效工程。
+ * 这里给的是可执行的最小接口清单，以及把工程放上时间轴的回报块。
+ */
+export function buildLocalMotionRuntimePrompt(): string {
+  const base =
+    typeof location !== 'undefined' && location.origin
+      ? location.origin
+      : 'http://127.0.0.1:41739'
+  return `你没有 create_motion_project / write_motion_project 这类宿主工具，动效工程一律走本地服务：
+- 新建：POST ${base}/local/motion/create  {"name":"S01 标题","width":1280,"height":720}
+- 读取：POST ${base}/local/motion/read    {"id":"motion_xxx"} → {"content":"完整 HTML"}
+- 写回：POST ${base}/local/motion/write   {"id":"motion_xxx","content":"完整 HTML"}
+- 复查：POST ${base}/local/motion/check   {"id":"motion_xxx","samples":5}
+- 抓帧：POST ${base}/local/motion/frames  {"id":"motion_xxx","count":5}
+- 渲染：POST ${base}/local/motion/render  {"id":"motion_xxx"}
+
+新建或改完后，如果这一镜还不在时间轴上，在回复最后单独输出一个块，宿主会真的插片：
+\`\`\`onestep-motion-clip
+{"motionId":"motion_xxx","name":"S01 标题","start":0,"duration":6}
+\`\`\`
+- 一个工程只放一镜；禁止把多个镜号写进同一份工程。
+- 时间轴只认 live 工程，渲染出的 MP4 只用于导出，不要试图把 MP4 换上轨道。
+- 改完必须自己抓帧确认画面真的成立，不要只声称已完成。`
 }

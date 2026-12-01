@@ -247,7 +247,14 @@
               </svg>
             </button>
 
-            <div v-if="engineMenuOpen" class="engine-menu" role="listbox" aria-label="选择执行创作的 Agent">
+            <div
+              v-if="engineMenuOpen"
+              ref="engineMenuRef"
+              class="engine-menu"
+              role="listbox"
+              aria-label="选择执行创作的 Agent"
+              :style="engineMenuStyle"
+            >
               <div class="engine-menu-head">
                 <span>使用哪个 Agent</span>
                 <span class="engine-count">{{ localAgentStore.installedCount }} 个本机</span>
@@ -348,7 +355,14 @@
               </svg>
             </button>
 
-            <div v-if="modelMenuOpen" class="engine-menu model-menu" role="listbox" aria-label="选择 AIPing 模型">
+            <div
+              v-if="modelMenuOpen"
+              ref="modelMenuRef"
+              class="engine-menu model-menu"
+              role="listbox"
+              aria-label="选择 AIPing 模型"
+              :style="modelMenuStyle"
+            >
               <div class="model-search-row">
                 <svg class="model-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="11" cy="11" r="6.5" />
@@ -471,6 +485,7 @@ import {
 } from '@/features/agent/attachments'
 import type { AgentAttachment, ComposerSendAck, ComposerSubmit } from '@/types/agent'
 import { useComposerDraftStore } from '@/stores/composerDraftStore'
+import { placePopover } from '@/features/ui/popoverPlacement'
 
 const props = withDefaults(
   defineProps<{
@@ -512,9 +527,13 @@ const isCreateTone = computed(() =>
   props.tone === 'auto' ? chatMode.isCreate : props.tone === 'create',
 )
 const engineRef = ref<HTMLElement | null>(null)
+const engineMenuRef = ref<HTMLElement | null>(null)
 const engineMenuOpen = ref(false)
+const engineMenuStyle = ref<Record<string, string>>({})
 const modelRef = ref<HTMLElement | null>(null)
+const modelMenuRef = ref<HTMLElement | null>(null)
 const modelMenuOpen = ref(false)
+const modelMenuStyle = ref<Record<string, string>>({})
 const modelQuery = ref('')
 const modelSearchRef = ref<HTMLInputElement | null>(null)
 const text = defineModel<string>({ default: '' })
@@ -666,7 +685,7 @@ const modeTip = computed(() => {
   return '正常聊天与创作建议'
 })
 const engineTitle = computed(() =>
-  !chatMode.isCreate && localAgentStore.isLocalEngine
+  localAgentStore.isLocalEngine
     ? `${localAgentStore.selectedLabel} · ${localAgentStore.selectedHint}`
     : `${BUILTIN_AGENT_NAME} · 通过 AIPing 连接`,
 )
@@ -746,6 +765,82 @@ function handleDocumentKeydown(event: KeyboardEvent) {
   }
 }
 
+const MENU_VIEWPORT_MARGIN = 12
+const MENU_ANCHOR_GAP = 8
+
+/**
+ * 弹出菜单必须留在视口内：剪辑台右侧面板很窄，320px 的菜单按左对齐会顶出右边界，
+ * 被页面 overflow 裁掉就“显示不全”。这里按按钮实测位置收边，上下空间不够就翻向另一侧。
+ */
+function menuStyleFor(
+  anchor: HTMLElement | null,
+  menu: HTMLElement | null,
+  align: 'left' | 'right',
+): Record<string, string> {
+  if (!anchor || !menu) return {}
+  const button = (anchor.querySelector('.engine-button') as HTMLElement | null) || anchor
+  const anchorRect = anchor.getBoundingClientRect()
+  const buttonRect = button.getBoundingClientRect()
+  // 上一轮的内联 maxWidth / maxHeight 会把测量结果压小；先量真实尺寸再算收边。
+  const previousMaxWidth = menu.style.maxWidth
+  const previousMaxHeight = menu.style.maxHeight
+  menu.style.maxWidth = 'none'
+  menu.style.maxHeight = 'none'
+  const menuWidth = menu.offsetWidth
+  const menuHeight = menu.offsetHeight
+  menu.style.maxWidth = previousMaxWidth
+  menu.style.maxHeight = previousMaxHeight
+  const placement = placePopover({
+    button: {
+      top: buttonRect.top,
+      right: buttonRect.right,
+      bottom: buttonRect.bottom,
+      left: buttonRect.left,
+    },
+    anchorLeft: anchorRect.left,
+    menuWidth,
+    menuHeight,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    align,
+    margin: MENU_VIEWPORT_MARGIN,
+    gap: MENU_ANCHOR_GAP,
+  })
+  return placement ? { ...placement } : {}
+}
+
+async function syncMenuPosition() {
+  await nextTick()
+  if (engineMenuOpen.value) {
+    engineMenuStyle.value = menuStyleFor(engineRef.value, engineMenuRef.value, 'left')
+  }
+  if (modelMenuOpen.value) {
+    modelMenuStyle.value = menuStyleFor(modelRef.value, modelMenuRef.value, 'right')
+  }
+}
+
+function handleViewportChange() {
+  void syncMenuPosition()
+}
+
+watch([engineMenuOpen, modelMenuOpen], ([engineOpen, modelOpen]) => {
+  window.removeEventListener('resize', handleViewportChange)
+  window.removeEventListener('scroll', handleViewportChange, true)
+  if (!engineOpen && !modelOpen) return
+  // 面板滚动、窗口缩放都会改变按钮位置，菜单跟着重新收边。
+  window.addEventListener('resize', handleViewportChange)
+  window.addEventListener('scroll', handleViewportChange, true)
+  void syncMenuPosition()
+})
+
+// 本机 Agent 扫描完成或模型列表到达后菜单会变高，重新测量一次避免超出视口。
+watch(
+  () => [localAgentStore.installedAgents.length, localAgentStore.isScanning, modelStore.models.length],
+  () => {
+    if (engineMenuOpen.value || modelMenuOpen.value) void syncMenuPosition()
+  },
+)
+
 onMounted(() => {
   localAgentStore.ensureScanned()
   modelStore.ensureLoaded()
@@ -756,6 +851,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', handleDocumentPointer)
   document.removeEventListener('keydown', handleDocumentKeydown)
+  window.removeEventListener('resize', handleViewportChange)
+  window.removeEventListener('scroll', handleViewportChange, true)
   if (noticeTimer !== null) window.clearTimeout(noticeTimer)
 })
 

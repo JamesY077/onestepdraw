@@ -857,6 +857,8 @@ try {
   const { useAgentStore } = await server.ssrLoadModule('/src/stores/agentStore.ts')
   const store = useAgentStore()
   const queuedResponses = []
+  const localAgentRequests = []
+  const localAgentResponses = []
   const waitFor = async (check) => {
     for (let index = 0; index < 100 && !check(); index += 1) {
       await new Promise((resolve) => setTimeout(resolve, 0))
@@ -898,6 +900,27 @@ try {
         event({ choices: [{ delta: { tool_calls: [{ index: 0, id: `store_tool_${modelRequests.length}`, type: 'function', function: { name: payload.name, arguments: JSON.stringify(payload.args || {}) } }] }, finish_reason: 'tool_calls' }] }),
         'data: [DONE]\n\n',
       ].join(''))
+    }
+    if (href.includes('/local/agent/run')) {
+      const body = JSON.parse(init.body)
+      localAgentRequests.push(body)
+      const text = localAgentResponses.shift() || '本机 Agent 已完成。'
+      const chunks = [
+        `data: ${JSON.stringify({ type: 'start', agent: { id: body.agentId, name: 'Mock CLI' } })}\n\n`,
+        ...text.split(/(?<=。)/).filter(Boolean).map((part) =>
+          `data: ${JSON.stringify({ type: 'delta', text: part })}\n\n`,
+        ),
+        `data: ${JSON.stringify({ type: 'done', exitCode: 0, stderrTail: '' })}\n\n`,
+      ]
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk))
+            controller.close()
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } },
+      )
     }
     if (href.includes('/local/motion/create')) {
       const body = JSON.parse(init.body)
@@ -1576,19 +1599,35 @@ try {
   assert.equal(store.activeConversation.id, motionHandoffConversationId)
   assert.equal(store.activeConversation.creativeEngine, 'animation')
 
-  // 即使用户选择了本机 CLI，创作也统一经受控 Harness；旧文本生成协议仍被动画权限拦截。
+  // 内置模型在动画模式仍然拦截旧文本生成协议。
   const { useLocalAgentStore } = await server.ssrLoadModule('/src/stores/localAgentStore.ts')
   const localAgents = useLocalAgentStore()
-  localAgents.saveCustomAgent({ name: 'Mock CLI', command: 'mock-cli' })
-  const generationsBeforeLocalAnimation = generationRequests.length
+  localAgents.select('builtin')
+  const generationsBeforeBuiltinAnimation = generationRequests.length
   queuedResponses.push(
-    { content: '```onestep-tool\n{"tool":"generate_video","args":{"prompt":"本机动画偷跑","duration":5}}\n```' },
+    { content: '```onestep-tool\n{"tool":"generate_video","args":{"prompt":"动画偷跑","duration":5}}\n```' },
     { content: '已阻止旧协议生成。', toolCalls: [] },
   )
   await store.sendMessage('本机 Agent 尝试旧协议生成视频')
-  assert.equal(generationRequests.length, generationsBeforeLocalAnimation)
+  assert.equal(generationRequests.length, generationsBeforeBuiltinAnimation)
   assert.match(store.activeConversation.messages.at(-1).run.activities.at(-1).summary, /动画模式只使用/)
   assert.equal(store.activeConversation.messages.at(-1).model, 'DeepSeek-V4.1-Flash-1017')
+
+  // 选中本机 Agent 后，创作/剪辑对话必须交给这个 Agent 自己的模型，不能再回落到 AIPing。
+  localAgents.saveCustomAgent({ name: 'Mock CLI', command: 'mock-cli' })
+  const modelRequestsBeforeLocal = modelRequests.length
+  const localRequestsBefore = localAgentRequests.length
+  localAgentResponses.push('已用本机 Agent 完成这一轮修改。')
+  await store.sendMessage('用本机 Agent 继续完成这一镜')
+  const localMessage = store.activeConversation.messages.at(-1)
+  assert.equal(localMessage.model, 'Mock CLI')
+  assert.match(localMessage.content, /已用本机 Agent 完成/)
+  assert.equal(localAgentRequests.length, localRequestsBefore + 1, '创作对话必须走选中的本机 Agent')
+  assert.equal(modelRequests.length, modelRequestsBeforeLocal, '选中本机 Agent 时不得再调 AIPing 模型')
+  const localRequest = localAgentRequests.at(-1)
+  assert.equal(localRequest.mode, 'create')
+  assert.equal(localRequest.creativeEngine, 'animation')
+  assert.match(localRequest.messages.at(-1).content, /stepframe-motion\/v1/, '本机 Agent 也必须收到成片规范')
   localAgents.select('builtin')
 
   const { useChatModeStore } = await server.ssrLoadModule('/src/stores/chatModeStore.ts')

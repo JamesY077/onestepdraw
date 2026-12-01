@@ -66,6 +66,7 @@ try {
     buildReferenceRemakePrompt,
   } = await vite.ssrLoadModule('/src/features/template/openmotionTypes.ts')
   const { parseMotionVariables } = await vite.ssrLoadModule('/src/stores/motionStore.ts')
+  const { useMotionStore } = await vite.ssrLoadModule('/src/stores/motionStore.ts')
   const { executeMotionTool, motionDimensions, motionSourceHasAsset } = await vite.ssrLoadModule('/src/features/agent/motionTools.ts')
   const { useEditProjectStore } = await vite.ssrLoadModule('/src/stores/editProjectStore.ts')
   assert.deepEqual(motionDimensions({ aspectRatio: '9:16', resolution: '768P' }), { width: 720, height: 1280 })
@@ -481,6 +482,31 @@ try {
       .find((clip) => clip.id === toolShot.clipId)
     assert.ok(toolClip)
     assert.equal(toolClip.url, '/local/motion/view/motion_ready/index.html')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+
+  // 本机 CLI 直接改盘时，宿主重读源码必须升版，剪辑区预览才会重建为最新画面。
+  const motionStore = useMotionStore()
+  const storeReads = ['<html>A</html>']
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/local/motion/read')) {
+      return new Response(JSON.stringify({ ok: true, content: storeReads.at(-1) }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    throw new Error(`未拦截的请求：${url}`)
+  }
+  try {
+    const firstLoad = await motionStore.refreshFromDisk('motion_probe')
+    assert.equal(firstLoad.sourceVersion, 1, '首次读取就要升版，保证预览加载最新源码')
+    const unchanged = await motionStore.refreshFromDisk('motion_probe')
+    assert.equal(unchanged.sourceVersion, 1, '源码没变时不必重建播放器')
+    storeReads.push('<html>B</html>')
+    const externalWrite = await motionStore.refreshFromDisk('motion_probe')
+    assert.equal(externalWrite.sourceVersion, 2, '外部写入后必须升版，预览才会换成最新画面')
+    assert.equal(externalWrite.source, '<html>B</html>')
   } finally {
     globalThis.fetch = originalFetch
   }

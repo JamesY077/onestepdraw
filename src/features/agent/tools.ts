@@ -83,6 +83,19 @@ export const AGENT_TOOL_NAMES: AgentToolName[] = [
 
 const TIMELINE_FENCE = /```onestep-timeline[ \t]*\r?\n([\s\S]*?)```/g
 
+/**
+ * 本机 CLI Agent 没有 create_motion_project 工具：它用本地 /local/motion/* 建好工程后，
+ * 在回复里用这个块把工程放上时间轴，宿主负责真正插入片段。
+ */
+const MOTION_CLIP_FENCE = /```onestep-motion-clip[ \t]*\r?\n([\s\S]*?)```/g
+
+export interface AgentMotionClipRequest {
+  motionId: string
+  name?: string
+  start?: number
+  duration?: number
+}
+
 function optionalNumber(value: unknown): number | undefined {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined
   if (typeof value === 'string' && value.trim()) {
@@ -146,8 +159,51 @@ export function stripAgentTimelineBlocks(content: string): string {
     .trim()
 }
 
-const CREATIVE_HANDOFF_FENCE = /```onestep-mode-handoff[ \t]*\r?\n([\s\S]*?)```/
+export function normalizeAgentMotionClips(value: unknown): AgentMotionClipRequest[] {
+  const list = Array.isArray(value)
+    ? value
+    : value && typeof value === 'object'
+      ? [(value as any).clip || value]
+      : []
+  const clips: AgentMotionClipRequest[] = []
+  for (const raw of list.slice(0, 8)) {
+    if (!raw || typeof raw !== 'object') continue
+    const motionId = String((raw as any).motionId || (raw as any).id || '').trim()
+    if (!/^motion_[A-Za-z0-9_-]+$/.test(motionId)) continue
+    const duration = optionalNumber((raw as any).duration)
+    clips.push({
+      motionId,
+      name: String((raw as any).name || '').trim().slice(0, 60) || undefined,
+      start: optionalNumber((raw as any).start) ?? optionalNumber((raw as any).at),
+      duration: duration && duration > 0 ? Math.min(600, duration) : undefined,
+    })
+  }
+  return clips
+}
 
+/** 从本机 Agent 的回复里提取「把动效工程放上时间轴」的请求。 */
+export function extractAgentMotionClips(content: string): AgentMotionClipRequest[] {
+  const clips: AgentMotionClipRequest[] = []
+  let match: RegExpExecArray | null
+  MOTION_CLIP_FENCE.lastIndex = 0
+  while ((match = MOTION_CLIP_FENCE.exec(content))) {
+    try {
+      clips.push(...normalizeAgentMotionClips(JSON.parse(match[1].trim())))
+    } catch {
+      // 非法块不执行；写错时不插入任何片段。
+    }
+  }
+  return clips
+}
+
+export function stripAgentMotionClipBlocks(content: string): string {
+  return content
+    .replace(/```onestep-motion-clip[ \t]*\r?\n[\s\S]*?```/g, '')
+    .replace(/```onestep-motion-clip[\s\S]*$/, '')
+    .trim()
+}
+
+const CREATIVE_HANDOFF_FENCE = /```onestep-mode-handoff[ \t]*\r?\n([\s\S]*?)```/
 export function inferCreativeEngine(value: unknown): 'animation' | 'aigc' {
   const text = String(value || '')
   return /openmotion|hyperframes|动效|代码动画|模板复刻|参考复刻|做同款/i.test(text) ? 'animation' : 'aigc'
@@ -307,8 +363,10 @@ export function extractLegacyAsk(content: string): { ask: AgentAsk; rest: string
 
 /** 展示用：同时去掉生成工具块、时间轴操作块与选择题块。 */
 export function stripAgentControlBlocks(content: string): string {
-  return stripAgentCreativeHandoffBlocks(
-    stripAgentAskBlocks(stripAgentTimelineBlocks(stripAgentToolBlocks(content))),
+  return stripAgentMotionClipBlocks(
+    stripAgentCreativeHandoffBlocks(
+      stripAgentAskBlocks(stripAgentTimelineBlocks(stripAgentToolBlocks(content))),
+    ),
   ).trim()
 }
 
