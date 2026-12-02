@@ -4,7 +4,7 @@
     :class="{ 'is-placeholder': isEmpty && !focused, 'is-composing': composing }"
   >
     <div class="mi-stack">
-      <!-- 显示层：垫在输入框下面，负责颜色与 @引用高亮 -->
+      <!-- 显示层：垫在输入框下面，只画 @ 引用的底色，文字透明 -->
       <div ref="mirrorRef" class="mi-mirror" aria-hidden="true">
         <template v-if="isEmpty && placeholder">
           <span class="mi-placeholder">{{ placeholder }}</span>
@@ -15,10 +15,12 @@
             :key="index"
             :class="segment.mention ? 'mi-mention' : ''"
           >{{ segment.text }}</span>
+          <!-- 零宽哨兵：末尾换行时让镜像层也多出一个行盒，和 textarea 的高度保持一致。 -->
+          <span class="mi-tail">&#8203;</span>
         </template>
       </div>
 
-      <!-- 真正的输入层：在文档流里决定高度，文字透明只留光标 -->
+      <!-- 真正的输入层：在文档流里决定高度，文字与光标都由它显示 -->
       <textarea
         ref="textareaRef"
         v-model="model"
@@ -39,7 +41,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { splitMentionSegments } from '@/composables/useMentionRefs'
 
 const props = withDefaults(
@@ -96,11 +98,13 @@ function handleInput() {
 
 function handleFocus() {
   focused.value = true
+  startScrollSync()
   emit('focus')
 }
 
 function handleBlur() {
   focused.value = false
+  stopScrollSync()
   emit('blur')
 }
 
@@ -114,18 +118,50 @@ function handleCompositionEnd() {
 
 /** 输入框滚动时让高亮层跟随，避免长文本时两层错位。 */
 function handleScroll() {
-  if (mirrorRef.value && textareaRef.value) {
-    mirrorRef.value.scrollTop = textareaRef.value.scrollTop
-  }
+  syncScroll()
   emit('scroll')
 }
 
-watch(model, () => nextTick(resize))
+function syncScroll() {
+  const input = textareaRef.value
+  const mirror = mirrorRef.value
+  if (!input || !mirror) return
+  if (mirror.scrollTop !== input.scrollTop) mirror.scrollTop = input.scrollTop
+}
+
+/*
+ * 光标移动（方向键、点击、输入法）时 textarea 会自己滚动，但滚动事件在同一帧里
+ * 不一定先于绘制到达；长文本下镜像层就慢半拍，看起来像光标错位。
+ * 聚焦期间用 rAF 持续对齐，成本只有一次属性比较。
+ */
+let scrollRaf = 0
+function startScrollSync() {
+  if (scrollRaf) return
+  const tick = () => {
+    if (!focused.value) {
+      scrollRaf = 0
+      return
+    }
+    syncScroll()
+    scrollRaf = requestAnimationFrame(tick)
+  }
+  scrollRaf = requestAnimationFrame(tick)
+}
+function stopScrollSync() {
+  if (scrollRaf) cancelAnimationFrame(scrollRaf)
+  scrollRaf = 0
+}
+
+watch(model, () => nextTick(() => {
+  resize()
+  syncScroll()
+}))
 watch(
   () => props.maxRows,
   () => nextTick(resize),
 )
 onMounted(resize)
+onBeforeUnmount(stopScrollSync)
 
 function focus() {
   textareaRef.value?.focus()
@@ -173,23 +209,32 @@ defineExpose({ focus, resize, getTextarea, setCaret })
   letter-spacing: inherit;
   text-align: left;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  /*
+   * textarea 对 overflow-wrap:anywhere 的支持和普通块不一致，长串英文/代码会在
+   * 两层里换到不同位置，字数一多光标就整体偏移。统一用 break-word + normal，
+   * 让浏览器对两层的断行算法完全一致。
+   */
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
-/* 高亮层：垫在输入框下方，只负责显示 */
+/*
+ * 高亮层：垫在输入框下方，只负责画 @ 引用的底色。
+ * 文字本身完全透明——真正可见的文字和光标都来自上面的 textarea，
+ * 这样即使两层断行有细微差异，光标也永远和用户看到的文字对齐。
+ */
 .mi-mirror {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  /* 输入区始终是白底，固定使用墨色，避免继承外层主题的白字。 */
-  color: #241f19;
-  -webkit-text-fill-color: #241f19;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
   pointer-events: none;
 }
 
 .mi-placeholder {
   color: var(--sf-ink-3);
+  -webkit-text-fill-color: var(--sf-ink-3);
 }
 
 /* @引用与普通文字区分：只改变颜色和底色，绝不改变字宽与行盒， */
@@ -200,7 +245,8 @@ defineExpose({ focus, resize, getTextarea, setCaret })
   padding: 0;
   border-radius: 3px;
   background: var(--sf-terra-wash);
-  color: var(--sf-terra);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
   font-weight: inherit;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
@@ -217,9 +263,9 @@ defineExpose({ focus, resize, getTextarea, setCaret })
   resize: none;
   outline: none;
   background: transparent;
-  /* 输入层只留光标：文字完全透明，显示交给下面的高亮层 */
-  color: transparent !important;
-  -webkit-text-fill-color: transparent !important;
+  /* 文字由输入层自己显示：光标与文字永远同源，长文本也不会错位。 */
+  color: inherit !important;
+  -webkit-text-fill-color: currentColor !important;
   text-shadow: none;
   caret-color: var(--sf-ink);
   /*

@@ -222,7 +222,7 @@
             class="file-input"
             type="file"
             multiple
-            accept="image/*,video/*,audio/*,.txt,.md,.markdown,.json,.jsonl,.csv,.tsv,.srt,.vtt,.html,.css,.js,.mjs,.ts,.vue,.py,.yaml,.yml,.xml,.pdf"
+            accept="image/*,video/*,audio/*,.txt,.md,.markdown,.json,.jsonl,.csv,.tsv,.srt,.vtt,.html,.css,.js,.mjs,.ts,.vue,.py,.yaml,.yml,.xml,.pdf,.docx,.pptx,.xlsx,.odt,.odp,.ods,.epub,.rtf"
             @change="handleFileInput"
           />
 
@@ -893,6 +893,7 @@ function attachmentMeta(item: AgentAttachment): string {
   }
   if (item.width && item.height) parts.push(`${item.width}×${item.height}`)
   if (item.size) parts.push(formatBytes(item.size))
+  if (item.text) parts.push(`${item.text.length.toLocaleString('zh-CN')} 字`)
   return parts.join(' · ')
 }
 
@@ -920,9 +921,11 @@ async function addFiles(files: File[]) {
   const draftState = composerDrafts.stateOf(draftKey)
   draftState.pendingCount += accepted.length
   let failed = 0
+  let unreadable = 0
   for (const file of accepted) {
     try {
       const item = await readAttachment(file)
+      if (item.kind === 'file' && !item.text) unreadable += 1
       draftState.attachments.push(item)
     } catch {
       failed += 1
@@ -935,6 +938,7 @@ async function addFiles(files: File[]) {
   if (skippedByCount > 0) notes.push(`最多 ${MAX_ATTACHMENTS} 个，已跳过 ${skippedByCount} 个`)
   if (skippedBySize > 0) notes.push(`${skippedBySize} 个文件超过 ${MAX_ATTACHMENT_LABEL}，已跳过`)
   if (failed > 0) notes.push(`${failed} 个文件读取失败`)
+  if (unreadable > 0) notes.push(`${unreadable} 个文件没提取到文字（扫描版 PDF 或旧版 Office），请转成 PDF / docx / 文本再试`)
   if (notes.length) notify(notes.join('；'))
 }
 

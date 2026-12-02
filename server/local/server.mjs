@@ -21,7 +21,7 @@ import { exec } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { buildCustomAgent, buildRunPrompt, detectAgents, getInstalledAgent, runAgent } from './agents.mjs'
 import { createMotionService } from './motion.mjs'
-import { createPipelineService } from './pipeline.mjs'
+import { createPipelineService, transcribeAudioFile } from './pipeline.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '../..')
@@ -277,6 +277,35 @@ function handleUpload(req, res) {
   req.pipe(output)
 }
 
+/** 对话附件的音频转写：只接受本机刚上传的文件，避免把任意路径交给 whisper。 */
+async function handleTranscribe(req, res) {
+  let body
+  try {
+    body = await readJsonBody(req, 200_000)
+  } catch (error) {
+    sendJson(res, 400, { error: { message: error.message } })
+    return
+  }
+  const uploadDir = path.resolve(dataDir, 'generated', 'uploads')
+  const file = path.resolve(String(body?.path || ''))
+  if (!file.startsWith(`${uploadDir}${path.sep}`) || !fs.existsSync(file)) {
+    sendJson(res, 400, { error: { message: '只能转写刚刚上传到本机的音频文件。' } })
+    return
+  }
+  try {
+    const parsed = await transcribeAudioFile(file, { rootDir, language: body?.language })
+    const text = parsed.cues.map((cue) => cue.text).join('\n').trim()
+    sendJson(res, 200, {
+      text,
+      cueCount: parsed.cues.length,
+      wordCount: parsed.words.length,
+      cues: parsed.cues,
+    })
+  } catch (error) {
+    sendJson(res, 500, { error: { message: String(error?.message || error).slice(0, 300) } })
+  }
+}
+
 async function handleAgentRun(req, res) {
   const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
   if (origin) {
@@ -521,6 +550,16 @@ const server = http.createServer((req, res) => {
       return
     }
     handleUpload(req, res)
+    return
+  }
+
+  if (requestUrl === '/local/transcribe') {
+    if (req.method !== 'POST') {
+      res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('Method Not Allowed')
+      return
+    }
+    void handleTranscribe(req, res)
     return
   }
 

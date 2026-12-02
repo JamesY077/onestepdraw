@@ -111,6 +111,76 @@ export function whisperModelUsable(file) {
   }
 }
 
+export function resolveFfmpegBin(rootDir = MODULE_ROOT) {
+  // App 里没有系统 ffmpeg：先找 Resources/ffmpeg，再退回 PATH。
+  return process.env.STEPFRAME_FFMPEG || bundledToolPath('ffmpeg', { rootDir }) || resolveTool('ffmpeg', 'ffmpeg')
+}
+
+export function resolveFfprobeBin(rootDir = MODULE_ROOT) {
+  return process.env.STEPFRAME_FFPROBE || bundledToolPath('ffprobe', { rootDir }) || resolveTool('ffprobe', 'ffprobe')
+}
+
+export function resolveWhisperRuntime({ rootDir = MODULE_ROOT } = {}) {
+  const binaryCandidates = [
+    process.env.STEPFRAME_WHISPER_BIN,
+    process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'bin', 'whisper-cli') : '',
+    process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'whisper-cli') : '',
+    path.join(rootDir, '.runtime', 'tools', 'whisper', 'bin', 'whisper-cli'),
+    '/opt/homebrew/bin/whisper-cli',
+    '/usr/local/bin/whisper-cli',
+  ].filter(Boolean)
+  const modelCandidates = [
+    process.env.STEPFRAME_WHISPER_MODEL,
+    // 打包版默认带量化 small（190MB）；base 实测中文错字明显，不作为默认。
+    process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'models', 'ggml-small-q5_1.bin') : '',
+    process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'ggml-small-q5_1.bin') : '',
+    process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'models', 'ggml-base-q5_1.bin') : '',
+    path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-small-q5_1.bin'),
+    path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-base-q5_1.bin'),
+    path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-small.bin'),
+    path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-base.bin'),
+  ].filter(Boolean)
+  const binary = binaryCandidates.find((file) => fs.existsSync(file)) || ''
+  const model = modelCandidates.find((file) => whisperModelUsable(file)) || ''
+  return { binary, model, ready: !!binary && !!model, modelNote: model ? '' : '模型缺失或不完整' }
+}
+
+/**
+ * 给对话附件用的即时转写：任意音视频 → 16k 单声道 WAV → whisper.cpp。
+ * 与流水线共用同一套二进制与模型，不额外联网。
+ */
+export async function transcribeAudioFile(file, { rootDir = MODULE_ROOT, language = 'auto' } = {}) {
+  const whisper = resolveWhisperRuntime({ rootDir })
+  if (!whisper.ready) throw new Error('Whisper 不可用，无法转写音频')
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'stepframe-transcribe-'))
+  try {
+    const wav = path.join(temp, 'audio.wav')
+    await run(resolveFfmpegBin(rootDir), [
+      '-y', '-hide_banner', '-nostats', '-loglevel', 'error',
+      '-i', file,
+      '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le',
+      wav,
+    ])
+    const base = path.join(temp, 'transcript')
+    await run(
+      whisper.binary,
+      [
+        '-m', whisper.model,
+        '-f', wav,
+        '-l', String(language || 'auto'),
+        '-oj', '-ojf', '-ml', '24', '-sow', '-np',
+        '-t', String(Math.max(2, Math.min(8, os.cpus().length || 4))),
+        '-of', base,
+      ],
+      { timeout: 30 * 60 * 1000 },
+    )
+    const raw = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
+    return parseWhisperJson(raw)
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true })
+  }
+}
+
 export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson, sendFile, getServerUrl }) {
   const pipelineRoot = path.join(dataDir, 'generated', 'pipeline')
   const remotionRoot = path.join(rootDir, 'pipeline', 'remotion')
@@ -123,38 +193,9 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
   const jobDir = (id) => path.join(pipelineRoot, safeId(id))
   const jobFile = (id) => path.join(jobDir(id), 'job.json')
 
-  function ffmpegBin() {
-    // App 里没有系统 ffmpeg：先找 Resources/ffmpeg，再退回 PATH。
-    return process.env.STEPFRAME_FFMPEG || bundledToolPath('ffmpeg', { rootDir }) || resolveTool('ffmpeg', 'ffmpeg')
-  }
-  function ffprobeBin() {
-    return process.env.STEPFRAME_FFPROBE || bundledToolPath('ffprobe', { rootDir }) || resolveTool('ffprobe', 'ffprobe')
-  }
-
-  function whisperRuntime() {
-    const binaryCandidates = [
-      process.env.STEPFRAME_WHISPER_BIN,
-      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'bin', 'whisper-cli') : '',
-      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'whisper-cli') : '',
-      path.join(rootDir, '.runtime', 'tools', 'whisper', 'bin', 'whisper-cli'),
-      '/opt/homebrew/bin/whisper-cli',
-      '/usr/local/bin/whisper-cli',
-    ].filter(Boolean)
-    const modelCandidates = [
-      process.env.STEPFRAME_WHISPER_MODEL,
-      // 打包版默认带量化 small（190MB）；base 实测中文错字明显，不作为默认。
-      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'models', 'ggml-small-q5_1.bin') : '',
-      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'ggml-small-q5_1.bin') : '',
-      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'models', 'ggml-base-q5_1.bin') : '',
-      path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-small-q5_1.bin'),
-      path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-base-q5_1.bin'),
-      path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-small.bin'),
-      path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-base.bin'),
-    ].filter(Boolean)
-    const binary = binaryCandidates.find((file) => fs.existsSync(file)) || ''
-    const model = modelCandidates.find((file) => whisperModelUsable(file)) || ''
-    return { binary, model, ready: !!binary && !!model, modelNote: model ? '' : '模型缺失或不完整' }
-  }
+  const ffmpegBin = () => resolveFfmpegBin(rootDir)
+  const ffprobeBin = () => resolveFfprobeBin(rootDir)
+  const whisperRuntime = () => resolveWhisperRuntime({ rootDir })
 
   function remotionRuntime() {
     const cli = path.join(remotionRoot, 'node_modules', '@remotion', 'cli', 'remotion-cli.js')

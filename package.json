@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "test": "npm run test:clip-revision && npm run test:agent-harness && npm run test:motion && npm run test:pipeline && npm run test:templates",
+    "test": "npm run test:clip-revision && npm run test:agent-harness && npm run test:motion && npm run test:documents && npm run test:pipeline && npm run test:templates",
     "test:clip-revision": "node scripts/test-clip-revision.mjs",
     "test:agent-harness": "node scripts/test-agent-harness.mjs",
     "test:motion": "node scripts/test-motion.mjs",
@@ -25,7 +25,8 @@
     "test:pipeline": "node scripts/test-pipeline.mjs",
     "test:pipeline:integration": "node scripts/test-pipeline.mjs --integration",
     "bundle:film": "cd pipeline/remotion && node node_modules/@remotion/cli/remotion-cli.js bundle src/index.ts --out-dir=bundle --log=error",
-    "prepare:pipeline": "node scripts/prepare-pipeline-runtime.mjs"
+    "prepare:pipeline": "node scripts/prepare-pipeline-runtime.mjs",
+    "test:documents": "node scripts/test-documents.mjs"
   },
   "dependencies": {
     "@remotion/renderer": "4.0.548",
@@ -54,6 +55,7 @@
     "marked": "^18.2.1",
     "mediabunny": "^1.66.2",
     "motion-v": "^2.13.0",
+    "pdfjs-dist": "^6.5.438",
     "pinia": "^3.0.4",
     "tailwindcss": "^4.3.0",
     "three": "^0.181.2",

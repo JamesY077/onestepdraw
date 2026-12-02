@@ -1,29 +1,19 @@
 import type { AgentAttachment, AgentAttachmentKind } from '@/types/agent'
 import { getAudioDurationMs } from '@/features/voice/audio'
+import { MAX_DOCUMENT_CHARS, extensionOf, readDocumentText } from '@/features/agent/documentText'
 
 /** 一轮消息最多带 8 个参考素材。 */
 export const MAX_ATTACHMENTS = 8
 /** 单个参考素材的兜底上限：2GB，实际只受磁盘空间限制。 */
 export const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024 * 1024
 export const MAX_ATTACHMENT_LABEL = '2GB'
-/** 文本类文件最多读取这么多字符，避免把提示词撑爆。 */
-const MAX_TEXT_CHARS = 16_000
 /** 视频最多抽 4 张关键帧。 */
 const VIDEO_FRAME_TIMES = [0.08, 0.36, 0.64, 0.92]
 /** 送进模型前把图片压到这个尺寸以内。 */
 const MODEL_IMAGE_MAX_SIDE = 1280
 
-const TEXT_EXTENSIONS = new Set([
-  'txt', 'md', 'markdown', 'json', 'jsonl', 'csv', 'tsv', 'srt', 'vtt',
-  'html', 'htm', 'css', 'scss', 'less', 'js', 'mjs', 'cjs', 'ts', 'tsx',
-  'jsx', 'vue', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'swift', 'sh', 'zsh',
-  'yaml', 'yml', 'toml', 'ini', 'xml', 'svg', 'sql', 'log',
-])
 
-function extensionOf(name: string): string {
-  const index = name.lastIndexOf('.')
-  return index >= 0 ? name.slice(index + 1).toLowerCase() : ''
-}
+
 
 export function classifyAttachment(file: File): AgentAttachmentKind {
   const mime = (file.type || '').toLowerCase()
@@ -190,18 +180,6 @@ async function readVideo(file: File): Promise<{
   }
 }
 
-async function readText(file: File): Promise<string> {
-  const ext = extensionOf(file.name)
-  const mime = (file.type || '').toLowerCase()
-  const isText = mime.startsWith('text/') || mime.includes('json') || mime.includes('xml') || TEXT_EXTENSIONS.has(ext)
-  if (!isText) return ''
-  try {
-    const text = await file.text()
-    return text.length > MAX_TEXT_CHARS ? `${text.slice(0, MAX_TEXT_CHARS)}\n…（已截断）` : text
-  } catch {
-    return ''
-  }
-}
 
 /** 参考素材上传到本地服务，返回可长期访问的地址与绝对路径。 */
 export async function uploadAttachment(file: File): Promise<{ url: string; path: string } | null> {
@@ -223,6 +201,27 @@ export async function uploadAttachment(file: File): Promise<{ url: string; path:
     }
   } catch {
     return null
+  }
+}
+
+/** 音频附件走本机 Whisper 转写，模型才能真的分析内容而不是只看到文件名。 */
+async function transcribeAudio(path: string): Promise<string> {
+  if (!path) return ''
+  try {
+    const response = await fetch('/local/transcribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    })
+    if (!response.ok) return ''
+    const payload = await response.json().catch(() => null)
+    const text = typeof payload?.text === 'string' ? payload.text.trim() : ''
+    if (!text) return ''
+    return text.length > MAX_DOCUMENT_CHARS
+      ? `${text.slice(0, MAX_DOCUMENT_CHARS)}\n…（已截断，转写共 ${text.length.toLocaleString('zh-CN')} 字符）`
+      : text
+  } catch {
+    return ''
   }
 }
 
@@ -257,8 +256,9 @@ export async function readAttachment(file: File): Promise<AgentAttachment> {
   } else if (kind === 'audio') {
     attachment.duration = (await getAudioDurationMs(file)) / 1000
     if (!uploaded) attachment.url = URL.createObjectURL(file)
+    if (uploaded?.path) attachment.text = await transcribeAudio(uploaded.path)
   } else {
-    attachment.text = await readText(file)
+    attachment.text = await readDocumentText(file)
     if (!uploaded && attachment.text) attachment.url = await fileToDataUrl(file)
     else if (!uploaded) attachment.url = URL.createObjectURL(file)
   }
@@ -288,9 +288,10 @@ export function describeAttachments(
     if (item.size) meta.push(formatBytes(item.size))
     if (item.kind === 'video' && item.frames?.length) meta.push(`已抽取 ${item.frames.length} 张关键帧`)
     const head = `- ${label}：${item.name}（${meta.join('，') || '文件'}）`
-    const sourceLine = item.url.startsWith('/generated/uploads/')
-      ? `\n  动效素材地址：${item.url}（动画模式用 import_motion_asset 导入，不要重新生成）`
-      : ''
+    const sourceLine =
+      item.url.startsWith('/generated/uploads/') && (item.kind === 'image' || item.kind === 'video')
+        ? `\n  动效素材地址：${item.url}（动画模式用 import_motion_asset 导入，不要重新生成）`
+        : ''
     const pathLine = options.includePaths && item.path ? `\n  本机路径：${item.path}` : ''
     const textLine = item.text ? `\n  文件内容：\n${item.text}` : ''
     return `${head}${sourceLine}${pathLine}${textLine}`
