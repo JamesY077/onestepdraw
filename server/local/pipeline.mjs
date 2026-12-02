@@ -3,7 +3,7 @@
  * 动画成片流水线（5 个阶段，顺序固定）：
  *
  * 1. storyboard — HyperFrames 式分镜规范化，产出 storyboard.json / edl.json
- * 2. transcribe — Whisper 转写，产出带时间戳的 transcript.json / subtitles.srt
+ * 2. transcribe — 本地语音模型转写，产出带时间戳的 transcript.json / subtitles.srt
  * 3. rough      — video-use 规则的粗剪与自动调色，产出 rough.mp4
  * 4. remotion   — 字幕 + 基础动画，产出 remotion-base.mp4
  * 5. polish     — video-shotcraft 的动效与质感分层，产出 final.mp4
@@ -37,7 +37,7 @@ import {
 import { buildEdl, edlIssues, mapOutputToSource } from '../../pipeline/core/edl.mjs'
 import { buildFilmSpec, BASE_POLISH, SHOTCRAFT_POLISH } from '../../pipeline/core/film.mjs'
 import { normalizeStoryboard, fallbackCues } from '../../pipeline/core/storyboard.mjs'
-import { findMidWordCuts, parseWhisperJson } from '../../pipeline/core/transcript.mjs'
+import { findMidWordCuts, parseAsrJson } from '../../pipeline/core/transcript.mjs'
 import { bundledBrowserPath, bundledToolPath } from './motion.mjs'
 
 const require = createRequire(import.meta.url)
@@ -59,7 +59,7 @@ const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 
 export const PIPELINE_STAGES = [
   { id: 'storyboard', name: '分镜规划（HyperFrames）' },
-  { id: 'transcribe', name: '语音转写（Whisper）' },
+  { id: 'transcribe', name: '语音转写' },
   { id: 'rough', name: '自动粗剪与调色（video-use）' },
   { id: 'remotion', name: '字幕与基础动画（Remotion）' },
   { id: 'polish', name: '动效与质感优化（video-shotcraft）' },
@@ -79,20 +79,16 @@ class StageSkip extends Error {
   }
 }
 
-/** 已知模型完整大小；下载中断的残片只有前缀，直接跑会触发 rsets 断言。 */
-const WHISPER_MODEL_BYTES = {
-  'ggml-tiny.bin': 77704715,
-  'ggml-base.bin': 147951465,
-  'ggml-base-q5_1.bin': 59707625,
-  'ggml-small.bin': 487601967,
-  'ggml-small-q5_1.bin': 190085487,
-  'ggml-small-q8_0.bin': 264464607,
-  'ggml-medium.bin': 1533774784,
-  'ggml-large-v3.bin': 3094623691,
+/**
+ * 内置语音模型（步帧语音模型 v1）：只有一个版本，校验完整大小，
+ * 下载中断的残片只有前缀，直接跑会触发断言。
+ */
+const ASR_MODEL_BYTES = {
+  'stepframe-asr-v1.bin': 190085487,
 }
 
-/** 模型文件必须带 ggml 魔数，且不小于已知完整体积的 95%（防止把下载残片当成可用模型）。 */
-export function whisperModelUsable(file) {
+/** 模型文件必须带正确的文件头，且不小于已知完整体积的 95%（防止把下载残片当成可用模型）。 */
+export function asrModelUsable(file) {
   if (!file || !fs.existsSync(file)) return false
   try {
     const stat = fs.statSync(file)
@@ -101,9 +97,8 @@ export function whisperModelUsable(file) {
     const fd = fs.openSync(file, 'r')
     fs.readSync(fd, magic, 0, 4, 0)
     fs.closeSync(fd)
-    // ggml 文件魔数 0x67676d6c 按小端写出来是 "lmgg"。
     if (magic.readUInt32LE(0) !== 0x67676d6c) return false
-    const expected = WHISPER_MODEL_BYTES[path.basename(file)]
+    const expected = ASR_MODEL_BYTES[path.basename(file)]
     if (expected && stat.size < expected * 0.95) return false
     return true
   } catch {
@@ -120,38 +115,29 @@ export function resolveFfprobeBin(rootDir = MODULE_ROOT) {
   return process.env.STEPFRAME_FFPROBE || bundledToolPath('ffprobe', { rootDir }) || resolveTool('ffprobe', 'ffprobe')
 }
 
-export function resolveWhisperRuntime({ rootDir = MODULE_ROOT } = {}) {
+export function resolveAsrRuntime({ rootDir = MODULE_ROOT } = {}) {
   const binaryCandidates = [
-    process.env.STEPFRAME_WHISPER_BIN,
-    process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'bin', 'whisper-cli') : '',
-    process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'whisper-cli') : '',
-    path.join(rootDir, '.runtime', 'tools', 'whisper', 'bin', 'whisper-cli'),
-    '/opt/homebrew/bin/whisper-cli',
-    '/usr/local/bin/whisper-cli',
+    process.env.STEPFRAME_ASR_BIN,
+    process.resourcesPath ? path.join(process.resourcesPath, 'asr', 'bin', 'stepframe-asr') : '',
+    path.join(rootDir, '.runtime', 'tools', 'asr', 'bin', 'stepframe-asr'),
   ].filter(Boolean)
   const modelCandidates = [
-    process.env.STEPFRAME_WHISPER_MODEL,
-    // 打包版默认带量化 small（190MB）；base 实测中文错字明显，不作为默认。
-    process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'models', 'ggml-small-q5_1.bin') : '',
-    process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'ggml-small-q5_1.bin') : '',
-    process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'models', 'ggml-base-q5_1.bin') : '',
-    path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-small-q5_1.bin'),
-    path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-base-q5_1.bin'),
-    path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-small.bin'),
-    path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-base.bin'),
+    process.env.STEPFRAME_ASR_MODEL,
+    process.resourcesPath ? path.join(process.resourcesPath, 'asr', 'models', 'stepframe-asr-v1.bin') : '',
+    path.join(rootDir, '.runtime', 'asr', 'models', 'stepframe-asr-v1.bin'),
   ].filter(Boolean)
   const binary = binaryCandidates.find((file) => fs.existsSync(file)) || ''
-  const model = modelCandidates.find((file) => whisperModelUsable(file)) || ''
-  return { binary, model, ready: !!binary && !!model, modelNote: model ? '' : '模型缺失或不完整' }
+  const model = modelCandidates.find((file) => asrModelUsable(file)) || ''
+  return { binary, model, ready: !!binary && !!model, modelNote: model ? '' : '语音模型缺失或不完整' }
 }
 
 /**
- * 给对话附件用的即时转写：任意音视频 → 16k 单声道 WAV → whisper.cpp。
- * 与流水线共用同一套二进制与模型，不额外联网。
+ * 给对话附件用的即时转写：任意音视频 → 16k 单声道 WAV → 本地语音模型。
+ * 与流水线共用同一套运行时与模型，不额外联网。
  */
 export async function transcribeAudioFile(file, { rootDir = MODULE_ROOT, language = 'auto' } = {}) {
-  const whisper = resolveWhisperRuntime({ rootDir })
-  if (!whisper.ready) throw new Error('Whisper 不可用，无法转写音频')
+  const asr = resolveAsrRuntime({ rootDir })
+  if (!asr.ready) throw new Error('本地语音模型不可用，无法转写音频')
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'stepframe-transcribe-'))
   try {
     const wav = path.join(temp, 'audio.wav')
@@ -163,9 +149,9 @@ export async function transcribeAudioFile(file, { rootDir = MODULE_ROOT, languag
     ])
     const base = path.join(temp, 'transcript')
     await run(
-      whisper.binary,
+      asr.binary,
       [
-        '-m', whisper.model,
+        '-m', asr.model,
         '-f', wav,
         '-l', String(language || 'auto'),
         '-oj', '-ojf', '-ml', '24', '-sow', '-np',
@@ -175,10 +161,22 @@ export async function transcribeAudioFile(file, { rootDir = MODULE_ROOT, languag
       { timeout: 30 * 60 * 1000 },
     )
     const raw = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
-    return parseWhisperJson(raw)
+    return parseAsrJson(raw)
   } finally {
     fs.rmSync(temp, { recursive: true, force: true })
   }
+}
+
+/**
+ * 语音模型报错时只给出结论：内部运行时日志不该原样进用户可见的提示，
+ * 但保留超时和退出码，方便排查是不是机器太慢或文件损坏。
+ */
+export function asrFailureDetail(error) {
+  const raw = String(error?.message || error || '')
+  if (!raw) return '未知错误'
+  if (raw.includes('超时')) return '转写超时（音频过长或机器负载过高），可先导出无字幕版本'
+  const code = (raw.match(/退出码\s*(-?\d+)/) || [])[1]
+  return code ? `本地语音模型运行失败（退出码 ${code}）` : '本地语音模型运行失败'
 }
 
 export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson, sendFile, getServerUrl }) {
@@ -195,7 +193,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
 
   const ffmpegBin = () => resolveFfmpegBin(rootDir)
   const ffprobeBin = () => resolveFfprobeBin(rootDir)
-  const whisperRuntime = () => resolveWhisperRuntime({ rootDir })
+  const asrRuntime = () => resolveAsrRuntime({ rootDir })
 
   function remotionRuntime() {
     const cli = path.join(remotionRoot, 'node_modules', '@remotion', 'cli', 'remotion-cli.js')
@@ -216,13 +214,13 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
   }
 
   function runtimeReport() {
-    const whisper = whisperRuntime()
+    const asr = asrRuntime()
     const remotion = remotionRuntime()
     return {
       ok: true,
       ffmpeg: ffmpegBin(),
       ffprobe: ffprobeBin(),
-      whisper: { ...whisper, model: whisper.model || '', binary: whisper.binary || '' },
+      asr: { ...asr, model: asr.model || '', binary: asr.binary || '' },
       remotion,
       stages: PIPELINE_STAGES,
     }
@@ -445,7 +443,8 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
 
   async function stageTranscribe(job, body) {
     const done = beginStage(job, 'transcribe')
-    if (body.whisper === false) {
+    const skipAsr = body.asr === false
+    if (skipAsr) {
       job.cues = fallbackCues(job.storyboard)
       job.outputs.subtitles = writeSrt(job, job.cues)
       done({ status: 'skipped', detail: '按要求跳过转写，字幕按分镜文案生成' })
@@ -460,12 +459,12 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       return
     }
 
-    const whisper = whisperRuntime()
-    if (!whisper.ready) {
+    const asr = asrRuntime()
+    if (!asr.ready) {
       job.cues = fallbackCues(job.storyboard)
       job.outputs.subtitles = writeSrt(job, job.cues)
-      job.warnings.push('Whisper 未安装：已用分镜文案生成兜底字幕；运行 npm run setup:pipeline 可补齐。')
-      done({ status: 'degraded', detail: 'Whisper 未安装，字幕使用分镜文案兜底' })
+      job.warnings.push('本地语音模型未就绪：已用分镜文案生成兜底字幕；运行 npm run setup:pipeline 可补齐。')
+      done({ status: 'degraded', detail: '本地语音模型未就绪，字幕使用分镜文案兜底' })
       return
     }
 
@@ -473,9 +472,9 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     const started = Date.now()
     try {
       await run(
-        whisper.binary,
+        asr.binary,
         [
-          '-m', whisper.model,
+          '-m', asr.model,
           '-f', audio.bed,
           '-l', String(body.language || 'auto'),
           '-oj', '-ojf', '-ml', '24', '-sow', '-np',
@@ -485,7 +484,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         { timeout: 45 * 60 * 1000 },
       )
       const raw = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
-      const parsed = parseWhisperJson(raw)
+      const parsed = parseAsrJson(raw)
       job.transcript = parsed
       job.cues = parsed.cues.length ? parsed.cues : fallbackCues(job.storyboard)
       job.outputs.transcript = 'transcript.json'
@@ -504,8 +503,9 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     } catch (error) {
       job.cues = fallbackCues(job.storyboard)
       job.outputs.subtitles = writeSrt(job, job.cues)
-      job.warnings.push(`Whisper 转写失败：${String(error?.message || error).slice(0, 300)}`)
-      done({ status: 'degraded', detail: `转写失败，已用分镜文案兜底：${String(error?.message || error).slice(0, 160)}` })
+      const detail = asrFailureDetail(error)
+      job.warnings.push(`语音转写失败：${detail}`)
+      done({ status: 'degraded', detail: `转写失败，已用分镜文案兜底：${detail}` })
     }
   }
 

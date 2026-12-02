@@ -50,7 +50,7 @@ export interface PipelineRuntime {
   ok: boolean
   ffmpeg: string
   ffprobe: string
-  whisper: { binary: string; model: string; ready: boolean }
+  asr: { binary: string; model: string; ready: boolean }
   remotion: { cli: string; browser: string; installed: boolean; ready: boolean }
   stages: { id: PipelineStageId; name: string }[]
 }
@@ -77,7 +77,7 @@ export interface AnimationPipelineInput {
   aspect_ratio?: '16:9' | '9:16' | '1:1'
   resolution?: '768P' | '1080P' | '2K'
   fps?: number
-  whisper?: boolean
+  asr?: boolean
   polish?: {
     recipes?: string[]
     grain?: number

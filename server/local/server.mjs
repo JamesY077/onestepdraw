@@ -277,7 +277,7 @@ function handleUpload(req, res) {
   req.pipe(output)
 }
 
-/** 对话附件的音频转写：只接受本机刚上传的文件，避免把任意路径交给 whisper。 */
+/** 对话附件的音频转写：只接受本机刚上传的文件，避免把任意路径交给语音模型。 */
 async function handleTranscribe(req, res) {
   let body
   try {

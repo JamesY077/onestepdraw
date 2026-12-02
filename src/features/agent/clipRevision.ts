@@ -267,5 +267,5 @@ export function buildLocalMotionRuntimePrompt(): string {
 - 查询：GET ${base}/local/pipeline/status?id=pipe_xxx（排队/执行/完成/失败与逐阶段 detail）
 - 取片：GET ${base}/local/pipeline/file?id=pipe_xxx&path=final.mp4；另有 transcript.json、edl.json、subtitles.srt、report.json
 - 素材没有现成 MP4 时，先用 /local/motion/render 把对应工程渲染出来，再把结果路径作为该镜 source。
-- 顺序固定：分镜 → Whisper 转写 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效；任何一步 degraded 都要在回复里说明，不能当完成。`
+- 顺序固定：分镜 → 语音转写 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效；任何一步 degraded 都要在回复里说明，不能当完成。`
 }

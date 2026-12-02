@@ -57,7 +57,7 @@ export function pipelineInputFromArgs(args: Record<string, unknown>): AnimationP
       ? (String(args.resolution).toUpperCase() as AnimationPipelineInput['resolution'])
       : '1080P',
     fps: Number(args.fps) || 30,
-    whisper: args.whisper !== false,
+    asr: args.asr !== false,
     polish: polish
       ? {
           recipes: Array.isArray(polish.recipes) ? polish.recipes.map(String).slice(0, 12) : undefined,

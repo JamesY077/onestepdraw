@@ -90,7 +90,7 @@ export async function probeMedia(file, { ffprobe = 'ffprobe' } = {}) {
 }
 
 /**
- * 抽 16k 单声道 WAV 给 Whisper。
+ * 抽 16k 单声道 WAV 给语音模型。
  * 先混成单声道再重采样，避免多轨素材左右声道相位不同导致识别抖动。
  */
 export async function extractAudio(input, output, { ffmpeg = 'ffmpeg' } = {}) {

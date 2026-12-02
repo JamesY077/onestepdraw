@@ -17,7 +17,7 @@ import {
 import { buildEdl, edlIssues, mapOutputToSource } from '../pipeline/core/edl.mjs'
 import { buildFilmSpec, BASE_POLISH, SHOTCRAFT_POLISH } from '../pipeline/core/film.mjs'
 import { fallbackCues, normalizeStoryboard, splitWordsWithTiming } from '../pipeline/core/storyboard.mjs'
-import { findMidWordCuts, joinTokens, normalizeCjkPunctuation, parseWhisperJson, splitLongCues } from '../pipeline/core/transcript.mjs'
+import { findMidWordCuts, joinTokens, normalizeCjkPunctuation, parseAsrJson, splitLongCues } from '../pipeline/core/transcript.mjs'
 import { run } from '../pipeline/core/media.mjs'
 
 let checks = 0
@@ -78,8 +78,8 @@ check('兜底字幕：没有 caption 的镜头不产生空字幕', () => {
   assert.equal(cues[0].text, '一句话')
 })
 
-// ---------- Whisper 解析 ----------
-const whisperFixture = {
+// ---------- 语音转写解析 ----------
+const asrFixture = {
   result: { language: 'zh' },
   transcription: [
     {
@@ -107,8 +107,8 @@ const whisperFixture = {
   ],
 }
 
-check('Whisper：丢弃特殊 token，保留逐字时间', () => {
-  const parsed = parseWhisperJson(whisperFixture)
+check('语音：丢弃特殊 token，保留逐字时间', () => {
+  const parsed = parseAsrJson(asrFixture)
   assert.equal(parsed.language, 'zh')
   assert.equal(parsed.cues.length, 2)
   assert.equal(parsed.cues[0].text, '清晨的城市刚刚醒来，')
@@ -118,24 +118,24 @@ check('Whisper：丢弃特殊 token，保留逐字时间', () => {
   assert.equal(parsed.words.at(-1).end, 2.4)
 })
 
-check('Whisper：没有 token 时按段内字数分配时间', () => {
-  const parsed = parseWhisperJson(whisperFixture)
+check('语音：没有 token 时按段内字数分配时间', () => {
+  const parsed = parseAsrJson(asrFixture)
   const cue = parsed.cues[1]
   assert.ok(cue.words.length >= 2)
   assert.ok(cue.words[0].start >= 2 && cue.words.at(-1).end <= 2.41)
 })
 
-check('Whisper：切点落在字中间会被报告', () => {
+check('语音：切点落在字中间会被报告', () => {
   const board = normalizeStoryboard({
     shots: [{ id: 'S01', duration: 1.2 }, { id: 'S02', duration: 2 }],
   })
-  const parsed = parseWhisperJson(whisperFixture)
+  const parsed = parseAsrJson(asrFixture)
   const issues = findMidWordCuts(board.shots, parsed.words)
   assert.equal(issues.length, 1)
   assert.equal(issues[0].shotId, 'S02')
 })
 
-check('Whisper：整段旁白按句读与时长切成多条字幕', () => {
+check('语音：整段旁白按句读与时长切成多条字幕', () => {
   const words = []
   const text = '第一幕,清晨的城市刚刚醒来。第二幕,咖啡在杯子里打着转。第三幕,我们出发去很远的地方。'
   let t = 0
@@ -151,12 +151,12 @@ check('Whisper：整段旁白按句读与时长切成多条字幕', () => {
   assert.ok(cues.every((cue) => /[。！？,，]$/.test(cue.text.trim())))
 })
 
-check('Whisper：中文行半角标点转全角，英文与小数保持原样', () => {
+check('语音：中文行半角标点转全角，英文与小数保持原样', () => {
   assert.equal(normalizeCjkPunctuation('版本 3.5,更新了;再试?'), '版本 3.5，更新了；再试？')
   assert.equal(normalizeCjkPunctuation('v3.5, ok?'), 'v3.5, ok?')
 })
 
-check('Whisper：拉丁词之间补空格，中文和标点不补', () => {
+check('语音：拉丁词之间补空格，中文和标点不补', () => {
   assert.equal(joinTokens([{ text: 'Hello' }, { text: 'world' }, { text: ',' }]), 'Hello world,')
   assert.equal(joinTokens([{ text: '清' }, { text: '晨' }, { text: '，' }, { text: '出发' }]), '清晨，出发')
 })
@@ -228,13 +228,16 @@ check('SRT：时间格式与毫秒进位正确', () => {
 })
 
 // ---------- 打包完整性 ----------
-check('打包：Whisper、模型、Remotion bundle 都随 App 分发', () => {
+check('打包：本地语音模型、Remotion bundle 都随 App 分发', () => {
   const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const files = pkg.build.files.join('\n')
   assert.match(files, /pipeline\/remotion\/bundle/)
   const resources = JSON.stringify(pkg.build.extraResources)
-  assert.match(resources, /whisper\/bin\/whisper-cli/)
-  assert.match(resources, /ggml-(?:small|base)(?:-q5_1)?\.bin/)
+  assert.match(resources, /asr\/bin\/stepframe-asr/)
+  assert.match(resources, /stepframe-asr-v1\.bin/)
+  // 权重可以随包分发（MIT），但第三方许可声明必须一起进包。
+  assert.match(resources, /THIRD-PARTY-NOTICES/), 'ASR 许可是商用分发前提',
+  assert.ok(!/whisper|ggml/.test(resources), 'App 资源名里不能出现上游引擎/权重名')
   assert.ok(pkg.dependencies['@remotion/renderer'], '运行时渲染需要 @remotion/renderer')
   assert.match(pkg.scripts['app:pack'], /prepare:pipeline/)
   assert.match(pkg.scripts['app:dmg'], /prepare:pipeline/)

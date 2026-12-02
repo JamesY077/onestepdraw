@@ -109,12 +109,16 @@
         ]
       },
       {
-        "from": ".runtime/tools/whisper/bin/whisper-cli",
-        "to": "whisper/bin/whisper-cli"
+        "from": ".runtime/tools/asr/bin/stepframe-asr",
+        "to": "asr/bin/stepframe-asr"
       },
       {
-        "from": ".runtime/whisper/models/ggml-small-q5_1.bin",
-        "to": "whisper/models/ggml-small-q5_1.bin"
+        "from": ".runtime/asr/models/stepframe-asr-v1.bin",
+        "to": "asr/models/stepframe-asr-v1.bin"
+      },
+      {
+        "from": "pipeline/asr-notices/THIRD-PARTY-NOTICES.txt",
+        "to": "asr/THIRD-PARTY-NOTICES.txt"
       }
     ],
     "mac": {

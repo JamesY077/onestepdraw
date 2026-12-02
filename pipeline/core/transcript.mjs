@@ -1,7 +1,7 @@
 /**
- * Whisper 转写 → 带时间戳的逐字稿。
+ * 本地语音模型转写 → 带时间戳的逐字稿。
  *
- * 兼容 whisper.cpp 的两种 JSON：
+ * 兼容两种 JSON 输出：逐字 token 版与纯段落版。
  * - `-oj`：segment 级 `offsets`
  * - `-ojf`：额外带 token 级 `offsets`，可做卡拉 OK 逐字高亮
  */
@@ -47,10 +47,10 @@ function tokensToWords(tokens, segment) {
 }
 
 /**
- * @param {object} raw whisper JSON
+ * @param {object} raw 语音模型输出的 JSON
  * @returns {{language:string, cues:Array<{start:number,end:number,text:string,words?:Array}>, words:Array}}
  */
-export function parseWhisperJson(raw) {
+export function parseAsrJson(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('转写结果不是合法 JSON')
   const language =
     raw.result?.language ||
@@ -81,8 +81,8 @@ export function parseWhisperJson(raw) {
     allWords.push(...words)
   }
 
-  // 不合并段落：Whisper 的段边界本身就是语义边界，合并会让字幕和音频错位。
-  // 但 Whisper 在连续旁白里经常只给一个超长段，必须按可读长度和时间再切一次。
+  // 不合并段落：模型的段边界本身就是语义边界，合并会让字幕和音频错位。
+  // 但连续旁白经常只给一个超长段，必须按可读长度和时间再切一次。
   const finalCues = splitLongCues(cues).map(normalizeCuePunctuation)
   return { language, cues: finalCues, words: allWords }
 }
@@ -91,7 +91,7 @@ const CJK = /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/
 const NO_SPACE_BEFORE = /^[，。！？；：、,.!?;:）)】」』”’]/
 const ASCII_PUNCT = { ',': '，', '.': '。', '?': '？', '!': '！', ';': '；', ':': '：' }
 
-/** 中文里 Whisper 输出半角标点，改成全角更符合排版；数字之间的小数点保持原样。 */
+/** 中文里模型输出半角标点，改成全角更符合排版；数字之间的小数点保持原样。 */
 export function normalizeCjkPunctuation(text, force = false) {
   const value = String(text || '')
   if (!force && !CJK.test(value)) return value
@@ -128,7 +128,7 @@ export function joinTokens(tokens) {
 }
 
 /**
- * 把过长的 Whisper 段切成可读字幕行。
+ * 把过长的段落切成可读字幕行。
  * 阈值按中文排版取：单行 ≤18 字、单条 ≤4.5 秒；遇到句末标点必切，
  * 逗号只有在该行已经有 8 个字或 3 秒时才切，避免出现两三个字的碎行。
  */
@@ -158,7 +158,7 @@ export function splitLongCues(cues, { maxChars = 18, maxDuration = 4.5 } = {}) {
     }
     flush()
     if (chunks.length === 1) {
-      // 不需要切时保留 Whisper 原句（含标点），只由这里补时间精度。
+      // 不需要切时保留模型原句（含标点），只由这里补时间精度。
       out.push(cue)
       continue
     }
@@ -190,9 +190,9 @@ function fillWordTimings(words, start, end) {
   return fixed
 }
 
-export function readWhisperJson(file) {
+export function readAsrJson(file) {
   if (!fs.existsSync(file)) throw new Error(`找不到转写结果：${file}`)
-  return parseWhisperJson(JSON.parse(fs.readFileSync(file, 'utf8')))
+  return parseAsrJson(JSON.parse(fs.readFileSync(file, 'utf8')))
 }
 
 /**

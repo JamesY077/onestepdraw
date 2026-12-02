@@ -2,7 +2,7 @@
 
 ```
 pipeline/
-  core/       # 分镜 / EDL / Whisper 解析 / ffmpeg 封装（运行时代码）
+  core/       # 分镜 / EDL / 语音转写解析 / ffmpeg 封装（运行时代码）
   remotion/   # 第 4、5 步成片工程（React + Remotion）
   vendor/     # 参考实现与许可，不直接参与打包
 ```
@@ -16,16 +16,16 @@ pipeline/
 
 两个仓库的 `LICENSE` 都保留在原目录，二次分发时一并保留。
 
-Whisper 使用 [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp)（MIT），由 `npm run setup:pipeline` 构建到 `.runtime/tools/whisper`，源码与模型不进入 git；打包时由 `npm run prepare:pipeline` 连同 Remotion bundle 一起塞进 App。
+本地语音模型使用 whisper.cpp（MIT），由 `npm run setup:pipeline` 构建到 `.runtime/tools/asr`，权重落在 `.runtime/asr/models/stepframe-asr-v1.bin`，源码与权重不进入 git；打包时由 `npm run prepare:pipeline` 连同 Remotion bundle 一起塞进 App。上游来源与许可声明见 `pipeline/asr-notices/THIRD-PARTY-NOTICES.txt`，App 内不再出现上游引擎名。
 
 `remotion/bundle` 是构建产物（已 gitignore）：打包机执行 `npm run prepare:pipeline` 生成，运行时只加载静态 bundle + `@remotion/renderer`，不在 App 里跑 webpack。
 
 ## 运行
 
 ```bash
-npm run setup:pipeline    # 开发机：Whisper + small q5_1 模型 + Remotion 编译依赖
+npm run setup:pipeline    # 开发机：语音模型运行时 + 权重 + Remotion 编译依赖
 npm run bundle:film       # 改了 remotion/src 后重建静态 bundle
-npm run prepare:pipeline  # 打包前：校验 Whisper/模型并生成无 sourcemap 的 bundle
+npm run prepare:pipeline  # 打包前：校验语音模型并生成压缩后的 bundle
 npm run serve             # 本地服务，含 /local/pipeline/*
 ```
 

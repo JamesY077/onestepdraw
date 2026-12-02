@@ -18,7 +18,7 @@
 | # | 阶段 | 依赖 | 产物 |
 | --- | --- | --- | --- |
 | 1 | 分镜规划（HyperFrames） | 用户确认的分镜、逐镜工程/素材 | `storyboard.json`、`edl.json` |
-| 2 | 语音转写（Whisper） | 旁白或素材音轨 | `transcript.json`、`subtitles.srt` |
+| 2 | 语音转写（本地语音模型） | 旁白或素材音轨 | `transcript.json`、`subtitles.srt` |
 | 3 | 粗剪与调色（video-use） | 1+2 | `clips/`、`rough.mp4` |
 | 4 | 字幕与基础动画（Remotion） | 3 + 时间轴 | `remotion-base.mp4` |
 | 5 | 动效优化（video-shotcraft） | 4 | `final.mp4`、`report.json` |
@@ -30,7 +30,7 @@
 ### 2. 语音转写
 
 - 音频床：优先 `audio` 参数；否则逐镜从素材抽音轨，按分镜时长补齐/裁切后拼接。**时间轴由分镜决定，音频跟着时间轴走**，所以字幕天然对齐，不需要二次吸附。
-- Whisper：whisper.cpp `whisper-cli -ojf`，读取 token 级 `offsets`，转成逐字 `words`。
+- 语音转写：本地语音模型 `-ojf`，读取 token 级 `offsets`，转成逐字 `words`。
 - 没有音轨 → 用分镜 `caption` 生成兜底字幕（中文按 2 字切块，只影响高亮节奏，不影响排版）。
 - 安装：`npm run setup:pipeline`。
 
@@ -91,7 +91,7 @@ POST /local/pipeline/start      # 创建并排队
 GET  /local/pipeline/status?id= # 逐阶段状态
 GET  /local/pipeline/file?id=&path=final.mp4
 GET  /local/pipeline/trace?id=&time=8.2   # 成片时间 → 原素材时间
-GET  /local/pipeline/runtime    # ffmpeg/Whisper/Remotion 是否可用
+GET  /local/pipeline/runtime    # ffmpeg/语音模型/Remotion 是否可用
 ```
 
 任务在后台串行执行，同一时间只跑一条渲染，避免抢 CPU。
@@ -116,7 +116,7 @@ GET  /local/pipeline/runtime    # ffmpeg/Whisper/Remotion 是否可用
 ```
 
 - 时长偏差 >0.35s、无音轨、无字幕、最大帧差 <0.006 → `issues`，不算达标。
-- Whisper / Remotion 不可用时阶段记 `degraded` 并保留可交付文件；`skipped` 与 `degraded` 都会写进工具返回，模型必须在回复里说明。
+- 语音模型 / Remotion 不可用时阶段记 `degraded` 并保留可交付文件；`skipped` 与 `degraded` 都会写进工具返回，模型必须在回复里说明。
 
 ## 安装与打包
 
@@ -126,16 +126,17 @@ GET  /local/pipeline/runtime    # ffmpeg/Whisper/Remotion 是否可用
 npm run setup:pipeline
 ```
 
-会装 CMake（清华镜像）、构建 whisper.cpp 的 `whisper-cli`、下载 `ggml-small-q5_1.bin`（约 190MB）、安装 Remotion 编译依赖。
+会装 CMake（清华镜像）、构建语音模型运行时、下载权重（约 190MB，落地为 `stepframe-asr-v1.bin`）、安装 Remotion 编译依赖。
 
 ### App 里是完整的，不需要用户再下载
 
-`npm run app:pack` / `npm run app:dmg` 会先跑 `prepare:runtime`（Chromium + ffmpeg）和 `prepare:pipeline`（Whisper + 模型 + Remotion bundle），再由 electron-builder 一起打进安装包：
+`npm run app:pack` / `npm run app:dmg` 会先跑 `prepare:runtime`（Chromium + ffmpeg）和 `prepare:pipeline`（语音模型 + Remotion bundle），再由 electron-builder 一起打进安装包：
 
 | 构建产物 | 进包位置 | 运行时解析 |
 | --- | --- | --- |
-| `whisper-cli` | `Resources/whisper/bin/whisper-cli` | `process.resourcesPath/whisper/bin` |
-| `ggml-small-q5_1.bin`（约 190MB） | `Resources/whisper/models/` | 同上，带 ggml 魔数与体积校验 |
+| `stepframe-asr` | `Resources/asr/bin/stepframe-asr` | `process.resourcesPath/asr/bin` |
+| `stepframe-asr-v1.bin`（约 190MB） | `Resources/asr/models/` | 同上，带文件头与体积校验 |
+| `THIRD-PARTY-NOTICES.txt` | `Resources/asr/` | MIT 许可声明（商用分发必须保留） |
 | Remotion 预编译 bundle（约 19MB） | `Resources/app/pipeline/remotion/bundle` | 只读加载，不写包体 |
 | `@remotion/renderer` + compositor | `Resources/app/node_modules/@remotion/renderer` | `require.resolve` |
 | `chrome-headless-shell` | `Resources/chromium` | 与 HyperFrames 共用 |
@@ -145,10 +146,10 @@ npm run setup:pipeline
 
 - 第 4/5 步不再在运行时用 webpack 编译 TSX：打包时 `prepare:pipeline` 调 `remotion bundle` 生成静态 bundle，运行时走 `@remotion/renderer` 的 `selectComposition + renderMedia`，App 的 `node_modules` 只需要约 20MB 的 renderer。
 - 粗剪片不再复制到 `Resources/app/pipeline/remotion/public`（包体只读会失败）：渲染时通过本地服务的 `/local/pipeline/file` 以 http 地址喂给 `OffthreadVideo`。
-- 打包机需要先跑过一次 `setup:pipeline`（构建 whisper 二进制和下载模型）；CI 缓存 `.runtime/` 可以跳过重复下载。
+- 打包机需要先跑过一次 `setup:pipeline`（构建语音运行时就位和下载权重）；CI 缓存 `.runtime/` 可以跳过重复下载。
 - `prepare:pipeline -- --force` 强制重建 Remotion bundle，并自动剔除 sourcemap。
 - 模型用 **small 的 q5_1 量化版**（190MB，fp16 的 39%）：同一段中文实测与 fp16 输出一致，token 级时间戳完整保留，逐字高亮与镜头切点检查不受影响。base q5_1 只有 57MB，但实测会把「第一幕」听成「第一目」、「打着转」听成「打这转」，还会输出繁体，所以只作为可选项。
-- 运行时不联网：模型、Whisper、Chromium、ffmpeg、Remotion bundle 都在安装包里；只有对话与 AIGC 生成需要访问 AIPing。
+- 运行时不联网：语音模型、Chromium、ffmpeg、Remotion bundle 都在安装包里；只有对话与 AIGC 生成需要访问 AIPing。
 
 ## 测试
 
@@ -163,7 +164,7 @@ npm run test:pipeline:integration  # 额外用 ffmpeg 生成测试片段
 | --- | --- |
 | `server/local/pipeline.mjs` | HTTP、任务队列、五阶段编排、自检 |
 | `pipeline/core/storyboard.mjs` | 分镜规范化、兜底字幕 |
-| `pipeline/core/transcript.mjs` | Whisper JSON → 逐字稿 |
+| `pipeline/core/transcript.mjs` | 语音模型 JSON → 逐字稿 |
 | `pipeline/core/edl.mjs` | EDL、输出→源时间反查 |
 | `pipeline/core/media.mjs` | ffmpeg 封装、调色、裁段、拼接、字幕、帧差 |
 | `pipeline/core/film.mjs` | FilmSpec 与两档 polish |

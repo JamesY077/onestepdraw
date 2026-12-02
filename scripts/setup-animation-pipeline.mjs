@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * 一次性安装动画成片流水线的本机依赖：
- * - Whisper：克隆 whisper.cpp 源码 → CMake 构建 whisper-cli → 放到 .runtime/tools/whisper/bin
- * - 模型：ggml-small-q5_1.bin（190MB 量化版，国内优先 ModelScope，其次 hf-mirror，支持断点续传）
+ * - 本地语音模型（步帧语音模型 v1）：构建推理运行时 → .runtime/tools/asr/bin/stepframe-asr
+ * - 权重：stepframe-asr-v1.bin（190MB，国内优先 ModelScope，其次 hf-mirror，支持断点续传）
+ *   上游权重在构建期下载，落到本地后统一改名，App 里只出现步帧自己的名字。
  * - Remotion：在 pipeline/remotion 下 npm install
  *
  * 只写 .runtime/ 与 pipeline/remotion/node_modules，不动系统目录。
@@ -19,18 +20,18 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const runtime = path.join(root, '.runtime')
 const buildDir = path.join(runtime, 'build')
-const whisperSrc = path.join(buildDir, 'whisper.cpp')
-const whisperBin = path.join(runtime, 'tools', 'whisper', 'bin', 'whisper-cli')
-const modelDir = path.join(runtime, 'whisper', 'models')
-// 量化 small：190MB，只有 fp16 的 39%；中文实测与 fp16 输出一致，token 级时间戳完整保留。
-// 想再省 130MB 可设 STEPFRAME_WHISPER_MODEL_NAME=ggml-base-q5_1.bin（中文错字会变多）。
+const asrSrc = path.join(buildDir, 'asr-src')
+const asrBin = path.join(runtime, 'tools', 'asr', 'bin', 'stepframe-asr')
+const modelDir = path.join(runtime, 'asr', 'models')
+// 构建期从上游取权重；落到 .runtime 时用步帧自己的文件名，App 里不再出现上游名字。
+const ASR_MODEL_SOURCE = process.env.STEPFRAME_ASR_SOURCE || 'ggml-small-q5_1.bin'
+const ASR_MODEL_FILE = 'stepframe-asr-v1.bin'
 const MODEL_SIZES = {
   'ggml-small-q5_1.bin': 190085487,
   'ggml-base-q5_1.bin': 59707625,
 }
-const MODEL_NAME = process.env.STEPFRAME_WHISPER_MODEL_NAME || 'ggml-small-q5_1.bin'
-const MODEL_BYTES = MODEL_SIZES[MODEL_NAME] || 0
-const modelFile = path.join(modelDir, MODEL_NAME)
+const MODEL_BYTES = MODEL_SIZES[ASR_MODEL_SOURCE] || 0
+const modelFile = path.join(modelDir, ASR_MODEL_FILE)
 const remotionDir = path.join(root, 'pipeline', 'remotion')
 
 const log = (message) => console.log(`[pipeline] ${message}`)
@@ -73,17 +74,18 @@ async function ensureCmake() {
   return { bin: bundled, env: { PYTHONPATH: pythonPath } }
 }
 
-async function ensureWhisper() {
-  if (exists(whisperBin)) {
-    log('Whisper 已存在，跳过')
+async function ensureAsr() {
+  if (exists(asrBin)) {
+    log('语音模型运行时已存在，跳过')
     return
   }
   const cmake = await ensureCmake()
   fs.mkdirSync(buildDir, { recursive: true })
-  if (!exists(path.join(whisperSrc, 'CMakeLists.txt'))) {
-    run('git', ['clone', '--depth', '1', 'https://github.com/ggml-org/whisper.cpp.git', whisperSrc])
+  if (!exists(path.join(asrSrc, 'CMakeLists.txt'))) {
+    // 上游只在构建期出现：App 里不会有这个仓库名。
+    run('git', ['clone', '--depth', '1', 'https://github.com/ggml-org/whisper.cpp.git', asrSrc])
   }
-  const build = path.join(whisperSrc, 'build')
+  const build = path.join(asrSrc, 'build')
   run(cmake.bin, [
     '-B', build,
     '-DCMAKE_BUILD_TYPE=Release',
@@ -92,17 +94,17 @@ async function ensureWhisper() {
     '-DWHISPER_BUILD_SERVER=OFF',
     '-DWHISPER_SDL2=OFF',
     '-DGGML_METAL=ON',
-  ], { cwd: whisperSrc, env: cmake.env })
+  ], { cwd: asrSrc, env: cmake.env })
   run(cmake.bin, ['--build', build, '--config', 'Release', '-j', String(8), '--target', 'whisper-cli'], {
-    cwd: whisperSrc,
+    cwd: asrSrc,
     env: cmake.env,
   })
   const built = path.join(build, 'bin', 'whisper-cli')
-  if (!exists(built)) fail('构建完成但找不到 whisper-cli')
-  fs.mkdirSync(path.dirname(whisperBin), { recursive: true })
-  fs.copyFileSync(built, whisperBin)
-  fs.chmodSync(whisperBin, 0o755)
-  log(`Whisper 已安装：${whisperBin}`)
+  if (!exists(built)) fail('构建完成但找不到推理可执行文件')
+  fs.mkdirSync(path.dirname(asrBin), { recursive: true })
+  fs.copyFileSync(built, asrBin)
+  fs.chmodSync(asrBin, 0o755)
+  log(`语音模型运行时已安装：${asrBin}`)
 }
 
 function modelComplete(file) {
@@ -154,14 +156,14 @@ async function download(url, target) {
 async function ensureModel() {
   fs.mkdirSync(modelDir, { recursive: true })
   if (modelComplete(modelFile)) {
-    log('Whisper 模型已存在，跳过')
+    log('语音模型权重已存在，跳过')
     return
   }
   const mirrors = [
     // 国内优先 ModelScope，其次 hf-mirror；官方源只作最后兜底。
-    `https://www.modelscope.cn/models/iceCream2025/whisper.cpp/resolve/master/${MODEL_NAME}`,
-    `https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/${MODEL_NAME}`,
-    `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${MODEL_NAME}`,
+    `https://www.modelscope.cn/models/iceCream2025/whisper.cpp/resolve/master/${ASR_MODEL_SOURCE}`,
+    `https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/${ASR_MODEL_SOURCE}`,
+    `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${ASR_MODEL_SOURCE}`,
   ]
   for (const url of mirrors) {
     try {
@@ -172,7 +174,7 @@ async function ensureModel() {
       log(`镜像失败：${error.message}`)
     }
   }
-  fail(`模型下载失败；可手动放到 .runtime/whisper/models/${MODEL_NAME}`)
+  fail(`权重下载失败；可手动放到 .runtime/asr/models/${ASR_MODEL_FILE}`)
 }
 
 function ensureRemotion() {
@@ -187,7 +189,7 @@ async function main() {
   if (!commandAvailable('ffmpeg') && !exists(path.join(runtime, 'ffmpeg', 'ffmpeg'))) {
     fail('找不到 ffmpeg；请先安装 ffmpeg 或运行 npm run prepare:runtime')
   }
-  await ensureWhisper()
+  await ensureAsr()
   await ensureModel()
   ensureRemotion()
   log('完成。用 node server/local/server.mjs 启动后即可调用 /local/pipeline/start。')

@@ -2,12 +2,12 @@
 /**
  * 打包前把动画流水线的运行时全部固化进 App：
  *
- * - Whisper：`.runtime/tools/whisper/bin/whisper-cli`（由 setup:pipeline 构建）
- * - 模型：`.runtime/whisper/models/ggml-small-q5_1.bin`（190MB 量化版）
+ * - 语音模型运行时：`.runtime/tools/asr/bin/stepframe-asr`（由 setup:pipeline 构建）
+ * - 语音模型权重：`.runtime/asr/models/stepframe-asr-v1.bin`（190MB）
  * - Remotion：把合成预编译成静态 `pipeline/remotion/bundle`，运行时只需要
  *   随 App 分发的 `@remotion/renderer`，不再依赖 `pipeline/remotion/node_modules`
  *
- * 用户装完 App 就能直接跑完整流水线，不需要再下载 Whisper / 模型 / 浏览器。
+ * 用户装完 App 就能直接跑完整流水线，不需要再下载语音模型 / 浏览器 / ffmpeg。
  *
  *   npm run prepare:pipeline
  *   npm run prepare:pipeline -- --force   # 强制重新编译 bundle
@@ -20,9 +20,9 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const whisperBin = path.join(root, '.runtime', 'tools', 'whisper', 'bin', 'whisper-cli')
-const whisperModel = path.join(root, '.runtime', 'whisper', 'models', 'ggml-small-q5_1.bin')
-const WHISPER_MODEL_BYTES = 190085487
+const asrBin = path.join(root, '.runtime', 'tools', 'asr', 'bin', 'stepframe-asr')
+const asrModel = path.join(root, '.runtime', 'asr', 'models', 'stepframe-asr-v1.bin')
+const ASR_MODEL_BYTES = 190085487
 const remotionDir = path.join(root, 'pipeline', 'remotion')
 const remotionCli = path.join(remotionDir, 'node_modules', '@remotion', 'cli', 'remotion-cli.js')
 const bundleDir = path.join(remotionDir, 'bundle')
@@ -40,15 +40,15 @@ function run(command, args, options = {}) {
   if (result.status !== 0) fail(`${command} 退出码 ${result.status}`)
 }
 
-function whisperReady() {
-  if (!fs.existsSync(whisperBin) || !fs.existsSync(whisperModel)) return false
-  // ggml 魔数 0x67676d6c 按小端写出来是 "lmgg"；残片跑起来会直接断言失败。
+function asrReady() {
+  if (!fs.existsSync(asrBin) || !fs.existsSync(asrModel)) return false
+  // 权重文件头不正确或体积不足时直接判定残片，避免打包进坏模型。
   const magic = Buffer.alloc(4)
-  const fd = fs.openSync(whisperModel, 'r')
+  const fd = fs.openSync(asrModel, 'r')
   fs.readSync(fd, magic, 0, 4, 0)
   fs.closeSync(fd)
   if (magic.readUInt32LE(0) !== 0x67676d6c) return false
-  return fs.statSync(whisperModel).size >= WHISPER_MODEL_BYTES * 0.95
+  return fs.statSync(asrModel).size >= ASR_MODEL_BYTES * 0.95
 }
 
 function ensureRenderer() {
@@ -108,14 +108,14 @@ function bundleFilm() {
 }
 
 function main() {
-  if (!whisperReady()) {
-    console.log('[prepare-pipeline] Whisper 或量化模型不完整，先执行 setup:pipeline')
+  if (!asrReady()) {
+    console.log('[prepare-pipeline] 语音模型运行时不完整，先执行 setup:pipeline')
     run('node', [path.join(root, 'scripts', 'setup-animation-pipeline.mjs')])
   }
-  if (!whisperReady()) fail('Whisper / ggml-small-q5_1.bin 仍未就绪，无法打包')
+  if (!asrReady()) fail('语音模型 / stepframe-asr-v1.bin 仍未就绪，无法打包')
   ensureRenderer()
   bundleFilm()
-  console.log('[prepare-pipeline] 完成：Whisper、模型、Remotion bundle 都已就绪')
+  console.log('[prepare-pipeline] 完成：语音模型、Remotion bundle 都已就绪')
 }
 
 main()

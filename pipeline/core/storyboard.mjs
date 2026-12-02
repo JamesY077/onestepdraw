@@ -119,7 +119,7 @@ export function fallbackCues(storyboard) {
   return cues
 }
 
-/** 按标点/空格切词，并按字符数分配时间：只用于兜底，真实字幕优先用 Whisper。 */
+/** 按标点/空格切词，并按字符数分配时间：只用于兜底，真实字幕优先用语音转写。 */
 export function splitWordsWithTiming(text, start, end) {
   const parts = String(text)
     .split(/(\s+|(?<=[，。！？；：、,.!?;:]))/)

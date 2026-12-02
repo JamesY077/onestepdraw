@@ -1,6 +1,6 @@
 ---
 name: animation-pipeline
-description: 动画成片五阶段 SOP。任何动画任务（OpenMotion 模板、内置模板、自建 HyperFrames 工程、AIGC 镜头）交付前依次走：HyperFrames 分镜 → Whisper 转写 → video-use 粗剪与调色 → Remotion 字幕与基础动画 → video-shotcraft 动效优化。描述整片交付流程、产物位置、判定阈值与降级规则。
+description: 动画成片五阶段 SOP。任何动画任务（OpenMotion 模板、内置模板、自建 HyperFrames 工程、AIGC 镜头）交付前依次走：HyperFrames 分镜 → 语音转写 → video-use 粗剪与调色 → Remotion 字幕与基础动画 → video-shotcraft 动效优化。描述整片交付流程、产物位置、判定阈值与降级规则。
 license: MIT
 ---
 
@@ -22,11 +22,11 @@ license: MIT
 | `title` | 是 | 成片标题，≤40 字 |
 | `shots[]` | 是 | 镜号、时长；可选素材路径、起始秒、字幕文案、标签、转场 |
 | `audio` | 否 | 整片旁白；不传则按每镜素材音轨拼接 |
-| `language` | 否 | Whisper 语言，默认 auto |
+| `language` | 否 | 识别语言，默认 auto |
 | `grade` | 否 | `auto`（默认，±8% 校正）/ `subtle` / `neutral_punch` / `warm_cinematic` / `none` |
 | `polish` | 否 | 第 5 步动效强度：grain / vignette / camera / lightSweep / flashCuts / recipes |
 
-调用方式：`run_animation_pipeline`（模型工具）或 `POST /local/pipeline/start`（本机 Agent / 脚本）。桌面版已内置 Whisper、模型、Chromium 与 Remotion bundle，用户不需要额外安装或下载。
+调用方式：`run_animation_pipeline`（模型工具）或 `POST /local/pipeline/start`（本机 Agent / 脚本）。桌面版已内置步帧语音模型、Chromium 与 Remotion bundle，用户不需要额外安装或下载。
 
 ## 五个阶段
 
@@ -37,11 +37,11 @@ license: MIT
 - 产物：`storyboard.json`、`edl.json`。
 - 判定：镜头数 ≥1、镜号唯一、时长 1–60s、EDL 输出区间连续。
 
-### 2. 语音转写（Whisper）
+### 2. 语音转写（本机语音模型）
 
-- 16kHz 单声道 WAV → whisper.cpp `-ojf`，保留 token 级时间戳。
+- 16kHz 单声道 WAV → 本机语音模型 `-ojf`，保留 token 级时间戳。
 - 没有音轨：按分镜文案生成兜底字幕，阶段状态记 `skipped`。
-- Whisper 未安装 / 失败：兜底字幕 + 阶段状态 `degraded`，**必须写进回复**。
+- 语音模型不可用 / 失败：兜底字幕 + 阶段状态 `degraded`，**必须写进回复**。
 - 判定：字幕条数 >0；切点若落在词中间，报告给上游改分镜，不偷偷改时长。
 
 ### 3. 自动粗剪与调色（video-use）
@@ -78,8 +78,8 @@ license: MIT
 
 | 情况 | 行为 |
 | --- | --- |
-| 没有音轨 | 跳过 Whisper，用分镜文案兜底 |
-| Whisper 未安装/失败 | 兜底字幕，阶段 `degraded` |
+| 没有音轨 | 跳过转写，用分镜文案兜底 |
+| 语音模型不可用/失败 | 兜底字幕，阶段 `degraded` |
 | Remotion 未安装 | 粗剪 + 烧 SRT 作为交付，阶段 `degraded` |
 | 第 5 步失败 | 回退到第 4 步成片，阶段 `degraded` |
 | 单个素材缺失 | 该镜用主题底色补齐，写入 warnings |
@@ -90,7 +90,7 @@ license: MIT
 - 字幕时间凭感觉写死，和音频对不上。
 - 调色加青橙、LUT、胶片曲线，把 AIGC 素材和代码动画调成两种风格。
 - 第 5 步加满颗粒/暗角，字幕看不清。
-- 把 `degraded` 当 `done`，不告诉用户 Whisper 没跑。
+- 把 `degraded` 当 `done`，不告诉用户转写没跑。
 
 ## 产物目录
 

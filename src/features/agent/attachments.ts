@@ -204,7 +204,7 @@ export async function uploadAttachment(file: File): Promise<{ url: string; path:
   }
 }
 
-/** 音频附件走本机 Whisper 转写，模型才能真的分析内容而不是只看到文件名。 */
+/** 音频附件走本机语音模型转写，模型才能真的分析内容而不是只看到文件名。 */
 async function transcribeAudio(path: string): Promise<string> {
   if (!path) return ''
   try {

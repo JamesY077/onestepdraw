@@ -346,7 +346,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'run_animation_pipeline',
-      description: '把已确认分镜送进动画成片流水线：分镜规划（HyperFrames）→ 语音转写（Whisper）→ 自动粗剪与调色（video-use）→ 字幕与基础动画（Remotion）→ 动效优化（video-shotcraft）。一次提交全部镜头与素材路径，宿主顺序执行并返回 final.mp4、逐字稿、EDL 与自检报告；不要再用单镜渲染冒充整片交付。',
+      description: '把已确认分镜送进动画成片流水线：分镜规划（HyperFrames）→ 语音转写（本机语音模型）→ 自动粗剪与调色（video-use）→ 字幕与基础动画（Remotion）→ 动效优化（video-shotcraft）。一次提交全部镜头与素材路径，宿主顺序执行并返回 final.mp4、逐字稿、EDL 与自检报告；不要再用单镜渲染冒充整片交付。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -375,12 +375,12 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
             },
           },
           audio: { type: 'string', description: '整片旁白音频路径或地址；不传则按每镜素材的音轨拼接。' },
-          language: { type: 'string', description: 'Whisper 语言代码，如 zh、en；默认 auto。' },
+          language: { type: 'string', description: '语音识别语言代码，如 zh、en；默认 auto。' },
           grade: { type: 'string', enum: ['auto', 'subtle', 'neutral_punch', 'warm_cinematic', 'none'], description: '调色预设，默认 auto（±8% 校正）。' },
           aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1'] },
           resolution: { type: 'string', enum: ['768P', '1080P', '2K'] },
           fps: { type: 'number', description: '帧率，默认 30。' },
-          whisper: { type: 'boolean', description: '是否转写；没有旁白或明确不要字幕时传 false。' },
+          asr: { type: 'boolean', description: '是否转写；没有旁白或明确不要字幕时传 false。' },
           polish: {
             type: 'object',
             additionalProperties: false,

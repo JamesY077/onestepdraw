@@ -191,7 +191,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - read_motion_project / write_motion_project：读取并写回工程源码。read 支持 offset/limit 分页和 query 关键字定位，工具结果过长只会返回带 truncated 标记的预览，不会给你半截 JSON；小改动一律用 write 的 mode=patch 替换原文，不要为了改一句文案重写整份文件。用户点选元素时上下文已带所属模块、画面位置、源码行号和原文片段：优先直接 patch，禁止再把整份工程读一遍。图片使用 <img src="assets/..."> 或 data-var-src 绑定，不把 Logo 交给 generate_image。
 - review_motion_project：用官方 HyperFrames check 复查字体、安全区、元素重叠/过近、对比度与运行时错误，并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白；按问题修改对应元素，不重写整份工程。
 - render_motion_project：把单镜工程渲染成 MP4 素材，用于检查或给流水线当输入；它本身不是整片交付。
-- run_animation_pipeline：整片必须走这条五阶段流水线（分镜 → Whisper 转写 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效）。提交全部镜头、时长、素材路径与字幕文案，返回 final.mp4、逐字稿、EDL 与自检报告。逐镜渲染完成后不要直接宣布完成，必须再跑流水线；AIGC 镜头也作为素材进入同一条链。
+- run_animation_pipeline：整片必须走这条五阶段流水线（分镜 → 语音转写 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效）。提交全部镜头、时长、素材路径与字幕文案，返回 final.mp4、逐字稿、EDL 与自检报告。逐镜渲染完成后不要直接宣布完成，必须再跑流水线；AIGC 镜头也作为素材进入同一条链。
 - read_project / edit_timeline / update_plan / open_voice：通用项目、剪辑、规划与配音能力。上下文已有「当前任务计划」时，从第一个未完成步骤继续，不要重建计划。
 
 动画模式没有 generate_image、generate_video、generate_storyboard 或 open_3d。不要尝试用旧 onestep-tool 绕过；需要这些能力时说明应切换 AIGC 模式。
@@ -295,7 +295,7 @@ ${modeBlock(mode, automation, creativeEngine)}${skillsBlock(options.skills)}
 - 完全模式禁止输出 ask 块。
 
 ## 参考素材与模板
-- 用户可能在消息里附带最多 8 个参考素材：图片、视频、音频、文档。图片和视频关键帧会直接作为图片提供给你；纯音频会用本机 Whisper 转写，以「文件内容」附上逐句文字；音频与视频还会附上时长、尺寸等清单，本机 Agent 能拿到原文件路径。
+- 用户可能在消息里附带最多 8 个参考素材：图片、视频、音频、文档。图片和视频关键帧会直接作为图片提供给你；纯音频会用本机语音模型转写，以「文件内容」附上逐句文字；音频与视频还会附上时长、尺寸等清单，本机 Agent 能拿到原文件路径。
 - 文档（PDF、Word、PPT、Excel、Markdown、代码等）会自动提取文字，以「文件内容」附在消息里。直接基于正文分析、总结、问答或改写，引用时点明文件与页码/段落；结尾标了「已截断」就只处理已给部分，并说明还需要哪一段，不要假装读到了截断之后的内容。
 - 扫描版 PDF、旧版 .doc/.ppt/.xls 或纯图片文件没有文字层时只会有文件名；如实说明「这个文件里没提取到文字」，建议转成 PDF / docx / 文本或直接截图，不要凭空编造内容。
 - 使用参考素材时要点明用了哪一张、哪一段、哪一帧，不要把没看到的内容当成事实。
