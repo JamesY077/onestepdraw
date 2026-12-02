@@ -270,6 +270,8 @@ API Key 只保存在当前浏览器会话中，不会写入项目文件或上传
 - 内置 AIPing 对话的系统提示词（`src/features/agent/prompt.ts`）；
 - 本机 Agent 的任务提示词（`server/local/agents.mjs`）。
 
+**普通对话、AIGC 创作与动画创作三条链路都会注入它**，任何一条都不会因为换了新流程就跳过澄清。动画模式只复用「问什么、怎么问、什么时候停」的方法：只问用途/受众、时长与画幅、风格或模板取向、必须出现的文案这类会改变整支片方向的前提，一次一个、默认最多 2 问；配色、缓动、镜头数、音色不问；用户说「直接做 / 按推荐 / 你决定」就按推荐值直接出完整分镜。协议里的单镜 / MiniMax / 768P 参数属于 AIGC 分镜，动画以 OpenMotion / HyperFrames 多镜工程为准。
+
 `.claude/skills/grill-me` 与 `.opencode/skills/grill-me` 是指向它的软链，所以在这个仓库里工作的 Claude Code / OpenCode 也能直接加载。
 
 它约束的是「问什么、怎么问、什么时候停」：

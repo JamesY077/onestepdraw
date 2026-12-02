@@ -372,6 +372,9 @@ export function buildRunPrompt({
           '- OpenMotion 模板和 Logo/截图附件属于工程复刻；把素材复制到工程 assets/ 后在 HTML 中用相对路径引用。',
           '- 保留模板参数、源码、字幕、关键帧与版本；使用 paused GSAP 时间轴并注册 window.__timelines，不自动 play()。时间轴 key 必须等于根合成的 data-composition-id（通常是 main），不要再注册镜号别名。',
           '- 只有用户确认出片时才运行本机 hyperframes CLI 渲染，原工程保持可编辑。',
+          ...(automation === 'auto'
+            ? ['- 当前是完全模式：不向用户提问，所有未定细节按推荐值决定，直接出完整分镜并制作。']
+            : ['- 当前是默认模式：先按 grill-me 一次只问一个会改变整支片方向的前提，最多 2 问，问完直接出完整分镜；已答信息不重复问，能推断的不问。']),
         ]
       : mode === 'create'
       ? [
@@ -438,7 +441,7 @@ export function buildRunPrompt({
   const workPrinciples = mode === 'create' && creativeEngine === 'animation'
     ? [
         '- 有 OpenMotion 模板 ID 时先读取模板资料，创建独立工程，再导入用户素材并写回完整 HyperFrames HTML。',
-        '- 需要关键品牌信息时一次只问一个；信息足够就直接执行，不走 AIGC 分镜生成流程。',
+        '- 动画任务同样按 grill-me 澄清会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案），一次只问一个，默认模式最多 2 问；能自己决定的不问，用户说「直接做 / 按推荐 / 你决定」就立刻按推荐值执行，不走 AIGC 分镜生成流程。',
         '- 不使用 generate_image / generate_video / generate_storyboard，不声称工程已经渲染，只有真实 CLI 成功后才报告 MP4 完成。',
       ]
     : mode === 'create'
@@ -485,15 +488,21 @@ export function buildRunPrompt({
       : []),
     ...modeBlock,
     '',
-    mode === 'create' && creativeEngine === 'animation' ? '## 动画工程工作流' : '## grill-me 创作澄清协议（普通与创作模式都可使用）',
-    mode === 'create' && creativeEngine === 'animation'
-      ? '按上面的 OpenMotion / HyperFrames 工作流执行，不运行 AIGC 生成脚本。'
-      : mode === 'chat'
-        ? '普通对话仅用于澄清并交付文字，不执行协议末的生成工具。'
+    '## grill-me 创作澄清协议（普通与创作模式都可使用）',
+    mode === 'chat'
+      ? '普通对话仅用于澄清并交付文字，不执行协议末的生成工具。'
+      : creativeEngine === 'animation'
+        ? '动画模式同样先按 grill-me 问清会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案与产品信息），一次只问一个，默认模式最多 2 问；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻按推荐值执行。配色、缓动、镜头数、音色这类能自己决定的不问。协议正文里的单镜生成、不支持多镜头、模型固定 MiniMax、768P 等参数属于 AIGC 分镜，动画模式不适用——动画可以多镜，以 OpenMotion / HyperFrames 工程与五阶段流水线为准，只复用提问方法。'
         : '创作模式确认完整拍摄单和生成范围后再执行。',
-    mode === 'create' && creativeEngine === 'animation'
-      ? '保留可编辑工程；用户确认出片后才渲染。'
-      : readVideoInterviewProtocol(rootDir) || '（协议文件缺失，按上面的工作原则执行。）',
+    readVideoInterviewProtocol(rootDir) || '（协议文件缺失，按上面的工作原则执行。）',
+    ...(mode === 'create' && creativeEngine === 'animation'
+      ? [
+          '',
+          '## 动画工程工作流',
+          '按上面的 OpenMotion / HyperFrames 工作流执行，不运行 AIGC 生成脚本。',
+          '保留可编辑工程；用户确认出片后才渲染。',
+        ]
+      : []),
     '',
     ...(videoScriptProtocol
       ? ['## 一句话到可执行脚本（创作对话标准流程）', videoScriptProtocol, '']

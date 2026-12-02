@@ -533,6 +533,10 @@ try {
   assert.ok(animationPrompt.includes('OpenMotion 模板、内置风格模板'), '契约必须明确覆盖内置风格模板')
   assert.ok(animationPrompt.includes('首帧状态') && animationPrompt.includes('视觉事件'), '动画模式必须带分镜三要素要求')
   assert.ok(animationPrompt.includes(MOTION_STANDARD_ID), '系统提示词必须带规范版本号，便于追溯')
+  assert.ok(animationPrompt.includes('grill-me 创作澄清协议'), '动画创作必须注入 grill-me，不能因新流程跳过澄清')
+  assert.ok(animationPrompt.includes('onestep-ask'), '动画澄清必须使用提问卡片协议')
+  assert.ok(animationPrompt.includes('最多 2 问'), '动画澄清必须限制提问轮数，避免停在确认前')
+  assert.ok(animationPrompt.includes('动画工程交付'), '动画工程交付说明不能被协议替换掉')
   assert.ok(
     !buildAgentSystemPrompt({ mode: 'create', creativeEngine: 'aigc' }).includes('首帧已成立'),
     'AIGC 模式不应带动效契约',

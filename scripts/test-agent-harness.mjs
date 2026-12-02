@@ -638,13 +638,16 @@ try {
   // 本机 CLI 同样 fail-closed：普通模式没有生成说明，脚本在读取 API Key 前退出。
   const chatLocalPrompt = buildRunPrompt({ mode: 'chat' })
   const createLocalPrompt = buildRunPrompt({ mode: 'create' })
-  const animationLocalPrompt = buildRunPrompt({ mode: 'create', creativeEngine: 'animation' })
+  const animationLocalPrompt = buildRunPrompt({ mode: 'create', creativeEngine: 'animation', rootDir: process.cwd() })
   assert.equal(chatLocalPrompt.includes('node scripts/onestep-generate.mjs image'), false)
   assert.match(chatLocalPrompt, /onestep-mode-handoff/)
   assert.match(chatLocalPrompt, /grill-me 创作澄清协议/)
   assert.match(createLocalPrompt, /node scripts\/onestep-generate\.mjs image/)
   assert.match(createLocalPrompt, /grill-me 创作澄清协议/)
   assert.match(animationLocalPrompt, /HyperFrames/)
+  assert.match(animationLocalPrompt, /grill-me 创作澄清协议/, '动画创作也必须保留 grill-me 澄清，不能因为新流程跳过')
+  assert.match(animationLocalPrompt, /onestep-ask/, '动画澄清同样用提问卡片')
+  assert.match(animationLocalPrompt, /## 动画工程工作流/)
   assert.equal(animationLocalPrompt.includes('node scripts/onestep-generate.mjs image'), false)
   assert.match(animationLocalPrompt, /ONESTEP_ALLOW_GENERATION=0/)
   const blockedLocalGeneration = spawnSync(process.execPath, ['scripts/onestep-generate.mjs', 'image', '--prompt', 'mock'], {
