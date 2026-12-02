@@ -80,6 +80,19 @@ export async function executePipelineTool(
   // 模型漏传 audio 时沿用会话里刚生成的旁白，避免「生成了旁白但成片静音」。
   if (!input.audio && conversation.voiceover?.path) input.audio = conversation.voiceover.path
   if (!input.audio && conversation.voiceover?.url) input.audio = conversation.voiceover.url
+  // 旧会话没有 voiceover 字段时，从当前项目音频轨里找最近一条旁白。
+  if (!input.audio && conversation.projectId) {
+    const project = useEditProjectStore().getProject(conversation.projectId)
+    const voiceover = project?.assets
+      .filter(
+        (asset) =>
+          asset.kind === 'audio' &&
+          !!asset.url &&
+          (asset.name.startsWith('旁白') || /voiceover/i.test(asset.url)),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt)[0]
+    if (voiceover) input.audio = voiceover.path || voiceover.url
+  }
   const started = await startAnimationPipeline(input)
   let job = started.job
   const deadline = Date.now() + MAX_WAIT_MS
