@@ -781,15 +781,10 @@ function menuStyleFor(
   const button = (anchor.querySelector('.engine-button') as HTMLElement | null) || anchor
   const anchorRect = anchor.getBoundingClientRect()
   const buttonRect = button.getBoundingClientRect()
-  // 上一轮的内联 maxWidth / maxHeight 会把测量结果压小；先量真实尺寸再算收边。
-  const previousMaxWidth = menu.style.maxWidth
-  const previousMaxHeight = menu.style.maxHeight
-  menu.style.maxWidth = 'none'
-  menu.style.maxHeight = 'none'
+  // 直接用 scrollHeight 量内容高度，不临时摘掉 max-height：
+  // 摘掉会让列表在每一帧被撑开再夹回去，滚动位置看起来像被卡住。
   const menuWidth = menu.offsetWidth
-  const menuHeight = menu.offsetHeight
-  menu.style.maxWidth = previousMaxWidth
-  menu.style.maxHeight = previousMaxHeight
+  const menuHeight = Math.max(menu.offsetHeight, menu.scrollHeight)
   const placement = placePopover({
     button: {
       top: buttonRect.top,
@@ -823,13 +818,26 @@ function handleViewportChange() {
   void syncMenuPosition()
 }
 
+/**
+ * 菜单内部的列表滚动不能触发收边重算：
+ * 重算会临时把 max-height 撑开再收回去，列表滚动位置会被反复夹回顶部，
+ * 表现就是「点开模型后滚不动」。
+ */
+function handleViewportScroll(event: Event) {
+  const target = event.target
+  if (target instanceof Node) {
+    if (engineMenuRef.value?.contains(target) || modelMenuRef.value?.contains(target)) return
+  }
+  handleViewportChange()
+}
+
 watch([engineMenuOpen, modelMenuOpen], ([engineOpen, modelOpen]) => {
   window.removeEventListener('resize', handleViewportChange)
-  window.removeEventListener('scroll', handleViewportChange, true)
+  window.removeEventListener('scroll', handleViewportScroll, true)
   if (!engineOpen && !modelOpen) return
-  // 面板滚动、窗口缩放都会改变按钮位置，菜单跟着重新收边。
+  // 面板滚动、窗口缩放都会改变按钮位置，菜单跟着重新收边；菜单内部的列表滚动不参与。
   window.addEventListener('resize', handleViewportChange)
-  window.addEventListener('scroll', handleViewportChange, true)
+  window.addEventListener('scroll', handleViewportScroll, true)
   void syncMenuPosition()
 })
 
@@ -852,7 +860,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('mousedown', handleDocumentPointer)
   document.removeEventListener('keydown', handleDocumentKeydown)
   window.removeEventListener('resize', handleViewportChange)
-  window.removeEventListener('scroll', handleViewportChange, true)
+  window.removeEventListener('scroll', handleViewportScroll, true)
   if (noticeTimer !== null) window.clearTimeout(noticeTimer)
 })
 
@@ -1648,6 +1656,8 @@ defineExpose({ focus })
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
 }
 
