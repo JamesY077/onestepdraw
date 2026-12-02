@@ -750,10 +750,12 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     const motion = await motionProfile(file, info.duration, { ffmpeg: ffmpegBin() })
     const cues = job.cues || []
     const issues = []
+    // 音轨/旁白属于可后补项：没有音轨不算不合格，先交付画面，补完再重渲染即可。
+    const notes = []
     if (Math.abs(info.duration - job.storyboard.duration) > 0.35) {
       issues.push(`成片 ${info.duration.toFixed(2)}s 与分镜 ${job.storyboard.duration}s 不一致`)
     }
-    if (!info.hasAudio) issues.push('成片没有音轨')
+    if (!info.hasAudio) notes.push('成片暂无音轨/旁白，可先交付画面，后续补音轨后再重渲染')
     if (motion.static) issues.push(`成片接近静止（最大帧差 ${motion.maxDelta}）`)
     if (!cues.length) issues.push('没有任何字幕')
     const report = {
@@ -769,6 +771,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       grade: job.grades || {},
       recipes: job.finalSpec?.polish?.recipes || [],
       issues,
+      notes,
     }
     job.report = report
     job.outputs.report = 'report.json'

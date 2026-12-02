@@ -51,6 +51,7 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
         '有模板 ID 可先 read_motion_template，但确认前不得 create/write/render。确认后再 create_motion_project；上传 Logo/截图后用 import_motion_asset 复制进工程。',
       '- 分镜阶段就要按成片规范写，不要等到复查再补：每镜 prompt 说清「首帧状态 / 视觉事件 / 落点」，reference_svg 画的就是首帧应有的样子（主体与主标题已在位），不要画一张「即将淡入的空画面」。',
       MOTION_SHOT_BRIEF_REQUIREMENTS,
+      '- 用户只给一句需求时直接按推荐值做完整分镜与成片；缺旁白、配音、音乐或素材细节不影响先出片，后面可以补，不要因此停在确认前。',
       '- 用户在主画面点选的元素会带上「所属模块 + 画面位置 + selector + 源码行号 + 原文片段」。有这些信息时直接用 write_motion_project 的 mode=patch 改那一小段，不要再 read_motion_project 整份重读；确实缺上下文时，用 query 或 offset/limit 只补读目标附近 1-2 段。',
       '- 用 read_motion_project 读取工程：大工程不要一次要全量，传 offset/limit 分页，或用 query 按关键字定位要改的行；写回小改动用 write_motion_project 的 mode=patch（find/replace），只有新建或大改才用 replace 写最小骨架、append 分块补全（最后一块 final=true）。不要因为源码长就声称“无法读取/被截断”，按分页继续读即可。',
       '- 修改动效时保留参考镜头顺序、节奏、配色、字幕与原作署名；不要内嵌超大 base64，图片用 assets/ 路径。',

@@ -28,6 +28,8 @@ export interface PipelineReport {
   grade: Record<string, { filter: string }>
   recipes: string[]
   issues: string[]
+  /** 可后补项（如暂无音轨/旁白），不影响交付。 */
+  notes?: string[]
 }
 
 export interface PipelineJob {

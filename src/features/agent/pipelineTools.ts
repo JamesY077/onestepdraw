@@ -138,6 +138,7 @@ export async function executePipelineTool(
         ? `注意：${degraded.map((stage) => `${stage.name}=${stage.status}（${stage.detail}）`).join('；')}`
         : '',
       job.report?.issues?.length ? `未达标：${job.report.issues.join('；')}` : '',
+      job.report?.notes?.length ? `可后补：${job.report.notes.join('；')}` : '',
     ]
       .filter(Boolean)
       .join('\n'),
