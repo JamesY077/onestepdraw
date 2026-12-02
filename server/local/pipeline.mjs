@@ -38,7 +38,7 @@ import {
 import { buildEdl, edlIssues, mapOutputToSource } from '../../pipeline/core/edl.mjs'
 import { buildFilmSpec, BASE_POLISH, SHOTCRAFT_POLISH } from '../../pipeline/core/film.mjs'
 import { normalizeStoryboard, fallbackCues } from '../../pipeline/core/storyboard.mjs'
-import { findMidWordCuts, parseAsrJson } from '../../pipeline/core/transcript.mjs'
+import { correctWithNarration, findMidWordCuts, parseAsrJson } from '../../pipeline/core/transcript.mjs'
 import { bundledBrowserPath, bundledToolPath } from './motion.mjs'
 
 const require = createRequire(import.meta.url)
@@ -136,7 +136,21 @@ export function resolveAsrRuntime({ rootDir = MODULE_ROOT } = {}) {
  * 给对话附件用的即时转写：任意音视频 → 16k 单声道 WAV → 本地语音模型。
  * 与流水线共用同一套运行时与模型，不额外联网。
  */
-export async function transcribeAudioFile(file, { rootDir = MODULE_ROOT, language = 'auto' } = {}) {
+/**
+ * 已知旁白文本 → 转写初始提示。同音字（洞察/动差、榜单/绑单）靠它纠正，
+ * 时间戳仍然来自真实音频，逐字高亮的事实依据不变。
+ */
+export function asrNarrationHint(storyboard, narration) {
+  const explicit = String(narration || '').replace(/\s+/g, ' ').trim()
+  if (explicit) return explicit.slice(0, 600)
+  const fromShots = (storyboard?.shots || [])
+    .map((shot) => String(shot.caption || shot.label || '').trim())
+    .filter(Boolean)
+    .join(' ')
+  return fromShots.replace(/\s+/g, ' ').trim().slice(0, 600)
+}
+
+export async function transcribeAudioFile(file, { rootDir = MODULE_ROOT, language = 'auto', prompt = '' } = {}) {
   const asr = resolveAsrRuntime({ rootDir })
   if (!asr.ready) throw new Error('本地语音模型不可用，无法转写音频')
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'stepframe-transcribe-'))
@@ -149,20 +163,22 @@ export async function transcribeAudioFile(file, { rootDir = MODULE_ROOT, languag
       wav,
     ])
     const base = path.join(temp, 'transcript')
-    await run(
-      asr.binary,
-      [
-        '-m', asr.model,
-        '-f', wav,
-        '-l', String(language || 'auto'),
-        '-oj', '-ojf', '-ml', '24', '-sow', '-np',
-        '-t', String(Math.max(2, Math.min(8, os.cpus().length || 4))),
-        '-of', base,
-      ],
-      { timeout: 30 * 60 * 1000 },
-    )
+    // 已知旁白文本作为初始提示：同音字（洞察/动差、榜单/绑单）不再被听错，
+    // 时间戳仍然来自真实音频，不影响逐字高亮的事实依据。
+    const hint = String(prompt || '').replace(/\s+/g, ' ').trim().slice(0, 600)
+    const args = [
+      '-m', asr.model,
+      '-f', wav,
+      '-l', String(language || 'auto'),
+      '-oj', '-ojf', '-ml', '24', '-sow', '-np',
+      '-t', String(Math.max(2, Math.min(8, os.cpus().length || 4))),
+      '-of', base,
+    ]
+    if (hint) args.push('--prompt', hint)
+    await run(asr.binary, args, { timeout: 30 * 60 * 1000 })
     const raw = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
-    return parseAsrJson(raw)
+    const parsed = parseAsrJson(raw)
+    return hint ? correctWithNarration(parsed, hint) : parsed
   } finally {
     fs.rmSync(temp, { recursive: true, force: true })
   }
@@ -497,20 +513,19 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     const base = path.join(jobDir(job.id), 'transcript')
     const started = Date.now()
     try {
-      await run(
-        asr.binary,
-        [
-          '-m', asr.model,
-          '-f', audio.bed,
-          '-l', String(body.language || 'auto'),
-          '-oj', '-ojf', '-ml', '24', '-sow', '-np',
-          '-t', String(Math.max(2, Math.min(8, os.cpus().length || 4))),
-          '-of', base,
-        ],
-        { timeout: 45 * 60 * 1000 },
-      )
+      const hint = asrNarrationHint(job.storyboard, body.narration)
+      const args = [
+        '-m', asr.model,
+        '-f', audio.bed,
+        '-l', String(body.language || 'auto'),
+        '-oj', '-ojf', '-ml', '24', '-sow', '-np',
+        '-t', String(Math.max(2, Math.min(8, os.cpus().length || 4))),
+        '-of', base,
+      ]
+      if (hint) args.push('--prompt', hint)
+      await run(asr.binary, args, { timeout: 45 * 60 * 1000 })
       const raw = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
-      const parsed = parseAsrJson(raw)
+      const parsed = hint ? correctWithNarration(parseAsrJson(raw), hint) : parseAsrJson(raw)
       job.transcript = parsed
       job.cues = parsed.cues.length ? parsed.cues : fallbackCues(job.storyboard)
       job.outputs.transcript = 'transcript.json'

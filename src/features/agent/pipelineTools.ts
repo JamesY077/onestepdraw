@@ -46,6 +46,7 @@ export function pipelineInputFromArgs(args: Record<string, unknown>): AnimationP
     subtitle: args.subtitle ? String(args.subtitle).slice(0, 160) : undefined,
     shots,
     audio: args.audio ? String(args.audio) : undefined,
+    narration: args.narration ? String(args.narration).slice(0, 600) : undefined,
     language: args.language ? String(args.language) : undefined,
     grade: ['auto', 'subtle', 'neutral_punch', 'warm_cinematic', 'none'].includes(String(args.grade))
       ? (args.grade as AnimationPipelineInput['grade'])

@@ -14,6 +14,18 @@ import type { FilmCue, FilmShot, FilmSpec } from './types'
 
 const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value))
 
+/** 相对亮度：片头压暗层的方向要跟着主题走，浅色主题压深会像一块脏抹布。 */
+function isLightColor(hex: string): boolean {
+  const text = String(hex || '').replace('#', '')
+  const full = text.length === 3 ? text.split('').map((c) => c + c).join('') : text.slice(0, 6)
+  const value = Number.parseInt(full || '0d0f12', 16)
+  if (!Number.isFinite(value)) return false
+  const r = (value >> 16) & 255
+  const g = (value >> 8) & 255
+  const b = value & 255
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.6
+}
+
 function activeShot(shots: FilmShot[], time: number): FilmShot | null {
   return shots.find((shot) => time >= shot.start && time < shot.end) || shots[shots.length - 1] || null
 }
@@ -46,13 +58,16 @@ function Caption({ cue, time, theme }: { cue: FilmCue; time: number; theme: Film
           text,
         }))
   const active = words.findIndex((word) => time >= word.start && time < word.end)
+  // 一屏字数多的时候自动降字号，避免折成三行顶到画面中部。
+  const chars = words.reduce((total, word) => total + word.text.length, 0)
+  const fontSize = chars > 26 ? 38 : chars > 16 ? 42 : 46
   return (
     <div
       style={{
         position: 'absolute',
         left: '8%',
         right: '8%',
-        bottom: '8.6%',
+        bottom: '5%',
         display: 'flex',
         justifyContent: 'center',
         pointerEvents: 'none',
@@ -71,7 +86,7 @@ function Caption({ cue, time, theme }: { cue: FilmCue; time: number; theme: Film
           borderRadius: 16,
           background: `color-mix(in srgb, ${theme.background} 84%, transparent)`,
           boxShadow: '0 10px 30px rgba(0,0,0,0.28)',
-          fontSize: 46,
+          fontSize,
           lineHeight: 1.34,
           fontWeight: 650,
           letterSpacing: '0.01em',
@@ -111,50 +126,56 @@ function Caption({ cue, time, theme }: { cue: FilmCue; time: number; theme: Film
 
 function IntroCard({ spec, frame, fps }: { spec: FilmSpec; frame: number; fps: number }) {
   const enter = spring({ frame, fps, config: { damping: 18, stiffness: 130, mass: 0.7 } })
-  const leave = interpolate(frame, [fps * 2.1, fps * 2.7], [1, 0], {
+  // 片头只在开场 1.5 秒左右露出，随后整块淡出，不能和第一镜自带标题长期叠在一起。
+  const leave = interpolate(frame, [fps * 1.3, fps * 1.7], [1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: Easing.in(Easing.cubic),
   })
   // 成片规范：第 0 帧就要有可读主标题，不能从全透明淡入。
-  const opacity = clamp(Math.min(0.94 + enter * 0.06, leave))
-  if (opacity <= 0.01) return null
-  const rise = interpolate(enter, [0, 1], [10, 0])
+  // 退场用「整条标题带向上滑走」，不要淡出：淡出会让第一镜自带的标题
+  // 从底下透出来，和片头标题叠成两层文字。
+  const slide = -(1 - leave) * 100
+  if (leave <= 0.01) return null
+  const rise = interpolate(enter, [0, 1], [8, 0])
+  const light = isLightColor(spec.theme.background)
+  // 片头标题经常比 8 个字长，固定 92px 会顶到画幅外，按字数收字号。
+  const titleChars = [...String(spec.title || '')].reduce((n, c) => n + (c.charCodeAt(0) > 0x2e80 ? 1 : 0.55), 0)
+  const titleSize = titleChars > 22 ? 54 : titleChars > 16 ? 64 : titleChars > 10 ? 76 : 88
   return (
-    <AbsoluteFill
-      style={{
-        justifyContent: 'flex-end',
-        alignItems: 'flex-start',
-        padding: '0 9% 15%',
-        opacity,
-        background:
-          'linear-gradient(0deg, rgba(5,7,10,0.72) 0%, rgba(5,7,10,0.18) 46%, rgba(5,7,10,0) 72%)',
-      }}
-    >
+    <AbsoluteFill style={{ transform: `translateY(${slide}%)` }}>
+      {/* 片头做成一条不透明的标题带，压住第一镜自带的顶部标题，
+          而不是半透明地铺在画面上——两层文字叠在一起才是「字体错位」的根源。 */}
       <div
         style={{
-          transform: `translateY(${rise}px)`,
-          color: spec.theme.foreground,
-          fontFamily: spec.theme.fontFamily,
+          width: '100%',
+          minHeight: '28%',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          padding: '0 8%',
+          background: spec.theme.background,
+          borderBottom: `8px solid ${spec.theme.accent}`,
+          boxShadow: light ? '0 18px 40px rgba(60,40,30,0.18)' : '0 18px 40px rgba(0,0,0,0.45)',
         }}
       >
         <div
           style={{
-            width: 58,
-            height: 5,
-            marginBottom: 22,
-            borderRadius: 99,
-            background: spec.theme.accent,
+            transform: `translateY(${rise}px)`,
+            maxWidth: '100%',
+            color: spec.theme.foreground,
+            fontFamily: spec.theme.fontFamily,
           }}
-        />
-        <div style={{ fontSize: 92, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.04 }}>
-          {spec.title}
-        </div>
-        {spec.subtitle ? (
-          <div style={{ marginTop: 18, fontSize: 34, fontWeight: 500, opacity: 0.82 }}>
-            {spec.subtitle}
+        >
+          <div style={{ fontSize: titleSize, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.14 }}>
+            {spec.title}
           </div>
-        ) : null}
+          {spec.subtitle ? (
+            <div style={{ marginTop: 12, maxWidth: '86%', fontSize: 30, fontWeight: 500, lineHeight: 1.45, opacity: 0.8 }}>
+              {spec.subtitle}
+            </div>
+          ) : null}
+        </div>
       </div>
     </AbsoluteFill>
   )

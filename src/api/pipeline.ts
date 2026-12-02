@@ -74,6 +74,8 @@ export interface AnimationPipelineInput {
   subtitle?: string
   shots: AnimationPipelineShot[]
   audio?: string
+  /** 已知旁白文本：作为本地转写的初始提示，减少同音字错误；不参与音频合成。 */
+  narration?: string
   language?: string
   grade?: 'auto' | 'subtle' | 'neutral_punch' | 'warm_cinematic' | 'none'
   aspect_ratio?: '16:9' | '9:16' | '1:1'

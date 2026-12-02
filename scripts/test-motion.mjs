@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { createServer } from 'vite'
-import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveRenderWorkers, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, motionSourceReady, validateMotionCompositionSource, frameCoverage, frameDiff, frameChangedRatio } from '../server/local/motion.mjs'
+import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveRenderWorkers, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, localizeRemoteScripts, motionSourceReady, validateMotionCompositionSource, frameCoverage, frameDiff, frameChangedRatio } from '../server/local/motion.mjs'
 
 const values = new Map()
 const storage = {
@@ -317,6 +317,24 @@ try {
     /轨道 data-track-index/,
   )
 
+  // 远程脚本必须本地化：GSAP 的 jsdelivr/unpkg 双引要换成本地副本并去重，未知外链直接摘掉。
+  const remoteSource = [
+    '<html><head>',
+    '<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>',
+    '<script src="https://unpkg.com/gsap@3.12.5/dist/gsap.min.js"></script>',
+    '<script src="https://example.com/unknown.js"></script>',
+    '</head><body></body></html>',
+  ].join('\n')
+  const localized = localizeRemoteScripts(remoteSource, {
+    resolveAsset: (base) => (base === 'gsap.min.js' ? '/tmp/gsap.min.js' : ''),
+  })
+  assert.ok(!/https?:\/\//.test(localized.source), '远程脚本必须全部处理掉')
+  assert.equal(localized.source.match(/src="assets\/gsap\.min\.js"/g)?.length, 1, '重复的 GSAP 只保留一份')
+  assert.equal(localized.dropped, 1, '找不到本地副本的外链要统计并摘掉')
+  assert.deepEqual(localized.used.map((item) => item.base), ['gsap.min.js', 'gsap.min.js'])
+  const untouched = localizeRemoteScripts('<script src="assets/gsap.min.js"></script>', { resolveAsset: () => '' })
+  assert.equal(untouched.source, '<script src="assets/gsap.min.js"></script>', '本地脚本不应被改动')
+
   const originalTemplateFetch = globalThis.fetch
   const templateFiles = {
     'https://r.open-design.ai/files/portrait-index': portraitTemplateHtml,
@@ -424,6 +442,15 @@ try {
     () => executeMotionTool({ name: 'read_motion_template', args: { templateId: 'motion-not-exist' } }, {}, {}),
     /目录里没有模板/,
   )
+
+  // 5.0 内置 356 条风格模板也要能检索：用户说「做成美漫」时不能只翻 OpenMotion 目录。
+  const comicSearch = await executeMotionTool({ name: 'list_motion_templates', args: { query: '美漫', limit: 6 } }, {}, {})
+  assert.ok(comicSearch.builtinTemplates.some((item) => item.name === '美漫网点'), '美漫风格必须能检索到')
+  const comicTemplate = comicSearch.builtinTemplates.find((item) => item.name === '美漫网点')
+  assert.ok(comicTemplate.id.startsWith('builtin:'))
+  const comicDetail = await executeMotionTool({ name: 'read_motion_template', args: { templateId: comicTemplate.id } }, {}, {})
+  assert.equal(comicDetail.source, 'builtin')
+  assert.match(comicDetail.motionDocument, /美漫网点/)
   await assert.rejects(
     () => executeMotionTool({ name: 'create_motion_project', args: { name: 'x' } }, {}, {}),
     /没有关联剪辑项目/,

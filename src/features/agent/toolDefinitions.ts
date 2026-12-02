@@ -191,7 +191,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'list_motion_templates',
-      description: '检索 OpenMotion 动效模板目录（HyperFrames 动效：界面动效、文字动效、品牌发布等）。做同款、找动效参考时先用它选准模板，不要凭空编模板名。',
+      description: '检索动效模板：OpenMotion 目录（可编辑工程）加内置 356 条风格模板（卡通/美漫/中国风/动态风格等）。用户换风格、说「做成美漫/水彩/赛博」时先用它检索，不要凭空编模板名，也不要声称没有模板检索工具。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -214,7 +214,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
         additionalProperties: false,
         required: ['templateId'],
         properties: {
-          templateId: { type: 'string', description: '来自 list_motion_templates 或用户给出的 motion- 开头 ID。' },
+          templateId: { type: 'string', description: '来自 list_motion_templates（OpenMotion 用原 id，内置模板用 builtin: 前缀）或用户给出的 motion- 开头 ID。' },
           includeDocument: { type: 'boolean', description: '是否拉取 motion.md 正文，默认 true。' },
         },
       },
@@ -375,6 +375,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
             },
           },
           audio: { type: 'string', description: '整片旁白音频路径或地址；不传则按每镜素材的音轨拼接。' },
+          narration: { type: 'string', description: '旁白全文（或本片必须出现的专有名词/术语）。作为本地转写初始提示，纠正同音字（洞察/动差、榜单/绑单），不参与音频合成。有旁白文本时尽量传。' },
           language: { type: 'string', description: '语音识别语言代码，如 zh、en；默认 auto。' },
           grade: { type: 'string', enum: ['auto', 'subtle', 'neutral_punch', 'warm_cinematic', 'none'], description: '调色预设，默认 auto（±8% 校正）。' },
           aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1'] },

@@ -1,4 +1,6 @@
 import { OPENMOTION_TEMPLATES } from '@/features/template/openmotionCatalog'
+import { BUILTIN_TEMPLATES } from '@/features/template/builtin'
+import type { BuiltinTemplate } from '@/features/template/types'
 import { openMotionTags, type OpenMotionTemplate } from '@/features/template/openmotionTypes'
 import { fetchMotionText, motionAssetUrl, checkMotionProject, captureMotionFrames } from '@/api/motion'
 import { useMotionStore } from '@/stores/motionStore'
@@ -159,6 +161,29 @@ function findTemplate(id: unknown): OpenMotionTemplate {
   return template
 }
 
+/** 内置风格模板（356 条）不在 OpenMotion 目录里，但用户换风格时同样必须能检索到。 */
+function findBuiltinTemplate(id: unknown): BuiltinTemplate | null {
+  const key = String(id || '').trim().replace(/^builtin:/, '')
+  if (!key) return null
+  return (
+    BUILTIN_TEMPLATES.find((item) => item.id === key) ||
+    BUILTIN_TEMPLATES.find((item) => item.code.toLowerCase() === key.toLowerCase()) ||
+    null
+  )
+}
+
+function summarizeBuiltinTemplate(template: BuiltinTemplate) {
+  return {
+    id: `builtin:${template.id}`,
+    source: 'builtin' as const,
+    code: template.code,
+    name: template.name,
+    category: template.category,
+    poster: template.poster,
+    guide: template.guide.replace(/\s+/g, ' ').slice(0, 320),
+  }
+}
+
 function summarizeTemplate(template: OpenMotionTemplate) {
   return {
     id: template.id,
@@ -203,15 +228,38 @@ export async function executeMotionTool(
         .toLowerCase()
         .includes(query)
     })
+    // 内置风格模板同样参与检索：换风格 / 说「做成美漫」时不能只翻 OpenMotion 目录。
+    const builtinMatches = tag
+      ? []
+      : BUILTIN_TEMPLATES.filter((template) => {
+          if (!query) return false
+          return [template.name, template.nameEn, template.code, template.category, template.guide]
+            .join(' ')
+            .toLowerCase()
+            .includes(query)
+        })
     return {
       ok: true,
-      total: matches.length,
+      total: matches.length + builtinMatches.length,
       templates: matches.slice(0, limit).map(summarizeTemplate),
-      message: '选定模板后用 read_motion_template 读取 motion.md 与复刻重点，再决定是否 create_motion_project。',
+      builtinTemplates: builtinMatches.slice(0, limit).map(summarizeBuiltinTemplate),
+      message:
+        'OpenMotion 模板用 read_motion_template 读 motion.md 后 create_motion_project 建副本；builtinTemplates 是风格提示词，用 read_motion_template 读 guide 后从空白工程实现，不要声称没有模板检索工具。',
     }
   }
 
   if (call.name === 'read_motion_template') {
+    const builtinTemplate = findBuiltinTemplate(call.args.templateId)
+    if (builtinTemplate) {
+      return {
+        ok: true,
+        source: 'builtin',
+        template: summarizeBuiltinTemplate(builtinTemplate),
+        motionDocument: builtinTemplate.guide,
+        message:
+          '内置风格模板是提示词而非工程副本：按 guide 的配色、材质、字体与节奏从空白工程实现（create_motion_project 不传 templateId），再用 write_motion_project 写入。',
+      }
+    }
     const template = findTemplate(call.args.templateId)
     let document = ''
     let documentError = ''

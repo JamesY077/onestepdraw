@@ -190,6 +190,95 @@ function fillWordTimings(words, start, end) {
   return fixed
 }
 
+const PUNCT_CHAR = /^[，。！？；：、,.!?;:'"“”‘’（）()《》【】「」『』—…\-·\s]$/
+
+/**
+ * 用已知旁白文本校正逐字稿里的同音字（洞察/动差、榜单/绑单、打开/拆开）。
+ * 时间戳完全保留转写结果，只替换字符；旁白与音频差异过大时整体放弃，
+ * 避免把「脚本摘要」硬套到另一段语音上。
+ */
+export function correctWithNarration(parsed, narration, { minSimilarity = 0.72 } = {}) {
+  const cues = Array.isArray(parsed?.cues) ? parsed.cues : []
+  const target = [...String(narration || '')].filter((ch) => !PUNCT_CHAR.test(ch))
+  if (!cues.length || target.length < 8) return { ...parsed, correction: { applied: false, similarity: 0 } }
+
+  const chars = []
+  cues.forEach((cue, cueIndex) => {
+    if (!Array.isArray(cue.words) || !cue.words.length) return
+    cue.words.forEach((word, wordIndex) => {
+      ;[...String(word.text || '')].forEach((ch, charIndex) => {
+        if (!PUNCT_CHAR.test(ch)) chars.push({ cueIndex, wordIndex, charIndex, ch })
+      })
+    })
+  })
+  const source = chars.map((item) => item.ch)
+  if (!source.length) return { ...parsed, correction: { applied: false, similarity: 0 } }
+
+  const n = source.length
+  const m = target.length
+  const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1))
+  for (let i = 0; i <= n; i += 1) dp[i][0] = i
+  for (let j = 0; j <= m; j += 1) dp[0][j] = j
+  for (let i = 1; i <= n; i += 1) {
+    for (let j = 1; j <= m; j += 1) {
+      const cost = source[i - 1] === target[j - 1] ? 0 : 1
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost)
+    }
+  }
+
+  const pairs = []
+  let matches = 0
+  let i = n
+  let j = m
+  while (i > 0 && j > 0) {
+    const cost = source[i - 1] === target[j - 1] ? 0 : 1
+    if (dp[i][j] === dp[i - 1][j - 1] + cost) {
+      if (cost === 0) matches += 1
+      else pairs.push([i - 1, j - 1])
+      i -= 1
+      j -= 1
+    } else if (dp[i][j] === dp[i - 1][j] + 1) {
+      i -= 1
+    } else {
+      j -= 1
+    }
+  }
+
+  const similarity = matches / Math.max(n, m)
+  if (similarity < minSimilarity) return { ...parsed, correction: { applied: false, similarity } }
+
+  const grids = cues.map((cue) => (Array.isArray(cue.words) && cue.words.length
+    ? cue.words.map((word) => [...String(word.text || '')])
+    : null))
+  let replaced = 0
+  for (const [ai, bi] of pairs) {
+    const from = source[ai]
+    const to = target[bi]
+    if (from === to) continue
+    // 中英文互换多半是错位，不是同音字，宁可不动。
+    if (CJK.test(from) !== CJK.test(to)) continue
+    const item = chars[ai]
+    const grid = grids[item.cueIndex]
+    if (!grid?.[item.wordIndex]) continue
+    grid[item.wordIndex][item.charIndex] = to
+    replaced += 1
+  }
+  if (!replaced) return { ...parsed, correction: { applied: false, similarity } }
+
+  const nextCues = cues.map((cue, cueIndex) => {
+    const grid = grids[cueIndex]
+    if (!grid) return cue
+    const words = cue.words.map((word, wordIndex) => ({ ...word, text: grid[wordIndex].join('') }))
+    return { ...cue, text: joinTokens(words) || cue.text, words }
+  })
+  return {
+    ...parsed,
+    cues: nextCues,
+    words: nextCues.flatMap((cue) => cue.words || []),
+    correction: { applied: true, similarity, replaced },
+  }
+}
+
 export function readAsrJson(file) {
   if (!fs.existsSync(file)) throw new Error(`找不到转写结果：${file}`)
   return parseAsrJson(JSON.parse(fs.readFileSync(file, 'utf8')))

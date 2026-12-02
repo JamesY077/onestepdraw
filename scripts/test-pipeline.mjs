@@ -282,6 +282,47 @@ if (ffmpeg && fs.existsSync(ffmpeg)) {
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
+// ---------- 转写提示 ----------
+{
+  const { asrNarrationHint } = await import('../server/local/pipeline.mjs')
+  check('转写：已知旁白作为初始提示，纠正同音字', () => {
+    const board = normalizeStoryboard({
+      title: '提示',
+      shots: [{ id: 'S01', duration: 3, caption: '洞察表现，从容选择' }],
+    })
+    assert.equal(asrNarrationHint(board, '榜单一目了然，洞察表现'), '榜单一目了然，洞察表现')
+    assert.equal(asrNarrationHint(board, ''), '洞察表现，从容选择')
+    assert.ok(asrNarrationHint(board, '旁'.repeat(2000)).length <= 600, '提示必须截断，避免撑爆上下文')
+  })
+  const { correctWithNarration } = await import('../pipeline/core/transcript.mjs')
+  check('转写：已知旁白校正同音字但保留时间戳', () => {
+    const text = '拆开模型列表几十家服务商'
+    const parsed = {
+      language: 'zh',
+      cues: [{
+        start: 0.23,
+        end: 3.22,
+        text,
+        words: [...text].map((ch, index) => ({
+          text: ch,
+          start: Number((0.23 + index * 0.2).toFixed(2)),
+          end: Number((0.43 + index * 0.2).toFixed(2)),
+        })),
+      }],
+      words: [],
+    }
+    const fixed = correctWithNarration(parsed, '打开模型列表几十家服务商，')
+    assert.equal(fixed.cues[0].text, '打开模型列表几十家服务商')
+    assert.equal(fixed.cues[0].start, 0.23, '时间戳不能改')
+    assert.equal(fixed.cues[0].words[0].end, 0.43, '逐字时间不能改')
+    assert.equal(fixed.correction.applied, true)
+    assert.equal(fixed.words.length, text.length, '扁平词表要跟着更新')
+    const unrelated = correctWithNarration(parsed, '今天天气不错我们出门散步去吧')
+    assert.equal(unrelated.cues[0].text, text, '旁白差异过大时不能硬套')
+    assert.equal(unrelated.correction.applied, false)
+  })
+}
+
 // ---------- 可选集成 ----------
 const integration = process.argv.includes('--integration')
 if (integration) {

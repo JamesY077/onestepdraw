@@ -247,6 +247,40 @@ export function motionRootComposition(source) {
     candidates[0]
 }
 
+/**
+ * 把源码里的远程 <script src="https://..."> 换成本地 assets 副本：
+ * 有本地副本就改写路径，没有就直接摘掉。离线机器上不能依赖任何 CDN。
+ * resolveAsset(baseName) 返回本地文件绝对路径或空字符串，由调用方决定从哪里找。
+ */
+export function localizeRemoteScripts(source, { resolveAsset } = {}) {
+  const used = []
+  let dropped = 0
+  let next = String(source || '').replace(
+    /[ \t]*<script\b[^>]*\bsrc="(https?:\/\/[^"]+)"[^>]*>\s*<\/script>[ \t]*\n?/gi,
+    (tag, url) => {
+      let base = ''
+      try {
+        base = path.basename(new URL(url).pathname)
+      } catch {
+        base = ''
+      }
+      const local = base && typeof resolveAsset === 'function' ? resolveAsset(base) : ''
+      if (local) {
+        used.push({ base, url, local })
+        return tag.replace(url, `assets/${base}`)
+      }
+      dropped += 1
+      return ''
+    },
+  )
+  // 同一份脚本被 jsdelivr + unpkg 各引一次时只留一个，避免 GSAP 被重复初始化。
+  next = next.replace(
+    /(<script\b[^>]*\bsrc="assets\/[^"]+"[^>]*>\s*<\/script>\s*)(?:\1)+/g,
+    (_all, first) => `${first}`,
+  )
+  return { source: next, used, dropped }
+}
+
 /** 读根合成的 data-duration，渲染后用真实成片时长和它对比。 */
 export function compositionDuration(dir) {
   try {
@@ -491,6 +525,37 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     return meta
   }
 
+  /**
+   * Agent 写工程时常把 GSAP 直接写成 cdn.jsdelivr / unpkg 的 <script>，
+   * 装到没网的机器上整支片就不动了。这里把它们换成本机 assets 里的副本，
+   * 找不到本地副本的外链脚本一律摘掉，避免渲染时挂在一个必然超时的请求上。
+   */
+  function localizeMotionScripts(id, source) {
+    const gsapDist = path.join(rootDir, 'node_modules', 'gsap', 'dist')
+    const assetDir = path.join(projectDir(id), 'assets')
+    const result = localizeRemoteScripts(source, {
+      resolveAsset: (base) => {
+        const local = path.join(gsapDist, base)
+        if (!fs.existsSync(local)) return ''
+        fs.mkdirSync(assetDir, { recursive: true })
+        const target = path.join(assetDir, base)
+        if (!fs.existsSync(target)) fs.copyFileSync(local, target)
+        return target
+      },
+    })
+    return { source: result.source, changed: result.source !== source }
+  }
+
+  /** 工程根节点声明的画幅才是渲染事实，元数据不一样就跟着改，避免预览与导出错位。 */
+  function syncMetaFromSource(id, source) {
+    const root = motionRootComposition(source)
+    if (!root?.width || !root?.height) return readMeta(id)
+    const meta = readMeta(id)
+    if (!meta) return null
+    if (meta.width === root.width && meta.height === root.height) return meta
+    return writeMeta(id, { width: root.width, height: root.height })
+  }
+
   function resolveInside(id, rel) {
     const base = projectDir(id)
     const relative = safeRelative(rel)
@@ -632,7 +697,10 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       // 目标画幅、正文错位（HyperFrames 会用 data-width/data-height 覆盖
       // 根元素的 width/height）。这里只记录模板真实画幅，交给播放器留边。
       try {
-        const root = motionRootComposition(fs.readFileSync(indexFile, 'utf8'))
+        const source = fs.readFileSync(indexFile, 'utf8')
+        const localized = localizeMotionScripts(id, source)
+        if (localized.changed) fs.writeFileSync(indexFile, localized.source)
+        const root = motionRootComposition(localized.source)
         if (root?.width && root?.height) {
           width = root.width
           height = root.height
@@ -1267,10 +1335,17 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
         const body = await readBody()
         const target = resolveInside(body.id, body.path || 'index.html')
         if (!target) throw new Error('路径不合法')
-        if ((body.path || 'index.html') === 'index.html') validateMotionCompositionSource(body.content)
+        const isEntry = (body.path || 'index.html') === 'index.html'
+        if (isEntry) validateMotionCompositionSource(body.content)
         fs.mkdirSync(path.dirname(target), { recursive: true })
-        fs.writeFileSync(target, String(body.content ?? ''))
-        sendJson(res, 200, { ok: true, project: writeMeta(body.id, {}) })
+        let content = String(body.content ?? '')
+        if (isEntry) {
+          const localized = localizeMotionScripts(body.id, content)
+          content = localized.source
+        }
+        fs.writeFileSync(target, content)
+        const project = isEntry ? syncMetaFromSource(body.id, content) : writeMeta(body.id, {})
+        sendJson(res, 200, { ok: true, project })
         return
       }
 
