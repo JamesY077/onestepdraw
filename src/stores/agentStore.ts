@@ -54,7 +54,7 @@ import {
   stripAgentAnimationBlocks,
 } from '@/features/agent/clipRevision'
 import { buildTemplateStyleContract, STYLE_CONTRACT_MARK } from '@/features/template/styleContract'
-import { MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_FRAME_BLOCK_CODES, motionFrameFixPrompt } from '@/features/agent/motionCraft'
+import { ANIMATION_PIPELINE_SOP, MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_FRAME_BLOCK_CODES, motionFrameFixPrompt } from '@/features/agent/motionCraft'
 import {
   buildAgentGeneration,
   describeAgentGeneration,
@@ -87,6 +87,7 @@ import {
 import { pollVideoStatus, VideoTaskFailedError } from '@/features/generate/video'
 import { generateImage, generateVideo } from '@/api/aiping'
 import { checkMotionProject, captureMotionFrames } from '@/api/motion'
+import { executePipelineTool } from '@/features/agent/pipelineTools'
 import { CUSTOM_ENGINE_ID, useLocalAgentStore } from '@/stores/localAgentStore'
 import { useApiStore } from '@/stores/apiStore'
 import { useModelStore } from '@/stores/modelStore'
@@ -607,6 +608,7 @@ export const useAgentStore = defineStore('agent', () => {
       if (animationMode) {
         // 成片规范覆盖模板、自建工程和改稿：本机 Agent 也必须先看真实帧再交付。
         protocols.push(`[成片规范]\n${MOTION_CRAFT_CONTRACT}\n\n${MOTION_CRAFT_SELF_CHECK}`)
+        protocols.push(`[成片流水线]\n${ANIMATION_PIPELINE_SOP}`)
         if (clipRoute !== 'animation') protocols.push(`[本机运行环境]\n${buildLocalMotionRuntimePrompt()}`)
       }
       return {
@@ -2511,6 +2513,7 @@ export const useAgentStore = defineStore('agent', () => {
         'import_motion_asset',
         'write_motion_project',
         'render_motion_project',
+        'run_animation_pipeline',
       ]
       if (handoff && CHAT_BLOCKED_TOOLS.includes(call.name)) {
         assistant.creativeHandoff = handoff
@@ -2554,6 +2557,13 @@ export const useAgentStore = defineStore('agent', () => {
       ['generate_video', 'generate_storyboard', 'create_motion_project', 'import_motion_asset', 'write_motion_project', 'review_motion_project', 'render_motion_project'].includes(call.name)
     ) {
       throw new Error('完全模式已自动确认本轮分镜，宿主会在本轮结束后直接逐镜执行；本轮不要继续调用生成或工程工具。')
+    }
+
+    if (call.name === 'run_animation_pipeline') {
+      if (conversation.storyboard?.status === 'draft') {
+        throw new Error('分镜仍等待用户在剪辑台确认；确认前不要启动成片流水线。')
+      }
+      return executePipelineTool(call, conversation)
     }
 
     if (call.name.includes('motion_')) {

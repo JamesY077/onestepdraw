@@ -43,3 +43,8 @@ __pycache__/
 
 # Electron 打包产物
 release/
+
+# 动画流水线：渲染依赖与临时产物
+pipeline/remotion/node_modules/
+pipeline/remotion/out/
+pipeline/remotion/public/film-*.mp4

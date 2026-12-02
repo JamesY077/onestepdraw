@@ -10,6 +10,7 @@
 | Skill | 来源 | 许可 |
 | --- | --- | --- |
 | `grill-me` | [mattpocock/skills](https://github.com/mattpocock/skills/tree/main/grill-me)（视频版由本项目改写） | MIT |
+| `animation-pipeline` | 五阶段成片流水线（HyperFrames → Whisper → video-use → Remotion → video-shotcraft）；运行代码在 `pipeline/` 与 `server/local/pipeline.mjs` | MIT |
 | `video-script` | 参考 [win4r/video-director](https://github.com/win4r/video-director) 的结构与时间观、`grill-me` 的提问协议，结合步帧单镜生成能力重写 | MIT |
 | `library/cangjie-distill` | 改编自 [cangjie-skill](https://github.com/kangarooking/cangjie-skill) 的 RIA-TV++ 方法 | MIT |
 | `library/system-prompt-design` | 参考 cangjie-skill 的 system-prompt-skills 蒸馏成果 | MIT |

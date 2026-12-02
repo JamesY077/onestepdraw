@@ -21,6 +21,7 @@ import { exec } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { buildCustomAgent, buildRunPrompt, detectAgents, getInstalledAgent, runAgent } from './agents.mjs'
 import { createMotionService } from './motion.mjs'
+import { createPipelineService } from './pipeline.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '../..')
@@ -473,8 +474,22 @@ if (pathname === '/local/workspace/list' && req.method === 'POST') {
 }
 
 const motionService = createMotionService({ dataDir, rootDir, sendJson, sendFile })
+const pipelineService = createPipelineService({
+  dataDir,
+  rootDir,
+  sendJson,
+  sendFile,
+  getServerUrl: () => `http://127.0.0.1:${server.address()?.port || process.env.PORT || 41739}`,
+})
 
 const server = http.createServer((req, res) => {
+  if ((req.url || '').startsWith('/local/pipeline/')) {
+    void pipelineService.handle(req, res).catch((error) => {
+      sendJson(res, 400, { ok: false, error: String(error?.message || error) })
+    })
+    return
+  }
+
   if ((req.url || '').startsWith('/local/motion/')) {
     void motionService.handle(req, res).catch((error) => {
       sendJson(res, 400, { ok: false, error: String(error?.message || error) })

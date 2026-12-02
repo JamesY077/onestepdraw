@@ -345,6 +345,63 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
   {
     type: 'function',
     function: {
+      name: 'run_animation_pipeline',
+      description: '把已确认分镜送进动画成片流水线：分镜规划（HyperFrames）→ 语音转写（Whisper）→ 自动粗剪与调色（video-use）→ 字幕与基础动画（Remotion）→ 动效优化（video-shotcraft）。一次提交全部镜头与素材路径，宿主顺序执行并返回 final.mp4、逐字稿、EDL 与自检报告；不要再用单镜渲染冒充整片交付。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['title', 'shots'],
+        properties: {
+          title: { type: 'string', description: '成片标题，不超过 40 字。' },
+          subtitle: { type: 'string', description: '副标题或一句话说明；没有就留空。' },
+          shots: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 32,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['id', 'duration'],
+              properties: {
+                id: { type: 'string', description: '镜号，如 S01。' },
+                duration: { type: 'number', description: '该镜在成片里的时长（秒），1-60。' },
+                source: { type: 'string', description: '该镜素材：本地绝对路径、http(s) 地址或应用内 /local/... 地址；图片和视频都行。没有素材时留空，流水线会用主题底色补这一段。' },
+                sourceStart: { type: 'number', description: '从素材第几秒开始取，默认 0。' },
+                sourceKind: { type: 'string', enum: ['video', 'image', 'motion'] },
+                caption: { type: 'string', description: '该镜字幕文案；没有音轨时作为兜底字幕。' },
+                label: { type: 'string', description: '镜头标签，显示在左上角，如「开场」「落点」。' },
+                transition: { type: 'string', enum: ['flash', 'wipe', 'none'], description: '与上一镜的转场，默认 flash。' },
+              },
+            },
+          },
+          audio: { type: 'string', description: '整片旁白音频路径或地址；不传则按每镜素材的音轨拼接。' },
+          language: { type: 'string', description: 'Whisper 语言代码，如 zh、en；默认 auto。' },
+          grade: { type: 'string', enum: ['auto', 'subtle', 'neutral_punch', 'warm_cinematic', 'none'], description: '调色预设，默认 auto（±8% 校正）。' },
+          aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1'] },
+          resolution: { type: 'string', enum: ['768P', '1080P', '2K'] },
+          fps: { type: 'number', description: '帧率，默认 30。' },
+          whisper: { type: 'boolean', description: '是否转写；没有旁白或明确不要字幕时传 false。' },
+          polish: {
+            type: 'object',
+            additionalProperties: false,
+            description: '第 5 步动效分层；不传用克制默认值。',
+            properties: {
+              recipes: { type: 'array', maxItems: 12, items: { type: 'string' }, description: '选中的 video-shotcraft 镜头卡 id，如 depth-layer-moves、karaoke-fill-sync。' },
+              grain: { type: 'number', description: '颗粒 0-0.2。' },
+              vignette: { type: 'number', description: '暗角 0-0.5。' },
+              camera: { type: 'number', description: '镜头推拉强度 0-0.2。' },
+              lightSweep: { type: 'boolean', description: '低频扫光。' },
+              flashCuts: { type: 'boolean', description: '镜头切换时的闪切/擦除。' },
+            },
+          },
+          attach: { type: 'boolean', description: '是否把成片自动加到当前剪辑项目，默认 true。' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'open_voice',
       description: '把用户确认的配音文本带到配音工作台并预填，不直接发起付费生成。',
       parameters: {
@@ -394,6 +451,7 @@ export const AGENT_CHAT_NATIVE_TOOLS: AgentToolDefinition[] = [
 ]
 
 const MOTION_TOOL_NAMES = new Set([
+  'run_animation_pipeline',
   'list_motion_templates',
   'read_motion_template',
   'create_motion_project',
@@ -459,6 +517,10 @@ export function presentAgentToolCall(call: AgentToolCall): { title: string; deta
       return { title: '写回动效工程源码', detail: short(call.args.motionId) }
     case 'review_motion_project':
       return { title: '复查动效工程', detail: short(call.args.motionId) }
+    case 'run_animation_pipeline': {
+      const count = Array.isArray(call.args.shots) ? call.args.shots.length : 0
+      return { title: '运行动画成片流水线', detail: `${count} 个镜头 · 分镜→转写→粗剪→字幕→动效` }
+    }
     case 'render_motion_project':
       return { title: '渲染动效 MP4', detail: short(call.args.motionId) }
     case 'open_voice':
