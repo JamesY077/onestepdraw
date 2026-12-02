@@ -15,12 +15,12 @@ import {
  * - Seedream 5.0 Lite：参考图支持 dataURI，但多图参考时请求体较大，优先换成公网 URL。
  * - 其他模型：配置了上传服务时，把 base64 图片换成公网 URL，避免大请求体导致上游 503。
  *
- * 因此上传服务（server/upload-service → 腾讯云 COS）主要服务两个场景：
+ * 上传服务主要服务两个场景：
  * Seedance 2 系列的**本地参考视频**，以及 Seedream 5.0 Lite 的**多图参考**。
  * 未配置或服务不可用时自动降级为 dataURI 直传，不影响单图场景。
  * 上传服务地址与鉴权 token 通过前端环境变量配置：
- *   VITE_UPLOAD_SERVICE_URL   例如 https://artrealm.nextmak.cn/upload
- *   VITE_UPLOAD_SERVICE_TOKEN 与服务端 UPLOAD_TOKEN 一致
+ *   VITE_UPLOAD_SERVICE_URL   兼容任意返回 { url } 的上传接口
+ *   VITE_UPLOAD_SERVICE_TOKEN 与服务端约定的鉴权 token
  * ------------------------------------------------------------------
  */
 
@@ -247,7 +247,7 @@ async function postAssetToUploadService(kind: UploadAssetKind, dataUri: string):
     data = await resp.json()
   } catch {
     throw new AppError(
-      `${label}上传服务返回异常响应（不是 JSON），请检查 /upload 反向代理是否指向 server/upload-service。`,
+      `${label}上传服务返回异常响应（不是 JSON），请检查 VITE_UPLOAD_SERVICE_URL 是否指向可用的上传接口。`,
       { code: 'UPLOAD_SERVICE_UNAVAILABLE' },
     )
   }
@@ -382,8 +382,7 @@ export async function uploadDataUriToPublicUrl(dataUri: string): Promise<string>
   if (!UPLOAD_SERVICE_URL) {
     throw new AppError(
       '当前未配置文件上传服务，无法把本地图片转换成公网图片 URL。' +
-        '请在前端 .env 配置 VITE_UPLOAD_SERVICE_URL（并部署 server/upload-service），' +
-        '或改用画布中已生成的图片作为参考。',
+        '请配置 VITE_UPLOAD_SERVICE_URL，或改用画布中已生成的图片作为参考。',
     )
   }
 
@@ -507,7 +506,7 @@ export async function ensurePublicVideoUrlForModel(value: string): Promise<strin
   if (!UPLOAD_SERVICE_URL) {
     throw new AppError(
       'Seedance 2 系列的本地参考视频需要先转成公网 URL，但当前没有配置文件上传服务。' +
-        '你可以改用公网可访问的视频地址，或部署 server/upload-service 后配置 VITE_UPLOAD_SERVICE_URL。',
+        '你可以改用公网可访问的视频地址，或配置 VITE_UPLOAD_SERVICE_URL 后重试。',
       { code: 'UPLOAD_SERVICE_UNAVAILABLE' },
     )
   }

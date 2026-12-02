@@ -126,7 +126,7 @@ GET  /local/pipeline/runtime    # ffmpeg/Whisper/Remotion 是否可用
 npm run setup:pipeline
 ```
 
-会装 CMake（清华镜像）、构建 whisper.cpp 的 `whisper-cli`、下载 `ggml-small.bin`、安装 Remotion 编译依赖。
+会装 CMake（清华镜像）、构建 whisper.cpp 的 `whisper-cli`、下载 `ggml-small-q5_1.bin`（约 190MB）、安装 Remotion 编译依赖。
 
 ### App 里是完整的，不需要用户再下载
 
@@ -135,7 +135,7 @@ npm run setup:pipeline
 | 构建产物 | 进包位置 | 运行时解析 |
 | --- | --- | --- |
 | `whisper-cli` | `Resources/whisper/bin/whisper-cli` | `process.resourcesPath/whisper/bin` |
-| `ggml-small.bin`（约 465MB） | `Resources/whisper/models/` | 同上，带 ggml 魔数与体积校验 |
+| `ggml-small-q5_1.bin`（约 190MB） | `Resources/whisper/models/` | 同上，带 ggml 魔数与体积校验 |
 | Remotion 预编译 bundle（约 19MB） | `Resources/app/pipeline/remotion/bundle` | 只读加载，不写包体 |
 | `@remotion/renderer` + compositor | `Resources/app/node_modules/@remotion/renderer` | `require.resolve` |
 | `chrome-headless-shell` | `Resources/chromium` | 与 HyperFrames 共用 |
@@ -147,11 +147,13 @@ npm run setup:pipeline
 - 粗剪片不再复制到 `Resources/app/pipeline/remotion/public`（包体只读会失败）：渲染时通过本地服务的 `/local/pipeline/file` 以 http 地址喂给 `OffthreadVideo`。
 - 打包机需要先跑过一次 `setup:pipeline`（构建 whisper 二进制和下载模型）；CI 缓存 `.runtime/` 可以跳过重复下载。
 - `prepare:pipeline -- --force` 强制重建 Remotion bundle，并自动剔除 sourcemap。
+- 模型用 **small 的 q5_1 量化版**（190MB，fp16 的 39%）：同一段中文实测与 fp16 输出一致，token 级时间戳完整保留，逐字高亮与镜头切点检查不受影响。base q5_1 只有 57MB，但实测会把「第一幕」听成「第一目」、「打着转」听成「打这转」，还会输出繁体，所以只作为可选项。
+- 运行时不联网：模型、Whisper、Chromium、ffmpeg、Remotion bundle 都在安装包里；只有对话与 AIGC 生成需要访问 AIPing。
 
 ## 测试
 
 ```bash
-npm run test:pipeline              # 纯函数，18 项
+npm run test:pipeline              # 纯函数，19 项
 npm run test:pipeline:integration  # 额外用 ffmpeg 生成测试片段
 ```
 

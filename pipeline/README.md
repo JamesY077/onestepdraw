@@ -23,7 +23,7 @@ Whisper 使用 [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp)�
 ## 运行
 
 ```bash
-npm run setup:pipeline    # 开发机：Whisper + 模型 + Remotion 编译依赖
+npm run setup:pipeline    # 开发机：Whisper + small q5_1 模型 + Remotion 编译依赖
 npm run bundle:film       # 改了 remotion/src 后重建静态 bundle
 npm run prepare:pipeline  # 打包前：校验 Whisper/模型并生成无 sourcemap 的 bundle
 npm run serve             # 本地服务，含 /local/pipeline/*

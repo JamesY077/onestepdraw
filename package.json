@@ -28,40 +28,39 @@
     "prepare:pipeline": "node scripts/prepare-pipeline-runtime.mjs"
   },
   "dependencies": {
+    "@remotion/renderer": "4.0.548",
+    "hyperframes": "0.9.7"
+  },
+  "devDependencies": {
+    "@ffprobe-installer/ffprobe": "^2.1.2",
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource/instrument-serif": "^5.3.0",
     "@hyperframes/player": "0.9.7",
-    "@remotion/renderer": "4.0.548",
     "@sparkjsdev/spark": "^2.4.0",
+    "@tailwindcss/vite": "^4.3.0",
+    "@types/node": "^24.12.2",
     "@types/three": "^0.181.0",
-    "@vueuse/core": "^15.1.0",
+    "@vitejs/plugin-vue": "^6.0.6",
+    "@vue/tsconfig": "^0.9.1",
     "axios": "^1.15.2",
     "dompurify": "^3.5.0",
+    "electron": "^38.8.6",
+    "electron-builder": "^26.18.0",
+    "ffmpeg-static": "^5.3.0",
     "gifenc": "^1.0.3",
     "gsap": "^3.15.1",
-    "hyperframes": "0.9.7",
+    "jsrepo": "^3.8.3",
     "marked": "^18.2.1",
     "mediabunny": "^1.66.2",
     "motion-v": "^2.13.0",
     "pinia": "^3.0.4",
-    "three": "^0.181.2",
-    "vue": "^3.5.32",
-    "vue-router": "^4.6.4"
-  },
-  "devDependencies": {
-    "@ffprobe-installer/ffprobe": "^2.1.2",
-    "@tailwindcss/vite": "^4.3.0",
-    "@types/node": "^24.12.2",
-    "@vitejs/plugin-vue": "^6.0.6",
-    "@vue/tsconfig": "^0.9.1",
-    "electron": "^38.8.6",
-    "electron-builder": "^26.18.0",
-    "ffmpeg-static": "^5.3.0",
-    "jsrepo": "^3.8.3",
     "tailwindcss": "^4.3.0",
+    "three": "^0.181.2",
     "typescript": "~6.0.2",
     "vite": "^8.0.9",
+    "vue": "^3.5.32",
+    "vue-router": "^4.6.4",
     "vue-tsc": "^3.2.7",
     "wait-on": "^9.0.10"
   },
@@ -83,11 +82,6 @@
       "electron/**/*",
       "package.json",
       "pipeline/core/**/*",
-      "pipeline/vendor/**/*",
-      "pipeline/remotion/src/**/*",
-      "pipeline/remotion/package.json",
-      "pipeline/remotion/tsconfig.json",
-      "pipeline/README.md",
       "pipeline/remotion/bundle/**/*"
     ],
     "extraResources": [
@@ -110,12 +104,8 @@
         "to": "whisper/bin/whisper-cli"
       },
       {
-        "from": ".runtime/whisper/models",
-        "to": "whisper/models",
-        "filter": [
-          "ggml-small.bin",
-          "ggml-base.bin"
-        ]
+        "from": ".runtime/whisper/models/ggml-small-q5_1.bin",
+        "to": "whisper/models/ggml-small-q5_1.bin"
       }
     ],
     "mac": {

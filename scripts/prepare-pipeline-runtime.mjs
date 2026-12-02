@@ -3,7 +3,7 @@
  * 打包前把动画流水线的运行时全部固化进 App：
  *
  * - Whisper：`.runtime/tools/whisper/bin/whisper-cli`（由 setup:pipeline 构建）
- * - 模型：`.runtime/whisper/models/ggml-small.bin`
+ * - 模型：`.runtime/whisper/models/ggml-small-q5_1.bin`（190MB 量化版）
  * - Remotion：把合成预编译成静态 `pipeline/remotion/bundle`，运行时只需要
  *   随 App 分发的 `@remotion/renderer`，不再依赖 `pipeline/remotion/node_modules`
  *
@@ -21,7 +21,8 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const whisperBin = path.join(root, '.runtime', 'tools', 'whisper', 'bin', 'whisper-cli')
-const whisperModel = path.join(root, '.runtime', 'whisper', 'models', 'ggml-small.bin')
+const whisperModel = path.join(root, '.runtime', 'whisper', 'models', 'ggml-small-q5_1.bin')
+const WHISPER_MODEL_BYTES = 190085487
 const remotionDir = path.join(root, 'pipeline', 'remotion')
 const remotionCli = path.join(remotionDir, 'node_modules', '@remotion', 'cli', 'remotion-cli.js')
 const bundleDir = path.join(remotionDir, 'bundle')
@@ -47,7 +48,7 @@ function whisperReady() {
   fs.readSync(fd, magic, 0, 4, 0)
   fs.closeSync(fd)
   if (magic.readUInt32LE(0) !== 0x67676d6c) return false
-  return fs.statSync(whisperModel).size > 400 * 1024 * 1024
+  return fs.statSync(whisperModel).size >= WHISPER_MODEL_BYTES * 0.95
 }
 
 function ensureRenderer() {
@@ -108,10 +109,10 @@ function bundleFilm() {
 
 function main() {
   if (!whisperReady()) {
-    console.log('[prepare-pipeline] Whisper 或模型不完整，先执行 setup:pipeline')
+    console.log('[prepare-pipeline] Whisper 或量化模型不完整，先执行 setup:pipeline')
     run('node', [path.join(root, 'scripts', 'setup-animation-pipeline.mjs')])
   }
-  if (!whisperReady()) fail('Whisper / 模型仍未就绪，无法打包')
+  if (!whisperReady()) fail('Whisper / ggml-small-q5_1.bin 仍未就绪，无法打包')
   ensureRenderer()
   bundleFilm()
   console.log('[prepare-pipeline] 完成：Whisper、模型、Remotion bundle 都已就绪')

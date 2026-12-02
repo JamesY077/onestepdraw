@@ -41,6 +41,8 @@ import { findMidWordCuts, parseWhisperJson } from '../../pipeline/core/transcrip
 import { bundledBrowserPath, bundledToolPath } from './motion.mjs'
 
 const require = createRequire(import.meta.url)
+// Remotion 默认会发匿名遥测；桌面版必须能离线跑，直接关掉。
+process.env.REMOTION_DISABLE_TELEMETRY = '1'
 /** 服务端占位：渲染时替换成本地服务的 rough.mp4 地址（或 CLI 兜底的 public 文件名）。 */
 const JOB_VIDEO = '__pipeline_rough__'
 
@@ -77,11 +79,14 @@ class StageSkip extends Error {
   }
 }
 
-/** ggml-small 完整大小；下载中断的残片只有前缀，直接跑会触发 rsets 断言。 */
+/** 已知模型完整大小；下载中断的残片只有前缀，直接跑会触发 rsets 断言。 */
 const WHISPER_MODEL_BYTES = {
   'ggml-tiny.bin': 77704715,
   'ggml-base.bin': 147951465,
+  'ggml-base-q5_1.bin': 59707625,
   'ggml-small.bin': 487601967,
+  'ggml-small-q5_1.bin': 190085487,
+  'ggml-small-q8_0.bin': 264464607,
   'ggml-medium.bin': 1533774784,
   'ggml-large-v3.bin': 3094623691,
 }
@@ -137,8 +142,12 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     ].filter(Boolean)
     const modelCandidates = [
       process.env.STEPFRAME_WHISPER_MODEL,
-      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'models', 'ggml-small.bin') : '',
-      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'ggml-small.bin') : '',
+      // 打包版默认带量化 small（190MB）；base 实测中文错字明显，不作为默认。
+      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'models', 'ggml-small-q5_1.bin') : '',
+      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'ggml-small-q5_1.bin') : '',
+      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'models', 'ggml-base-q5_1.bin') : '',
+      path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-small-q5_1.bin'),
+      path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-base-q5_1.bin'),
       path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-small.bin'),
       path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-base.bin'),
     ].filter(Boolean)

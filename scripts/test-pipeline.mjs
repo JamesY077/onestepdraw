@@ -234,7 +234,7 @@ check('打包：Whisper、模型、Remotion bundle 都随 App 分发', () => {
   assert.match(files, /pipeline\/remotion\/bundle/)
   const resources = JSON.stringify(pkg.build.extraResources)
   assert.match(resources, /whisper\/bin\/whisper-cli/)
-  assert.match(resources, /ggml-small\.bin/)
+  assert.match(resources, /ggml-(?:small|base)(?:-q5_1)?\.bin/)
   assert.ok(pkg.dependencies['@remotion/renderer'], '运行时渲染需要 @remotion/renderer')
   assert.match(pkg.scripts['app:pack'], /prepare:pipeline/)
   assert.match(pkg.scripts['app:dmg'], /prepare:pipeline/)

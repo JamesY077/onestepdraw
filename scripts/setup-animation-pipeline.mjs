@@ -2,7 +2,7 @@
 /**
  * 一次性安装动画成片流水线的本机依赖：
  * - Whisper：克隆 whisper.cpp 源码 → CMake 构建 whisper-cli → 放到 .runtime/tools/whisper/bin
- * - 模型：ggml-small.bin（优先 hf-mirror，失败再试 huggingface，支持断点续传）
+ * - 模型：ggml-small-q5_1.bin（190MB 量化版，国内优先 ModelScope，其次 hf-mirror，支持断点续传）
  * - Remotion：在 pipeline/remotion 下 npm install
  *
  * 只写 .runtime/ 与 pipeline/remotion/node_modules，不动系统目录。
@@ -22,7 +22,15 @@ const buildDir = path.join(runtime, 'build')
 const whisperSrc = path.join(buildDir, 'whisper.cpp')
 const whisperBin = path.join(runtime, 'tools', 'whisper', 'bin', 'whisper-cli')
 const modelDir = path.join(runtime, 'whisper', 'models')
-const modelFile = path.join(modelDir, 'ggml-small.bin')
+// 量化 small：190MB，只有 fp16 的 39%；中文实测与 fp16 输出一致，token 级时间戳完整保留。
+// 想再省 130MB 可设 STEPFRAME_WHISPER_MODEL_NAME=ggml-base-q5_1.bin（中文错字会变多）。
+const MODEL_SIZES = {
+  'ggml-small-q5_1.bin': 190085487,
+  'ggml-base-q5_1.bin': 59707625,
+}
+const MODEL_NAME = process.env.STEPFRAME_WHISPER_MODEL_NAME || 'ggml-small-q5_1.bin'
+const MODEL_BYTES = MODEL_SIZES[MODEL_NAME] || 0
+const modelFile = path.join(modelDir, MODEL_NAME)
 const remotionDir = path.join(root, 'pipeline', 'remotion')
 
 const log = (message) => console.log(`[pipeline] ${message}`)
@@ -97,12 +105,29 @@ async function ensureWhisper() {
   log(`Whisper 已安装：${whisperBin}`)
 }
 
+function modelComplete(file) {
+  if (!exists(file)) return false
+  if (!MODEL_BYTES) return fs.statSync(file).size > 10 * 1024 * 1024
+  return fs.statSync(file).size >= MODEL_BYTES * 0.95
+}
+
+/** ModelScope 的 resolve 地址会先返回一个 HTML 跳转页，需要取出真实 CDN 链接。 */
+async function resolveModelUrl(url) {
+  if (!url.includes('modelscope.cn')) return url
+  const response = await fetch(url, { redirect: 'follow' })
+  const type = response.headers.get('content-type') || ''
+  if (!type.includes('text/html')) return url
+  const html = await response.text()
+  const match = html.match(/href="([^"]+)"/)
+  return match ? match[1].replace(/&amp;/g, '&') : url
+}
+
 async function download(url, target) {
+  url = await resolveModelUrl(url)
   let start = 0
   if (exists(target)) {
     const size = fs.statSync(target).size
-    // 小于 400MB 的 ggml-small 都视为未完成，续传。
-    if (size > 400 * 1024 * 1024) return true
+    if (modelComplete(target)) return true
     start = size
   }
   const headers = start > 0 ? { Range: `bytes=${start}-` } : {}
@@ -128,24 +153,26 @@ async function download(url, target) {
 
 async function ensureModel() {
   fs.mkdirSync(modelDir, { recursive: true })
-  if (exists(modelFile) && fs.statSync(modelFile).size > 400 * 1024 * 1024) {
+  if (modelComplete(modelFile)) {
     log('Whisper 模型已存在，跳过')
     return
   }
   const mirrors = [
-    'https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-small.bin',
-    'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin',
+    // 国内优先 ModelScope，其次 hf-mirror；官方源只作最后兜底。
+    `https://www.modelscope.cn/models/iceCream2025/whisper.cpp/resolve/master/${MODEL_NAME}`,
+    `https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/${MODEL_NAME}`,
+    `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${MODEL_NAME}`,
   ]
   for (const url of mirrors) {
     try {
       log(`下载模型：${url}`)
       await download(url, modelFile)
-      if (fs.statSync(modelFile).size > 400 * 1024 * 1024) return
+      if (modelComplete(modelFile)) return
     } catch (error) {
       log(`镜像失败：${error.message}`)
     }
   }
-  fail('模型下载失败；可手动放到 .runtime/whisper/models/ggml-small.bin')
+  fail(`模型下载失败；可手动放到 .runtime/whisper/models/${MODEL_NAME}`)
 }
 
 function ensureRemotion() {
