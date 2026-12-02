@@ -81,7 +81,7 @@ function Caption({ cue, time, theme }: { cue: FilmCue; time: number; theme: Film
               borderRadius: 6,
               color: current ? theme.background : theme.foreground,
               background: current ? theme.accent : 'transparent',
-              opacity: spoken ? 1 : 0.62,
+              opacity: spoken ? 1 : 0.78,
               transform: current ? 'translateY(-1px)' : 'none',
             }}
           >
@@ -255,6 +255,20 @@ export const Film: React.FC<FilmSpec> = (props) => {
 
       <IntroCard spec={spec} frame={frame} fps={fps} />
       {shot ? <TransitionSweep shot={shot} frame={frame} fps={fps} spec={spec} /> : null}
+      {/* 字幕带：浅色画面上白字会糊，垫一层很轻的底部渐变保证可读，不挡主体。 */}
+      {cue ? (
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: '27%',
+            pointerEvents: 'none',
+            background: 'linear-gradient(to top, rgba(0,0,0,0.58), rgba(0,0,0,0.24) 55%, rgba(0,0,0,0))',
+          }}
+        />
+      ) : null}
       {cue ? <Caption cue={cue} time={time} theme={spec.theme} /> : null}
 
       <div

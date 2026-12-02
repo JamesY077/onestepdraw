@@ -248,6 +248,15 @@ check('打包：本地语音模型、Remotion bundle 都随 App 分发', () => {
   assert.ok(fs.existsSync(new URL('../pipeline/remotion/src/defaultFilm.ts', import.meta.url)))
 })
 
+// ---------- 渲染容错 ----------
+check('渲染：Remotion 超时重试，失败仍保留字幕', () => {
+  const source = fs.readFileSync(new URL('../server/local/pipeline.mjs', import.meta.url), 'utf8')
+  assert.match(source, /timeoutInMilliseconds: 180_000/, '首次渲染不能沿用 30s 默认超时')
+  assert.match(source, /renderRemotionWithRetry/, 'Remotion 失败必须重试一次')
+  assert.match(source, /fallbackToRoughWithSubtitles/, '重试失败要退回粗剪并烧字幕')
+  assert.match(source, /reportNotes/, '降级交付必须写进自检说明')
+})
+
 // ---------- 路径安全 ----------
 check('路径：不允许越出任务目录', () => {
   const base = path.join(os.tmpdir(), 'pipeline-base')

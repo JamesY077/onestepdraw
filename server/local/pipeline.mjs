@@ -664,6 +664,9 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         outputLocation: outFile,
         browserExecutable: runtime.browser,
         concurrency: 2,
+        // 首次渲染要冷启动 Chromium 与媒体代理：默认 30s 在长片上会误判超时，
+        // 触发「字幕与基础动画整体丢失」的降级。
+        timeoutInMilliseconds: 180_000,
         logLevel: 'error',
       })
       await attachAudio(job, outFile)
@@ -695,6 +698,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       '--codec=h264',
       `--crf=${crf}`,
       '--concurrency=2',
+      '--timeout=180000',
       '--log=error',
     ]
     if (runtime.browser) args.push(`--browser-executable=${runtime.browser}`)
@@ -714,6 +718,35 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     return { file: outFile, spec: cliSpec }
   }
 
+  // Remotion 首次渲染要冷启动 Chromium 与媒体代理，偶发 delayRender 超时会整段丢掉
+  // 字幕与基础动画。这里重试一次，仍失败再退回「粗剪 + 烧字幕」。
+  async function renderRemotionWithRetry(job, spec, name, options = {}) {
+    try {
+      return await renderRemotion(job, spec, name, options)
+    } catch (error) {
+      if (error instanceof StageSkip) throw error
+      job.warnings.push(`Remotion 首次渲染失败，正在重试：${String(error?.message || error).slice(0, 300)}`)
+      return renderRemotion(job, spec, name, options)
+    }
+  }
+
+  // 渲染器失败时保住粗剪：把 rough 当成交付底片并补烧字幕，至少不让字幕整体丢失。
+  async function fallbackToRoughWithSubtitles(job, name) {
+    const fallback = path.join(jobDir(job.id), `${name}.mp4`)
+    if (!job.rough || !fs.existsSync(job.rough)) return ''
+    const srt = path.join(jobDir(job.id), job.outputs.subtitles || 'subtitles.srt')
+    if (fs.existsSync(srt) && (job.cues || []).length) {
+      const { burnSubtitles } = await import('../../pipeline/core/media.mjs')
+      await burnSubtitles(job.rough, srt, fallback, { ffmpeg: ffmpegBin() }).catch(() => {
+        fs.copyFileSync(job.rough, fallback)
+      })
+    } else {
+      fs.copyFileSync(job.rough, fallback)
+    }
+    await attachAudio(job, fallback)
+    return fallback
+  }
+
   async function stageRemotion(job, body) {
     const done = beginStage(job, 'remotion')
     const storyboard = job.storyboard
@@ -724,33 +757,25 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       subtitle: body.subtitle,
     })
     try {
-      const result = await renderRemotion(job, spec, 'remotion-base', { crf: 22 })
+      const result = await renderRemotionWithRetry(job, spec, 'remotion-base', { crf: 22 })
       job.outputs.remotion = 'remotion-base.mp4'
       job.baseSpec = result.spec
       done({ status: 'done', detail: `字幕 ${spec.cues.length} 条 · 基础动画已渲染` })
     } catch (error) {
+      const message = String(error?.message || error).slice(0, 400)
       if (!(error instanceof StageSkip)) {
-        job.warnings.push(`Remotion 渲染失败：${String(error?.message || error).slice(0, 400)}`)
-        done({ status: 'failed', detail: String(error?.message || error).slice(0, 400) })
+        job.warnings.push(`Remotion 渲染失败：${message}`)
+        job.reportNotes = [...(job.reportNotes || []), 'Remotion 渲染失败，已交付「粗剪 + 烧字幕」版本（无基础动画）']
+      }
+      // 没有渲染器或重试仍失败时保住粗剪：把 rough 当成交付底片，并补烧字幕。
+      const fallback = await fallbackToRoughWithSubtitles(job, 'remotion-base')
+      if (!fallback) {
+        done({ status: 'failed', detail: message })
         return
       }
-      // 没有渲染器时保住粗剪：直接把 rough 当成交付底片，并补烧字幕。
-      const fallback = path.join(jobDir(job.id), 'remotion-base.mp4')
-      if (job.rough) {
-        const srt = path.join(jobDir(job.id), job.outputs.subtitles || 'subtitles.srt')
-        if (fs.existsSync(srt) && (job.cues || []).length) {
-          const { burnSubtitles } = await import('../../pipeline/core/media.mjs')
-          await burnSubtitles(job.rough, srt, fallback, { ffmpeg: ffmpegBin() }).catch(() => {
-            fs.copyFileSync(job.rough, fallback)
-          })
-        } else {
-          fs.copyFileSync(job.rough, fallback)
-        }
-        await attachAudio(job, fallback)
-        job.outputs.remotion = 'remotion-base.mp4'
-      }
-      job.warnings.push(error.message)
-      done({ status: 'degraded', detail: `${error.message}（已用粗剪 + 烧字幕交付）` })
+      job.outputs.remotion = 'remotion-base.mp4'
+      if (error instanceof StageSkip) job.warnings.push(error.message)
+      done({ status: 'degraded', detail: `${message}（已用粗剪 + 烧字幕交付）` })
     }
   }
 
@@ -791,7 +816,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     }
 
     try {
-      const result = await renderRemotion(job, spec, 'final', { crf: 19 })
+      const result = await renderRemotionWithRetry(job, spec, 'final', { crf: 19 })
       job.outputs.final = 'final.mp4'
       job.finalSpec = result.spec
       job.outputs.subtitles = job.outputs.subtitles || writeSrt(job, job.cues || [])
@@ -801,7 +826,9 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         detail: `动效 ${polish.recipes.length} 项 · ${report.duration.toFixed(2)}s${report.static ? ' · 画面偏静止' : ''}`,
       })
     } catch (error) {
-      job.warnings.push(`动效层渲染失败：${String(error?.message || error).slice(0, 400)}`)
+      const message = String(error?.message || error).slice(0, 400)
+      job.warnings.push(`动效层渲染失败：${message}`)
+      job.reportNotes = [...(job.reportNotes || []), '动效层渲染失败，已交付基础版（字幕仍在）']
       const fallback = job.outputs.remotion ? path.join(jobDir(job.id), job.outputs.remotion) : ''
       if (fallback && fs.existsSync(fallback)) {
         fs.copyFileSync(fallback, path.join(jobDir(job.id), 'final.mp4'))
@@ -809,8 +836,12 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         await attachAudio(job, path.join(jobDir(job.id), 'final.mp4'))
         await finalizeReport(job)
         done({ status: 'degraded', detail: '动效层失败，已交付基础版' })
+      } else if (await fallbackToRoughWithSubtitles(job, 'final')) {
+        job.outputs.final = 'final.mp4'
+        await finalizeReport(job)
+        done({ status: 'degraded', detail: '动效层失败，已交付「粗剪 + 烧字幕」版本' })
       } else {
-        done({ status: 'failed', detail: String(error?.message || error).slice(0, 400) })
+        done({ status: 'failed', detail: message })
       }
     }
   }
@@ -827,6 +858,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     const issues = []
     // 音轨/旁白属于可后补项：没有音轨不算不合格，先交付画面，补完再重渲染即可。
     const notes = []
+    if (Array.isArray(job.reportNotes) && job.reportNotes.length) notes.push(...job.reportNotes)
     if (Math.abs(info.duration - job.storyboard.duration) > 0.35) {
       issues.push(`成片 ${info.duration.toFixed(2)}s 与分镜 ${job.storyboard.duration}s 不一致`)
     }
