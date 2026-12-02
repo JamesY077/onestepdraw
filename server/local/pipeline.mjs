@@ -16,6 +16,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import {
   analyzeGrade,
@@ -37,7 +38,20 @@ import { buildEdl, edlIssues, mapOutputToSource } from '../../pipeline/core/edl.
 import { buildFilmSpec, BASE_POLISH, SHOTCRAFT_POLISH } from '../../pipeline/core/film.mjs'
 import { normalizeStoryboard, fallbackCues } from '../../pipeline/core/storyboard.mjs'
 import { findMidWordCuts, parseWhisperJson } from '../../pipeline/core/transcript.mjs'
-import { bundledBrowserPath } from './motion.mjs'
+import { bundledBrowserPath, bundledToolPath } from './motion.mjs'
+
+const require = createRequire(import.meta.url)
+/** 服务端占位：渲染时替换成本地服务的 rough.mp4 地址（或 CLI 兜底的 public 文件名）。 */
+const JOB_VIDEO = '__pipeline_rough__'
+
+/** 打包后 @remotion/renderer 随 App 的 node_modules 一起分发。 */
+function resolveRenderer() {
+  try {
+    return require.resolve('@remotion/renderer')
+  } catch {
+    return ''
+  }
+}
 
 const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -105,25 +119,28 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
   const jobFile = (id) => path.join(jobDir(id), 'job.json')
 
   function ffmpegBin() {
-    return process.env.STEPFRAME_FFMPEG || resolveTool('ffmpeg', 'ffmpeg')
+    // App 里没有系统 ffmpeg：先找 Resources/ffmpeg，再退回 PATH。
+    return process.env.STEPFRAME_FFMPEG || bundledToolPath('ffmpeg', { rootDir }) || resolveTool('ffmpeg', 'ffmpeg')
   }
   function ffprobeBin() {
-    return process.env.STEPFRAME_FFPROBE || resolveTool('ffprobe', 'ffprobe')
+    return process.env.STEPFRAME_FFPROBE || bundledToolPath('ffprobe', { rootDir }) || resolveTool('ffprobe', 'ffprobe')
   }
 
   function whisperRuntime() {
     const binaryCandidates = [
       process.env.STEPFRAME_WHISPER_BIN,
-      path.join(rootDir, '.runtime', 'tools', 'whisper', 'bin', 'whisper-cli'),
+      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'bin', 'whisper-cli') : '',
       process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'whisper-cli') : '',
+      path.join(rootDir, '.runtime', 'tools', 'whisper', 'bin', 'whisper-cli'),
       '/opt/homebrew/bin/whisper-cli',
       '/usr/local/bin/whisper-cli',
     ].filter(Boolean)
     const modelCandidates = [
       process.env.STEPFRAME_WHISPER_MODEL,
+      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'models', 'ggml-small.bin') : '',
+      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'ggml-small.bin') : '',
       path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-small.bin'),
       path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-base.bin'),
-      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'ggml-small.bin') : '',
     ].filter(Boolean)
     const binary = binaryCandidates.find((file) => fs.existsSync(file)) || ''
     const model = modelCandidates.find((file) => whisperModelUsable(file)) || ''
@@ -132,12 +149,19 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
 
   function remotionRuntime() {
     const cli = path.join(remotionRoot, 'node_modules', '@remotion', 'cli', 'remotion-cli.js')
+    // 打包后不再随 App 带 Remotion 的 node_modules：构建期把合成预编译成静态 bundle，
+    // 运行时只依赖体积很小的 @remotion/renderer。
+    const bundle = path.join(remotionRoot, 'bundle')
     const browser = process.env.REMOTION_BROWSER_EXECUTABLE || bundledBrowserPath({ rootDir }) || ''
+    const apiReady = !!resolveRenderer() && fs.existsSync(path.join(bundle, 'index.html')) && !!browser
+    const cliReady = fs.existsSync(cli) && !!browser
     return {
       cli,
+      bundle,
       browser,
-      installed: fs.existsSync(cli),
-      ready: fs.existsSync(cli) && !!browser,
+      apiReady,
+      installed: apiReady || fs.existsSync(cli),
+      ready: apiReady || cliReady,
     }
   }
 
@@ -528,21 +552,62 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     return env
   }
 
-  async function renderRemotion(job, spec, name, { crf = 20, still = false } = {}) {
+  async function renderRemotion(job, spec, name, { crf = 20 } = {}) {
     const runtime = remotionRuntime()
     if (!runtime.installed) {
-      throw new StageSkip('Remotion 渲染器未安装：先运行 npm run setup:pipeline')
-    }
-    const publicDir = path.join(remotionRoot, 'public')
-    fs.mkdirSync(publicDir, { recursive: true })
-    if (spec.video && job.rough) {
-      const videoName = `film-${job.id}.mp4`
-      fs.copyFileSync(job.rough, path.join(publicDir, videoName))
-      spec = { ...spec, video: videoName }
+      throw new StageSkip('Remotion 渲染器未安装：开发环境运行 npm run bundle:film，打包时由 prepare:pipeline 生成')
     }
     const propsFile = path.join(jobDir(job.id), `${name}.json`)
-    fs.writeFileSync(propsFile, JSON.stringify(spec, null, 2))
     const outFile = path.join(jobDir(job.id), `${name}.mp4`)
+    const serverBase = getServerUrl ? String(getServerUrl()).replace(/\/$/, '') : ''
+
+    // 第 3 步的粗剪片通过本地服务以 http 提供给渲染器：
+    // 不再往 App 包体里写 public/film-*.mp4，打包后资源目录只读也不会失败。
+    const jobVideoUrl = spec.video === JOB_VIDEO && job.rough && serverBase
+      ? `${serverBase}/local/pipeline/file?id=${encodeURIComponent(job.id)}&path=${encodeURIComponent(job.outputs.rough || 'rough.mp4')}`
+      : ''
+    let finalSpec = { ...spec }
+    if (spec.video === JOB_VIDEO) finalSpec.video = jobVideoUrl || undefined
+    fs.writeFileSync(propsFile, JSON.stringify(finalSpec, null, 2))
+
+    if (runtime.apiReady) {
+      const { selectComposition, renderMedia } = await import('@remotion/renderer')
+      const composition = await selectComposition({
+        serveUrl: runtime.bundle,
+        id: 'Film',
+        inputProps: finalSpec,
+        browserExecutable: runtime.browser,
+        logLevel: 'error',
+      })
+      await renderMedia({
+        composition,
+        serveUrl: runtime.bundle,
+        inputProps: finalSpec,
+        codec: 'h264',
+        crf,
+        outputLocation: outFile,
+        browserExecutable: runtime.browser,
+        concurrency: 2,
+        logLevel: 'error',
+      })
+      return { file: outFile, spec: finalSpec }
+    }
+
+    // 开发兜底：没有预编译 bundle 时用 CLI 现场打包。
+    if (!fs.existsSync(runtime.cli)) {
+      throw new StageSkip('缺少 Remotion bundle 与 CLI：先运行 npm run bundle:film')
+    }
+    let cliSpec = finalSpec
+    let publicDir = ''
+    let copied = ''
+    if (spec.video === JOB_VIDEO && job.rough) {
+      publicDir = path.join(remotionRoot, 'public')
+      fs.mkdirSync(publicDir, { recursive: true })
+      copied = `film-${job.id}.mp4`
+      fs.copyFileSync(job.rough, path.join(publicDir, copied))
+      cliSpec = { ...finalSpec, video: copied }
+      fs.writeFileSync(propsFile, JSON.stringify(cliSpec, null, 2))
+    }
     const args = [
       runtime.cli,
       'render',
@@ -550,7 +615,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       'Film',
       outFile,
       `--props=${propsFile}`,
-      `--codec=h264`,
+      '--codec=h264',
       `--crf=${crf}`,
       '--concurrency=2',
       '--log=error',
@@ -560,22 +625,22 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       // Remotion 以 cwd 作为项目根：public/ 与 out/ 都相对它解析。
       await run(process.execPath, args, { timeout: 45 * 60 * 1000, env: remotionEnv(), cwd: remotionRoot })
     } finally {
-      if (spec.video && job.rough) {
+      if (publicDir && copied) {
         try {
-          fs.unlinkSync(path.join(publicDir, spec.video))
+          fs.unlinkSync(path.join(publicDir, copied))
         } catch {
           // 清理失败不影响成片。
         }
       }
     }
-    return { file: outFile, spec }
+    return { file: outFile, spec: cliSpec }
   }
 
   async function stageRemotion(job, body) {
     const done = beginStage(job, 'remotion')
     const storyboard = job.storyboard
     const spec = buildFilmSpec(storyboard, job.cues, {
-      video: job.rough ? 'film-source.mp4' : undefined,
+      video: job.rough ? JOB_VIDEO : undefined,
       polish: { ...BASE_POLISH },
       title: body.title,
       subtitle: body.subtitle,
@@ -622,7 +687,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         : SHOTCRAFT_POLISH.recipes,
     }
     const spec = buildFilmSpec(storyboard, job.cues, {
-      video: job.rough ? 'film-source.mp4' : undefined,
+      video: job.rough ? JOB_VIDEO : undefined,
       polish,
       title: body.title,
       subtitle: body.subtitle,

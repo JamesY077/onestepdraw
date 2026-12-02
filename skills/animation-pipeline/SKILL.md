@@ -26,7 +26,7 @@ license: MIT
 | `grade` | 否 | `auto`（默认，±8% 校正）/ `subtle` / `neutral_punch` / `warm_cinematic` / `none` |
 | `polish` | 否 | 第 5 步动效强度：grain / vignette / camera / lightSweep / flashCuts / recipes |
 
-调用方式：`run_animation_pipeline`（模型工具）或 `POST /local/pipeline/start`（本机 Agent / 脚本）。
+调用方式：`run_animation_pipeline`（模型工具）或 `POST /local/pipeline/start`（本机 Agent / 脚本）。桌面版已内置 Whisper、模型、Chromium 与 Remotion bundle，用户不需要额外安装或下载。
 
 ## 五个阶段
 

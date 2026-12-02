@@ -19,17 +19,20 @@
     "app": "npm run build && electron .",
     "app:run": "electron .",
     "prepare:runtime": "node scripts/prepare-runtime.mjs",
-    "app:pack": "npm run build && npm run prepare:runtime && electron-builder --mac --dir",
-    "app:dmg": "npm run build && npm run prepare:runtime && electron-builder --mac",
+    "app:pack": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && electron-builder --mac --dir",
+    "app:dmg": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && electron-builder --mac",
     "setup:pipeline": "node scripts/setup-animation-pipeline.mjs",
     "test:pipeline": "node scripts/test-pipeline.mjs",
-    "test:pipeline:integration": "node scripts/test-pipeline.mjs --integration"
+    "test:pipeline:integration": "node scripts/test-pipeline.mjs --integration",
+    "bundle:film": "cd pipeline/remotion && node node_modules/@remotion/cli/remotion-cli.js bundle src/index.ts --out-dir=bundle --log=error",
+    "prepare:pipeline": "node scripts/prepare-pipeline-runtime.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource/instrument-serif": "^5.3.0",
     "@hyperframes/player": "0.9.7",
+    "@remotion/renderer": "4.0.548",
     "@sparkjsdev/spark": "^2.4.0",
     "@types/three": "^0.181.0",
     "@vueuse/core": "^15.1.0",
@@ -84,7 +87,8 @@
       "pipeline/remotion/src/**/*",
       "pipeline/remotion/package.json",
       "pipeline/remotion/tsconfig.json",
-      "pipeline/README.md"
+      "pipeline/README.md",
+      "pipeline/remotion/bundle/**/*"
     ],
     "extraResources": [
       {
@@ -99,6 +103,18 @@
         "to": "ffmpeg",
         "filter": [
           "**/*"
+        ]
+      },
+      {
+        "from": ".runtime/tools/whisper/bin/whisper-cli",
+        "to": "whisper/bin/whisper-cli"
+      },
+      {
+        "from": ".runtime/whisper/models",
+        "to": "whisper/models",
+        "filter": [
+          "ggml-small.bin",
+          "ggml-base.bin"
         ]
       }
     ],

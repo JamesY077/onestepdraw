@@ -227,6 +227,23 @@ check('SRT：时间格式与毫秒进位正确', () => {
   assert.match(srt, /^1\n00:00:00\.000 --> 00:00:01\.000\n你好\n$/)
 })
 
+// ---------- 打包完整性 ----------
+check('打包：Whisper、模型、Remotion bundle 都随 App 分发', () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const files = pkg.build.files.join('\n')
+  assert.match(files, /pipeline\/remotion\/bundle/)
+  const resources = JSON.stringify(pkg.build.extraResources)
+  assert.match(resources, /whisper\/bin\/whisper-cli/)
+  assert.match(resources, /ggml-small\.bin/)
+  assert.ok(pkg.dependencies['@remotion/renderer'], '运行时渲染需要 @remotion/renderer')
+  assert.match(pkg.scripts['app:pack'], /prepare:pipeline/)
+  assert.match(pkg.scripts['app:dmg'], /prepare:pipeline/)
+  // 默认合成必须是仓库内文件，不能再引用被 gitignore 的 generated/ 目录。
+  const film = fs.readFileSync(new URL('../pipeline/remotion/src/Film.tsx', import.meta.url), 'utf8')
+  assert.ok(!film.includes("generated/film"), 'Film.tsx 不能依赖未入库的 generated/film')
+  assert.ok(fs.existsSync(new URL('../pipeline/remotion/src/defaultFilm.ts', import.meta.url)))
+})
+
 // ---------- 路径安全 ----------
 check('路径：不允许越出任务目录', () => {
   const base = path.join(os.tmpdir(), 'pipeline-base')

@@ -120,20 +120,33 @@ GET  /local/pipeline/runtime    # ffmpeg/Whisper/Remotion 是否可用
 
 ## 安装与打包
 
+开发机第一次准备（只写 `.runtime/` 与 `pipeline/remotion/node_modules`）：
+
 ```bash
 npm run setup:pipeline
 ```
 
-会做三件事（只写 `.runtime/` 与 `pipeline/remotion/node_modules`）：
+会装 CMake（清华镜像）、构建 whisper.cpp 的 `whisper-cli`、下载 `ggml-small.bin`、安装 Remotion 编译依赖。
 
-1. 安装 CMake（清华镜像）并构建 whisper.cpp 的 `whisper-cli`。
-2. 下载 `ggml-small.bin`（hf-mirror → huggingface，支持续传）。
-3. 在 `pipeline/remotion` 执行 `npm install`。
+### App 里是完整的，不需要用户再下载
 
-打包注意：
+`npm run app:pack` / `npm run app:dmg` 会先跑 `prepare:runtime`（Chromium + ffmpeg）和 `prepare:pipeline`（Whisper + 模型 + Remotion bundle），再由 electron-builder 一起打进安装包：
 
-- `pipeline/**` 源码会随 App 分发，但 `node_modules` 与 Whisper 模型不进包；首次使用需运行一次 `setup:pipeline`，或在构建机预装后把 `.runtime/tools/whisper`、`.runtime/whisper`、`pipeline/remotion/node_modules` 作为 extraResources 带入。
-- Remotion 用 `.runtime/chromium/chrome-headless-shell` 渲染，和 HyperFrames 共用同一个浏览器。
+| 构建产物 | 进包位置 | 运行时解析 |
+| --- | --- | --- |
+| `whisper-cli` | `Resources/whisper/bin/whisper-cli` | `process.resourcesPath/whisper/bin` |
+| `ggml-small.bin`（约 465MB） | `Resources/whisper/models/` | 同上，带 ggml 魔数与体积校验 |
+| Remotion 预编译 bundle（约 19MB） | `Resources/app/pipeline/remotion/bundle` | 只读加载，不写包体 |
+| `@remotion/renderer` + compositor | `Resources/app/node_modules/@remotion/renderer` | `require.resolve` |
+| `chrome-headless-shell` | `Resources/chromium` | 与 HyperFrames 共用 |
+| `ffmpeg` / `ffprobe` | `Resources/ffmpeg` | `bundledToolPath` |
+
+要点：
+
+- 第 4/5 步不再在运行时用 webpack 编译 TSX：打包时 `prepare:pipeline` 调 `remotion bundle` 生成静态 bundle，运行时走 `@remotion/renderer` 的 `selectComposition + renderMedia`，App 的 `node_modules` 只需要约 20MB 的 renderer。
+- 粗剪片不再复制到 `Resources/app/pipeline/remotion/public`（包体只读会失败）：渲染时通过本地服务的 `/local/pipeline/file` 以 http 地址喂给 `OffthreadVideo`。
+- 打包机需要先跑过一次 `setup:pipeline`（构建 whisper 二进制和下载模型）；CI 缓存 `.runtime/` 可以跳过重复下载。
+- `prepare:pipeline -- --force` 强制重建 Remotion bundle，并自动剔除 sourcemap。
 
 ## 测试
 

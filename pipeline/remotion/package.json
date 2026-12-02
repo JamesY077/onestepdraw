@@ -6,7 +6,8 @@
   "scripts": {
     "studio": "remotion studio src/index.ts",
     "render": "remotion render src/index.ts Film out/film.mp4 --codec=h264 --crf=20 --concurrency=2",
-    "still": "remotion still src/index.ts Film out/frame.png"
+    "still": "remotion still src/index.ts Film out/frame.png",
+    "bundle": "remotion bundle src/index.ts --out-dir=bundle"
   },
   "dependencies": {
     "@remotion/cli": "4.0.548",

@@ -102,11 +102,13 @@ npm run app:dmg         # 打包成 release/Stepframe-<version>-arm64.dmg
 - 不会调用系统 Chrome / Edge，也不会受用户浏览器版本影响；
 - 开发态直接用 `npm run app` 时会读取项目里的 `.runtime/`；如果还没准备，执行一次 `npm run prepare:runtime`。
 
+动画成片流水线（Whisper 转写 + TV 级粗剪调色 + Remotion 字幕动效）同样全部内置：`npm run app:pack` / `app:dmg` 会先执行 `prepare:pipeline`，把 `whisper-cli`、`ggml-small.bin`（约 465MB）、预编译的 Remotion bundle 与 `@remotion/renderer` 一起打进 App。用户装完就能直接出片，不需要再下载模型、浏览器或 ffmpeg。细节见 [`docs/animation-pipeline.md`](docs/animation-pipeline.md)。
+
 导出还依赖 FFmpeg。默认构建会把 `ffmpeg-static` 与 `@ffprobe-installer/ffprobe` 复制到 `Resources/ffmpeg/`，用户机器不需要另装 FFmpeg；也可以用 `STEPFRAME_FFMPEG_DIR=/path/to/ffmpeg-bin`（目录里同时有 `ffmpeg` 和 `ffprobe`）替换成自己的构建。未内置时才回退到系统 PATH / Homebrew，并在缺失时给出明确提示。`ffmpeg-static` 是带 x264/libpostproc 的 GPL 构建，对外分发前请确认许可证合规；需要 LGPL 构建时用 `STEPFRAME_FFMPEG_DIR` 指定。
 
 打包默认做 ad-hoc 签名（`mac.identity: "-"`），能保证 App 包内资源与签名一致，其他 Mac 上右键「打开」或在「系统设置 → 隐私与安全性」里放行即可运行。要彻底避免 Gatekeeper 提示，仍需 Apple Developer ID 签名并公证：准备好证书后用 `CSC_LINK` / `CSC_NAME` 重新执行 `npm run app:dmg`，再 `xcrun notarytool submit` + `xcrun stapler staple`。未做完这一步时，用户也可以先执行 `xattr -dr com.apple.quarantine /Applications/Stepframe.app`。
 
-打包产物约 750MB（Electron + 依赖 + 内置 Chromium），DMG 会有压缩。
+打包产物约 1.3GB（Electron + 依赖 + 内置 Chromium + Whisper 模型），DMG 会有压缩。
 
 ### 本地服务做了什么
 

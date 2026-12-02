@@ -16,13 +16,17 @@ pipeline/
 
 两个仓库的 `LICENSE` 都保留在原目录，二次分发时一并保留。
 
-Whisper 使用 [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp)（MIT），由 `npm run setup:pipeline` 构建到 `.runtime/tools/whisper`，源码与模型不进入 git。
+Whisper 使用 [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp)（MIT），由 `npm run setup:pipeline` 构建到 `.runtime/tools/whisper`，源码与模型不进入 git；打包时由 `npm run prepare:pipeline` 连同 Remotion bundle 一起塞进 App。
+
+`remotion/bundle` 是构建产物（已 gitignore）：打包机执行 `npm run prepare:pipeline` 生成，运行时只加载静态 bundle + `@remotion/renderer`，不在 App 里跑 webpack。
 
 ## 运行
 
 ```bash
-npm run setup:pipeline   # Whisper + 模型 + Remotion 依赖
-npm run serve            # 本地服务，含 /local/pipeline/*
+npm run setup:pipeline    # 开发机：Whisper + 模型 + Remotion 编译依赖
+npm run bundle:film       # 改了 remotion/src 后重建静态 bundle
+npm run prepare:pipeline  # 打包前：校验 Whisper/模型并生成无 sourcemap 的 bundle
+npm run serve             # 本地服务，含 /local/pipeline/*
 ```
 
 详见 [`docs/animation-pipeline.md`](../docs/animation-pipeline.md)。

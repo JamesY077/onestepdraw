@@ -9,7 +9,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion'
-import fallbackSpec from './generated/film'
+import fallbackSpec from './defaultFilm'
 import type { FilmCue, FilmShot, FilmSpec } from './types'
 
 const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value))
@@ -284,7 +284,7 @@ export const Film: React.FC<FilmSpec> = (props) => {
       <AbsoluteFill style={cameraStyle(shot, shotLocal, spec.polish.camera)}>
         {spec.video ? (
           <OffthreadVideo
-            src={staticFile(spec.video)}
+            src={/^(?:https?:|file:|data:)/i.test(spec.video) ? spec.video : staticFile(spec.video)}
             muted={false}
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />

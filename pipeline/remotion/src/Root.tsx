@@ -1,7 +1,7 @@
 import React from 'react'
 import { Composition, type CalculateMetadataFunction } from 'remotion'
 import { Film } from './Film'
-import fallbackSpec from './generated/film'
+import fallbackSpec from './defaultFilm'
 import type { FilmSpec } from './types'
 
 /** 成片时长/画幅全部由 --props 里的 FilmSpec 决定，一次渲染一套参数。 */
