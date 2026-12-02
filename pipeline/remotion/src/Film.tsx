@@ -50,45 +50,61 @@ function Caption({ cue, time, theme }: { cue: FilmCue; time: number; theme: Film
     <div
       style={{
         position: 'absolute',
-        left: '10%',
-        right: '10%',
-        bottom: '9%',
+        left: '8%',
+        right: '8%',
+        bottom: '8.6%',
         display: 'flex',
-        flexWrap: 'wrap',
         justifyContent: 'center',
-        gap: 0,
-        fontSize: 46,
-        lineHeight: 1.32,
-        fontWeight: 650,
-        letterSpacing: '0.01em',
-        color: theme.foreground,
-        textAlign: 'center',
-        textShadow: '0 2px 18px rgba(0,0,0,0.55), 0 1px 2px rgba(0,0,0,0.7)',
+        pointerEvents: 'none',
       }}
     >
-      {words.map((word, index) => {
-        const spoken = index <= active
-        const current = index === active
-        // 中文逐字之间不能加空格，否则整句会被拆散；拉丁词才需要词间距。
-        const cjk = /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(word.text)
-        return (
-          <span
-            key={`${word.start}-${index}`}
-            style={{
-              display: 'inline-block',
-              marginRight: cjk ? 0 : '0.28em',
-              padding: current ? '0 0.08em' : 0,
-              borderRadius: 6,
-              color: current ? theme.background : theme.foreground,
-              background: current ? theme.accent : 'transparent',
-              opacity: spoken ? 1 : 0.78,
-              transform: current ? 'translateY(-1px)' : 'none',
-            }}
-          >
-            {word.text}
-          </span>
-        )
-      })}
+      {/* 字幕底片用主题色做成的胶囊块：浅色画面上不会出现「一条灰带」，
+          深色画面上又能把白字从背景里托出来。 */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          gap: 0,
+          maxWidth: '100%',
+          padding: '0.18em 0.7em 0.22em',
+          borderRadius: 16,
+          background: `color-mix(in srgb, ${theme.background} 84%, transparent)`,
+          boxShadow: '0 10px 30px rgba(0,0,0,0.28)',
+          fontSize: 46,
+          lineHeight: 1.34,
+          fontWeight: 650,
+          letterSpacing: '0.01em',
+          color: theme.foreground,
+          textAlign: 'center',
+          textShadow: '0 1px 3px rgba(0,0,0,0.55)',
+        }}
+      >
+        {words.map((word, index) => {
+          const spoken = index <= active
+          // 标点单独高亮会变成一块几乎没有字的色块，看起来像渲染坏了：标点跟随正文颜色。
+          const punctuation = /^[，。！？；：、,.!?;:'"“”‘’（）()《》—…-]+$/.test(word.text)
+          const current = index === active && !punctuation
+          // 中文逐字之间不能加空格，否则整句会被拆散；拉丁词才需要词间距。
+          const cjk = /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(word.text)
+          return (
+            <span
+              key={`${word.start}-${index}`}
+              style={{
+                display: 'inline-block',
+                marginRight: cjk ? 0 : '0.28em',
+                padding: current ? '0 0.08em' : 0,
+                borderRadius: 6,
+                color: current ? theme.background : theme.foreground,
+                background: current ? theme.accent : 'transparent',
+                opacity: spoken ? 1 : 0.78,
+              }}
+            >
+              {word.text}
+            </span>
+          )
+        })}
+      </div>
     </div>
   )
 }
@@ -255,20 +271,6 @@ export const Film: React.FC<FilmSpec> = (props) => {
 
       <IntroCard spec={spec} frame={frame} fps={fps} />
       {shot ? <TransitionSweep shot={shot} frame={frame} fps={fps} spec={spec} /> : null}
-      {/* 字幕带：浅色画面上白字会糊，垫一层很轻的底部渐变保证可读，不挡主体。 */}
-      {cue ? (
-        <div
-          style={{
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: '27%',
-            pointerEvents: 'none',
-            background: 'linear-gradient(to top, rgba(0,0,0,0.58), rgba(0,0,0,0.24) 55%, rgba(0,0,0,0))',
-          }}
-        />
-      ) : null}
       {cue ? <Caption cue={cue} time={time} theme={spec.theme} /> : null}
 
       <div
