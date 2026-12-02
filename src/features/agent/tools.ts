@@ -40,6 +40,7 @@ export type AgentToolName =
   | 'write_motion_project'
   | 'review_motion_project'
   | 'render_motion_project'
+  | 'run_animation_pipeline'
 
 export interface AgentToolCall {
   id?: string
@@ -79,6 +80,7 @@ export const AGENT_TOOL_NAMES: AgentToolName[] = [
   'write_motion_project',
   'review_motion_project',
   'render_motion_project',
+  'run_animation_pipeline',
 ]
 
 const TIMELINE_FENCE = /```onestep-timeline[ \t]*\r?\n([\s\S]*?)```/g

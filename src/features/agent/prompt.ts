@@ -4,7 +4,7 @@
  */
 import grillMeVideoSkill from '../../../skills/grill-me/SKILL.md?raw'
 import videoScriptSkill from '../../../skills/video-script/SKILL.md?raw'
-import { MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_SHOT_BRIEF_REQUIREMENTS } from './motionCraft'
+import { ANIMATION_PIPELINE_SOP, MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_SHOT_BRIEF_REQUIREMENTS } from './motionCraft'
 import type { ConversationMode, AutomationMode, CreativeEngineMode } from '@/stores/chatModeStore'
 
 /** Skill 文件带 YAML frontmatter，注入提示词时只取正文。 */
@@ -57,6 +57,8 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
       '- 用户说「改这一部分，同时整片用新模板重做」时，先把指定修改合并进新方案，再按新模板的说明与参考图重建全部镜头；不得只 patch 指定部分，也不得保留旧模板的镜头。',
       '- 动画使用 paused GSAP 时间轴并注册 window.__timelines，不自动 play()。时间轴 key 必须与根合成的 data-composition-id 完全一致（通常是 main），不要额外注册镜号别名，否则播放器找不到时间轴。用户确认出片后才 render_motion_project。',
       '- 写回后用 review_motion_project 复查字体、安全区、元素重叠/过近、对比度与运行时错误；只修正问题元素，不要重做整份工程。复查会顺带抓取真实画面帧检查成片问题（首帧空白、整镜静止、结尾空白），有这类问题时按提示改画面节奏，不要当成 lint 报错忽略。',
+      '',
+      ANIMATION_PIPELINE_SOP,
       '',
       MOTION_CRAFT_CONTRACT,
       '',
@@ -187,7 +189,8 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - import_motion_asset：把本轮上传的 Logo、截图、音视频从素材地址复制到工程，返回 assets/ 相对路径；写 HTML 前完成导入。
 - read_motion_project / write_motion_project：读取并写回工程源码。read 支持 offset/limit 分页和 query 关键字定位，工具结果过长只会返回带 truncated 标记的预览，不会给你半截 JSON；小改动一律用 write 的 mode=patch 替换原文，不要为了改一句文案重写整份文件。用户点选元素时上下文已带所属模块、画面位置、源码行号和原文片段：优先直接 patch，禁止再把整份工程读一遍。图片使用 <img src="assets/..."> 或 data-var-src 绑定，不把 Logo 交给 generate_image。
 - review_motion_project：用官方 HyperFrames check 复查字体、安全区、元素重叠/过近、对比度与运行时错误，并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白；按问题修改对应元素，不重写整份工程。
-- render_motion_project：用户确认出片后才渲染 MP4。渲染前会先抓真实帧做成片规范门禁，首帧空白 / 整镜静止 / 结尾空白会被拦下，先按提示修源码再渲染；只有用户明确要求跳过规范才传 force=true。
+- render_motion_project：把单镜工程渲染成 MP4 素材，用于检查或给流水线当输入；它本身不是整片交付。
+- run_animation_pipeline：整片必须走这条五阶段流水线（分镜 → Whisper 转写 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效）。提交全部镜头、时长、素材路径与字幕文案，返回 final.mp4、逐字稿、EDL 与自检报告。逐镜渲染完成后不要直接宣布完成，必须再跑流水线；AIGC 镜头也作为素材进入同一条链。
 - read_project / edit_timeline / update_plan / open_voice：通用项目、剪辑、规划与配音能力。上下文已有「当前任务计划」时，从第一个未完成步骤继续，不要重建计划。
 
 动画模式没有 generate_image、generate_video、generate_storyboard 或 open_3d。不要尝试用旧 onestep-tool 绕过；需要这些能力时说明应切换 AIGC 模式。

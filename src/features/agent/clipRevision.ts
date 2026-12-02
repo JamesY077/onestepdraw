@@ -259,5 +259,13 @@ export function buildLocalMotionRuntimePrompt(): string {
 \`\`\`
 - 一个工程只放一镜；禁止把多个镜号写进同一份工程。
 - 时间轴只认 live 工程，渲染出的 MP4 只用于导出，不要试图把 MP4 换上轨道。
-- 改完必须自己抓帧确认画面真的成立，不要只声称已完成。`
+- 改完必须自己抓帧确认画面真的成立，不要只声称已完成。
+
+整片交付走本地五阶段流水线，不要再把逐镜渲染当成成片：
+- 启动：POST ${base}/local/pipeline/start
+  {"title":"片名","subtitle":"副标题","shots":[{"id":"S01","duration":6,"source":"/绝对路径或 http 地址","caption":"字幕文案","label":"开场","transition":"flash"}],"grade":"auto","aspect_ratio":"16:9","resolution":"1080P"}
+- 查询：GET ${base}/local/pipeline/status?id=pipe_xxx（排队/执行/完成/失败与逐阶段 detail）
+- 取片：GET ${base}/local/pipeline/file?id=pipe_xxx&path=final.mp4；另有 transcript.json、edl.json、subtitles.srt、report.json
+- 素材没有现成 MP4 时，先用 /local/motion/render 把对应工程渲染出来，再把结果路径作为该镜 source。
+- 顺序固定：分镜 → Whisper 转写 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效；任何一步 degraded 都要在回复里说明，不能当完成。`
 }

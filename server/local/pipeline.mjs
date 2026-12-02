@@ -1,0 +1,869 @@
+#!/usr/bin/env node
+/**
+ * 动画成片流水线（5 个阶段，顺序固定）：
+ *
+ * 1. storyboard — HyperFrames 式分镜规范化，产出 storyboard.json / edl.json
+ * 2. transcribe — Whisper 转写，产出带时间戳的 transcript.json / subtitles.srt
+ * 3. rough      — video-use 规则的粗剪与自动调色，产出 rough.mp4
+ * 4. remotion   — 字幕 + 基础动画，产出 remotion-base.mp4
+ * 5. polish     — video-shotcraft 的动效与质感分层，产出 final.mp4
+ *
+ * 阶段之间只通过产物文件交接，任何一步失败都保留上一步成果，并把
+ * degraded / failed 写进 job.json，绝不静默跳过。
+ */
+
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  analyzeGrade,
+  concatSegments,
+  cuesToSrt,
+  cutSegment,
+  extractAudio,
+  extractAudioRange,
+  gradeFilterFromStats,
+  imageToClip,
+  motionProfile,
+  probeMedia,
+  resolveGrade,
+  resolveTool,
+  run,
+  solidClip,
+} from '../../pipeline/core/media.mjs'
+import { buildEdl, edlIssues, mapOutputToSource } from '../../pipeline/core/edl.mjs'
+import { buildFilmSpec, BASE_POLISH, SHOTCRAFT_POLISH } from '../../pipeline/core/film.mjs'
+import { normalizeStoryboard, fallbackCues } from '../../pipeline/core/storyboard.mjs'
+import { findMidWordCuts, parseWhisperJson } from '../../pipeline/core/transcript.mjs'
+import { bundledBrowserPath } from './motion.mjs'
+
+const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+
+export const PIPELINE_STAGES = [
+  { id: 'storyboard', name: '分镜规划（HyperFrames）' },
+  { id: 'transcribe', name: '语音转写（Whisper）' },
+  { id: 'rough', name: '自动粗剪与调色（video-use）' },
+  { id: 'remotion', name: '字幕与基础动画（Remotion）' },
+  { id: 'polish', name: '动效与质感优化（video-shotcraft）' },
+]
+
+const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi'])
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.bmp'])
+
+const safeId = (value) => (/^pipe_[A-Za-z0-9-]{6,40}$/.test(String(value || '')) ? String(value) : '')
+const round = (value) => Number(Number(value).toFixed(3))
+const nowIso = () => new Date().toISOString()
+
+class StageSkip extends Error {
+  constructor(message) {
+    super(message)
+    this.name = 'StageSkip'
+  }
+}
+
+/** ggml-small 完整大小；下载中断的残片只有前缀，直接跑会触发 rsets 断言。 */
+const WHISPER_MODEL_BYTES = {
+  'ggml-tiny.bin': 77704715,
+  'ggml-base.bin': 147951465,
+  'ggml-small.bin': 487601967,
+  'ggml-medium.bin': 1533774784,
+  'ggml-large-v3.bin': 3094623691,
+}
+
+/** 模型文件必须带 ggml 魔数，且不小于已知完整体积的 95%（防止把下载残片当成可用模型）。 */
+export function whisperModelUsable(file) {
+  if (!file || !fs.existsSync(file)) return false
+  try {
+    const stat = fs.statSync(file)
+    if (stat.size < 10 * 1024 * 1024) return false
+    const magic = Buffer.alloc(4)
+    const fd = fs.openSync(file, 'r')
+    fs.readSync(fd, magic, 0, 4, 0)
+    fs.closeSync(fd)
+    // ggml 文件魔数 0x67676d6c 按小端写出来是 "lmgg"。
+    if (magic.readUInt32LE(0) !== 0x67676d6c) return false
+    const expected = WHISPER_MODEL_BYTES[path.basename(file)]
+    if (expected && stat.size < expected * 0.95) return false
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson, sendFile, getServerUrl }) {
+  const pipelineRoot = path.join(dataDir, 'generated', 'pipeline')
+  const remotionRoot = path.join(rootDir, 'pipeline', 'remotion')
+  const jobs = new Map()
+  const queue = []
+  let pumping = false
+
+  fs.mkdirSync(pipelineRoot, { recursive: true })
+
+  const jobDir = (id) => path.join(pipelineRoot, safeId(id))
+  const jobFile = (id) => path.join(jobDir(id), 'job.json')
+
+  function ffmpegBin() {
+    return process.env.STEPFRAME_FFMPEG || resolveTool('ffmpeg', 'ffmpeg')
+  }
+  function ffprobeBin() {
+    return process.env.STEPFRAME_FFPROBE || resolveTool('ffprobe', 'ffprobe')
+  }
+
+  function whisperRuntime() {
+    const binaryCandidates = [
+      process.env.STEPFRAME_WHISPER_BIN,
+      path.join(rootDir, '.runtime', 'tools', 'whisper', 'bin', 'whisper-cli'),
+      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'whisper-cli') : '',
+      '/opt/homebrew/bin/whisper-cli',
+      '/usr/local/bin/whisper-cli',
+    ].filter(Boolean)
+    const modelCandidates = [
+      process.env.STEPFRAME_WHISPER_MODEL,
+      path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-small.bin'),
+      path.join(rootDir, '.runtime', 'whisper', 'models', 'ggml-base.bin'),
+      process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'ggml-small.bin') : '',
+    ].filter(Boolean)
+    const binary = binaryCandidates.find((file) => fs.existsSync(file)) || ''
+    const model = modelCandidates.find((file) => whisperModelUsable(file)) || ''
+    return { binary, model, ready: !!binary && !!model, modelNote: model ? '' : '模型缺失或不完整' }
+  }
+
+  function remotionRuntime() {
+    const cli = path.join(remotionRoot, 'node_modules', '@remotion', 'cli', 'remotion-cli.js')
+    const browser = process.env.REMOTION_BROWSER_EXECUTABLE || bundledBrowserPath({ rootDir }) || ''
+    return {
+      cli,
+      browser,
+      installed: fs.existsSync(cli),
+      ready: fs.existsSync(cli) && !!browser,
+    }
+  }
+
+  function runtimeReport() {
+    const whisper = whisperRuntime()
+    const remotion = remotionRuntime()
+    return {
+      ok: true,
+      ffmpeg: ffmpegBin(),
+      ffprobe: ffprobeBin(),
+      whisper: { ...whisper, model: whisper.model || '', binary: whisper.binary || '' },
+      remotion,
+      stages: PIPELINE_STAGES,
+    }
+  }
+
+  function readJob(id) {
+    const key = safeId(id)
+    if (!key) return null
+    if (jobs.has(key)) return jobs.get(key)
+    const file = jobFile(key)
+    if (!fs.existsSync(file)) return null
+    try {
+      const job = JSON.parse(fs.readFileSync(file, 'utf8'))
+      jobs.set(key, job)
+      return job
+    } catch {
+      return null
+    }
+  }
+
+  function saveJob(job) {
+    job.updatedAt = Date.now()
+    fs.mkdirSync(jobDir(job.id), { recursive: true })
+    fs.writeFileSync(jobFile(job.id), JSON.stringify(job, null, 2))
+    jobs.set(job.id, job)
+    return job
+  }
+
+  function snapshot(job) {
+    if (!job) return null
+    return {
+      id: job.id,
+      title: job.title,
+      status: job.status,
+      stage: job.stage,
+      stages: job.stages,
+      warnings: job.warnings || [],
+      outputs: job.outputs || {},
+      report: job.report,
+      error: job.error,
+      createdAt: job.createdAt,
+      updatedAt: job.updatedAt,
+    }
+  }
+
+  function stageOf(job, id) {
+    return job.stages.find((stage) => stage.id === id)
+  }
+
+  function beginStage(job, id) {
+    const stage = stageOf(job, id)
+    stage.status = 'running'
+    stage.startedAt = Date.now()
+    job.stage = id
+    saveJob(job)
+    return (patch = {}) => {
+      Object.assign(stage, patch)
+      if (patch.status && patch.status !== 'running') stage.finishedAt = Date.now()
+      saveJob(job)
+    }
+  }
+
+  async function materializeSource(job, value) {
+    const raw = String(value || '').trim()
+    if (!raw) return ''
+    // 绝对文件路径优先于「应用内地址」：/Users/... 不能被当成 http 路由。
+    if (path.isAbsolute(raw) && fs.existsSync(raw) && fs.statSync(raw).isFile()) return raw
+    const absoluteAppUrl = raw.startsWith('/') && !raw.startsWith('//') && getServerUrl
+      ? `${String(getServerUrl()).replace(/\/$/, '')}${raw}`
+      : ''
+    const fetchable = /^https?:\/\//i.test(raw) ? raw : absoluteAppUrl
+    if (fetchable) {
+      const target = path.join(jobDir(job.id), 'assets', `${crypto.createHash('sha1').update(fetchable).digest('hex').slice(0, 16)}${path.extname(new URL(fetchable).pathname).slice(0, 8) || '.bin'}`)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      if (!fs.existsSync(target) || fs.statSync(target).size === 0) {
+        const response = await fetch(fetchable, { signal: AbortSignal.timeout(180_000) })
+        if (!response.ok || !response.body) throw new Error(`素材下载失败（${response.status}）：${fetchable}`)
+        fs.writeFileSync(target, Buffer.from(await response.arrayBuffer()))
+      }
+      return target
+    }
+    if (raw.startsWith('file://')) {
+      const filePath = decodeURIComponent(new URL(raw).pathname)
+      if (fs.existsSync(filePath)) return filePath
+    }
+    const candidates = path.isAbsolute(raw)
+      ? [raw]
+      : [
+          path.resolve(jobDir(job.id), raw),
+          path.resolve(dataDir, raw),
+          path.resolve(rootDir, raw),
+          path.resolve(process.cwd(), raw),
+        ]
+    const found = candidates.find((file) => fs.existsSync(file) && fs.statSync(file).isFile())
+    if (!found) throw new Error(`找不到素材：${raw}`)
+    return found
+  }
+
+  function makeJob(body) {
+    const id = `pipe_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`
+    const job = {
+      id,
+      title: String(body?.title || '未命名动画').slice(0, 80),
+      status: 'queued',
+      stage: '',
+      stages: PIPELINE_STAGES.map((stage) => ({ ...stage, status: 'pending', detail: '' })),
+      warnings: [],
+      outputs: {},
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      request: {
+        ...body,
+        // 请求体里可能带完整分镜，单独存；job 里只留入口参数。
+        shots: undefined,
+      },
+    }
+    fs.mkdirSync(jobDir(id), { recursive: true })
+    return job
+  }
+
+  async function stageStoryboard(job, body) {
+    const done = beginStage(job, 'storyboard')
+    const storyboard = normalizeStoryboard(body)
+    job.warnings.push(...storyboard.warnings)
+
+    const shots = []
+    for (const shot of storyboard.shots) {
+      if (!shot.source) {
+        shots.push({ ...shot, sourceKind: 'none' })
+        continue
+      }
+      const file = await materializeSource(job, shot.source)
+      const ext = path.extname(file).toLowerCase()
+      const info = await probeMedia(file, { ffprobe: ffprobeBin() }).catch(() => null)
+      if (!info && VIDEO_EXT.has(ext)) {
+        throw new Error(`素材无法解码：${path.basename(file)}（${shot.id}）。请确认路径指向真实视频。`)
+      }
+      const kind = shot.sourceKind === 'image' || IMAGE_EXT.has(ext)
+        ? 'image'
+        : 'video'
+      if (!info && kind === 'image') {
+        // 图片没有时长，交给 imageToClip 决定。
+      }
+      shots.push({
+        ...shot,
+        source: file,
+        sourceKind: kind,
+        sourceDuration: info?.duration || 0,
+        sourceHasAudio: !!info?.hasAudio,
+      })
+    }
+
+    const resolved = { ...storyboard, shots }
+    const edl = buildEdl(resolved, { grade: String(body.grade || 'auto') })
+    const issues = edlIssues(edl)
+    job.storyboard = resolved
+    job.edl = edl
+    job.outputs.storyboard = 'storyboard.json'
+    job.outputs.edl = 'edl.json'
+    fs.writeFileSync(path.join(jobDir(job.id), 'storyboard.json'), JSON.stringify(resolved, null, 2))
+    fs.writeFileSync(path.join(jobDir(job.id), 'edl.json'), JSON.stringify(edl, null, 2))
+    done({
+      status: issues.length ? 'degraded' : 'done',
+      detail: `${shots.length} 镜 · ${resolved.duration}s · ${resolved.width}×${resolved.height}${issues.length ? ` · ${issues.join('；')}` : ''}`,
+    })
+    if (issues.length) job.warnings.push(...issues)
+  }
+
+  async function buildAudioBed(job, body) {
+    const storyboard = job.storyboard
+    const audioDir = path.join(jobDir(job.id), 'audio')
+    fs.mkdirSync(audioDir, { recursive: true })
+    const segments = []
+    let hasSpeech = false
+
+    const explicit = body.audio || body.voiceover || body.narrationFile
+    if (explicit) {
+      const source = await materializeSource(job, explicit)
+      const raw = path.join(audioDir, 'voice-raw.wav')
+      await extractAudio(source, raw, { ffmpeg: ffmpegBin() })
+      const bed = path.join(audioDir, 'timeline.wav')
+      await run(ffmpegBin(), [
+        '-y', '-hide_banner', '-nostats', '-loglevel', 'error',
+        '-i', raw,
+        '-t', storyboard.duration.toFixed(3),
+        '-af', `apad=whole_dur=${storyboard.duration.toFixed(3)}`,
+        '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le',
+        bed,
+      ])
+      hasSpeech = true
+      return { bed, hasSpeech, segments: [bed] }
+    }
+
+    for (const shot of storyboard.shots) {
+      const out = path.join(audioDir, `${shot.id}.wav`)
+      if (shot.source && shot.sourceKind !== 'image' && shot.sourceHasAudio) {
+        await extractAudioRange(shot.source, out, {
+          start: shot.sourceStart,
+          duration: shot.duration,
+          ffmpeg: ffmpegBin(),
+        })
+        hasSpeech = true
+      } else {
+        await extractAudioRange(null, out, { duration: shot.duration, ffmpeg: ffmpegBin() })
+      }
+      segments.push(out)
+    }
+
+    if (!hasSpeech) return { bed: '', hasSpeech: false, segments }
+    const bed = path.join(audioDir, 'timeline.wav')
+    const listFile = path.join(audioDir, 'audio-concat.txt')
+    fs.writeFileSync(listFile, segments.map((file) => `file '${file.replace(/'/g, "'\\''")}'`).join('\n') + '\n')
+    await run(ffmpegBin(), [
+      '-y', '-hide_banner', '-nostats', '-loglevel', 'error',
+      '-f', 'concat', '-safe', '0', '-i', listFile,
+      '-c', 'copy', bed,
+    ])
+    return { bed, hasSpeech, segments }
+  }
+
+  async function stageTranscribe(job, body) {
+    const done = beginStage(job, 'transcribe')
+    if (body.whisper === false) {
+      job.cues = fallbackCues(job.storyboard)
+      job.outputs.subtitles = writeSrt(job, job.cues)
+      done({ status: 'skipped', detail: '按要求跳过转写，字幕按分镜文案生成' })
+      return
+    }
+    const audio = await buildAudioBed(job, body)
+    job.audio = audio
+    if (!audio.hasSpeech) {
+      job.cues = fallbackCues(job.storyboard)
+      job.outputs.subtitles = writeSrt(job, job.cues)
+      done({ status: 'skipped', detail: '没有音轨，字幕按分镜文案兜底' })
+      return
+    }
+
+    const whisper = whisperRuntime()
+    if (!whisper.ready) {
+      job.cues = fallbackCues(job.storyboard)
+      job.outputs.subtitles = writeSrt(job, job.cues)
+      job.warnings.push('Whisper 未安装：已用分镜文案生成兜底字幕；运行 npm run setup:pipeline 可补齐。')
+      done({ status: 'degraded', detail: 'Whisper 未安装，字幕使用分镜文案兜底' })
+      return
+    }
+
+    const base = path.join(jobDir(job.id), 'transcript')
+    const started = Date.now()
+    try {
+      await run(
+        whisper.binary,
+        [
+          '-m', whisper.model,
+          '-f', audio.bed,
+          '-l', String(body.language || 'auto'),
+          '-oj', '-ojf', '-ml', '24', '-sow', '-np',
+          '-t', String(Math.max(2, Math.min(8, os.cpus().length || 4))),
+          '-of', base,
+        ],
+        { timeout: 45 * 60 * 1000 },
+      )
+      const raw = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
+      const parsed = parseWhisperJson(raw)
+      job.transcript = parsed
+      job.cues = parsed.cues.length ? parsed.cues : fallbackCues(job.storyboard)
+      job.outputs.transcript = 'transcript.json'
+      fs.writeFileSync(path.join(jobDir(job.id), 'transcript.json'), JSON.stringify(parsed, null, 2))
+      job.outputs.subtitles = writeSrt(job, job.cues)
+      const midWordCuts = findMidWordCuts(job.storyboard.shots, parsed.words)
+      if (midWordCuts.length) {
+        job.warnings.push(
+          ...midWordCuts.map((item) => `${item.shotId} 的切点 ${item.at}s 落在“${item.word}”中间，建议在分镜阶段挪到句读处`),
+        )
+      }
+      done({
+        status: 'done',
+        detail: `${parsed.cues.length} 条字幕 · ${parsed.words.length} 个词 · ${Math.round((Date.now() - started) / 1000)}s`,
+      })
+    } catch (error) {
+      job.cues = fallbackCues(job.storyboard)
+      job.outputs.subtitles = writeSrt(job, job.cues)
+      job.warnings.push(`Whisper 转写失败：${String(error?.message || error).slice(0, 300)}`)
+      done({ status: 'degraded', detail: `转写失败，已用分镜文案兜底：${String(error?.message || error).slice(0, 160)}` })
+    }
+  }
+
+  function writeSrt(job, cues) {
+    const name = 'subtitles.srt'
+    fs.writeFileSync(path.join(jobDir(job.id), name), cuesToSrt(cues), 'utf8')
+    return name
+  }
+
+  async function stageRough(job) {
+    const done = beginStage(job, 'rough')
+    const storyboard = job.storyboard
+    const clipsDir = path.join(jobDir(job.id), 'clips')
+    fs.mkdirSync(clipsDir, { recursive: true })
+    const segments = []
+    const grades = {}
+    let index = 0
+
+    for (const shot of storyboard.shots) {
+      index += 1
+      const label = `${String(index).padStart(2, '0')}-${shot.id}`
+      const clip = path.join(clipsDir, `${label}.mp4`)
+      let source = shot.source
+      let sourceKind = shot.sourceKind
+      if (sourceKind === 'image') {
+        const still = path.join(clipsDir, `${label}-still.mp4`)
+        await imageToClip(source, still, {
+          duration: shot.duration,
+          width: storyboard.width,
+          height: storyboard.height,
+          fps: storyboard.fps,
+          ffmpeg: ffmpegBin(),
+        })
+        source = still
+        sourceKind = 'video'
+      } else if (!source) {
+        await solidClip(clip, {
+          color: storyboard.theme.background,
+          duration: shot.duration,
+          width: storyboard.width,
+          height: storyboard.height,
+          fps: storyboard.fps,
+          ffmpeg: ffmpegBin(),
+        })
+        segments.push(clip)
+        continue
+      }
+
+      let grade = resolveGrade(job.edl.grade)
+      if (grade === '__AUTO__') {
+        const stats = await analyzeGrade(source, {
+          start: shot.sourceStart || 0,
+          duration: shot.duration,
+          ffmpeg: ffmpegBin(),
+          ffprobe: ffprobeBin(),
+        })
+        grade = gradeFilterFromStats(stats)
+        grades[shot.id] = { ...stats, filter: grade }
+      } else if (grade) {
+        grades[shot.id] = { filter: grade }
+      }
+
+      await cutSegment({
+        input: source,
+        output: clip,
+        start: shot.sourceStart || 0,
+        duration: shot.duration,
+        width: storyboard.width,
+        height: storyboard.height,
+        fps: storyboard.fps,
+        grade,
+        hasAudio: sourceKind === 'video' ? shot.sourceHasAudio === true : false,
+        ffmpeg: ffmpegBin(),
+      })
+      segments.push(clip)
+    }
+
+    const rough = path.join(jobDir(job.id), 'rough.mp4')
+    await concatSegments(segments, rough, { ffmpeg: ffmpegBin(), workDir: clipsDir })
+    job.rough = rough
+    job.grades = grades
+    job.outputs.rough = 'rough.mp4'
+    const info = await probeMedia(rough, { ffprobe: ffprobeBin() }).catch(() => null)
+    done({
+      status: 'done',
+      detail: `${segments.length} 段 · ${info?.duration?.toFixed(2) || storyboard.duration}s · 调色 ${Object.keys(grades).length} 镜`,
+    })
+  }
+
+  function remotionEnv() {
+    const env = { ...process.env }
+    if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'
+    env.REMOTION_DISABLE_TELEMETRY = '1'
+    return env
+  }
+
+  async function renderRemotion(job, spec, name, { crf = 20, still = false } = {}) {
+    const runtime = remotionRuntime()
+    if (!runtime.installed) {
+      throw new StageSkip('Remotion 渲染器未安装：先运行 npm run setup:pipeline')
+    }
+    const publicDir = path.join(remotionRoot, 'public')
+    fs.mkdirSync(publicDir, { recursive: true })
+    if (spec.video && job.rough) {
+      const videoName = `film-${job.id}.mp4`
+      fs.copyFileSync(job.rough, path.join(publicDir, videoName))
+      spec = { ...spec, video: videoName }
+    }
+    const propsFile = path.join(jobDir(job.id), `${name}.json`)
+    fs.writeFileSync(propsFile, JSON.stringify(spec, null, 2))
+    const outFile = path.join(jobDir(job.id), `${name}.mp4`)
+    const args = [
+      runtime.cli,
+      'render',
+      path.join(remotionRoot, 'src', 'index.ts'),
+      'Film',
+      outFile,
+      `--props=${propsFile}`,
+      `--codec=h264`,
+      `--crf=${crf}`,
+      '--concurrency=2',
+      '--log=error',
+    ]
+    if (runtime.browser) args.push(`--browser-executable=${runtime.browser}`)
+    try {
+      // Remotion 以 cwd 作为项目根：public/ 与 out/ 都相对它解析。
+      await run(process.execPath, args, { timeout: 45 * 60 * 1000, env: remotionEnv(), cwd: remotionRoot })
+    } finally {
+      if (spec.video && job.rough) {
+        try {
+          fs.unlinkSync(path.join(publicDir, spec.video))
+        } catch {
+          // 清理失败不影响成片。
+        }
+      }
+    }
+    return { file: outFile, spec }
+  }
+
+  async function stageRemotion(job, body) {
+    const done = beginStage(job, 'remotion')
+    const storyboard = job.storyboard
+    const spec = buildFilmSpec(storyboard, job.cues, {
+      video: job.rough ? 'film-source.mp4' : undefined,
+      polish: { ...BASE_POLISH },
+      title: body.title,
+      subtitle: body.subtitle,
+    })
+    try {
+      const result = await renderRemotion(job, spec, 'remotion-base', { crf: 22 })
+      job.outputs.remotion = 'remotion-base.mp4'
+      job.baseSpec = result.spec
+      done({ status: 'done', detail: `字幕 ${spec.cues.length} 条 · 基础动画已渲染` })
+    } catch (error) {
+      if (!(error instanceof StageSkip)) {
+        job.warnings.push(`Remotion 渲染失败：${String(error?.message || error).slice(0, 400)}`)
+        done({ status: 'failed', detail: String(error?.message || error).slice(0, 400) })
+        return
+      }
+      // 没有渲染器时保住粗剪：直接把 rough 当成交付底片，并补烧字幕。
+      const fallback = path.join(jobDir(job.id), 'remotion-base.mp4')
+      if (job.rough) {
+        const srt = path.join(jobDir(job.id), job.outputs.subtitles || 'subtitles.srt')
+        if (fs.existsSync(srt) && (job.cues || []).length) {
+          const { burnSubtitles } = await import('../../pipeline/core/media.mjs')
+          await burnSubtitles(job.rough, srt, fallback, { ffmpeg: ffmpegBin() }).catch(() => {
+            fs.copyFileSync(job.rough, fallback)
+          })
+        } else {
+          fs.copyFileSync(job.rough, fallback)
+        }
+        job.outputs.remotion = 'remotion-base.mp4'
+      }
+      job.warnings.push(error.message)
+      done({ status: 'degraded', detail: `${error.message}（已用粗剪 + 烧字幕交付）` })
+    }
+  }
+
+  async function stagePolish(job, body) {
+    const done = beginStage(job, 'polish')
+    const storyboard = job.storyboard
+    const requested = body.polish || {}
+    const polish = {
+      ...SHOTCRAFT_POLISH,
+      ...requested,
+      recipes: Array.isArray(requested.recipes) && requested.recipes.length
+        ? requested.recipes
+        : SHOTCRAFT_POLISH.recipes,
+    }
+    const spec = buildFilmSpec(storyboard, job.cues, {
+      video: job.rough ? 'film-source.mp4' : undefined,
+      polish,
+      title: body.title,
+      subtitle: body.subtitle,
+    })
+
+    if (!remotionRuntime().installed) {
+      // 降级链：Remotion 不可用时，交付上一步的 remotion-base（或 rough）。
+      const source = job.outputs.remotion
+        ? path.join(jobDir(job.id), job.outputs.remotion)
+        : path.join(jobDir(job.id), 'remotion-base.mp4')
+      if (fs.existsSync(source)) {
+        fs.copyFileSync(source, path.join(jobDir(job.id), 'final.mp4'))
+        job.outputs.final = 'final.mp4'
+        job.warnings.push('video-shotcraft 动效层未执行：Remotion 渲染器不可用，已交付基础版。')
+        await finalizeReport(job)
+        done({ status: 'degraded', detail: '动效层跳过，交付基础版' })
+      } else {
+        done({ status: 'skipped', detail: '没有可交付的成片' })
+      }
+      return
+    }
+
+    try {
+      const result = await renderRemotion(job, spec, 'final', { crf: 19 })
+      job.outputs.final = 'final.mp4'
+      job.finalSpec = result.spec
+      job.outputs.subtitles = job.outputs.subtitles || writeSrt(job, job.cues || [])
+      const report = await finalizeReport(job)
+      done({
+        status: 'done',
+        detail: `动效 ${polish.recipes.length} 项 · ${report.duration.toFixed(2)}s${report.static ? ' · 画面偏静止' : ''}`,
+      })
+    } catch (error) {
+      job.warnings.push(`动效层渲染失败：${String(error?.message || error).slice(0, 400)}`)
+      const fallback = job.outputs.remotion ? path.join(jobDir(job.id), job.outputs.remotion) : ''
+      if (fallback && fs.existsSync(fallback)) {
+        fs.copyFileSync(fallback, path.join(jobDir(job.id), 'final.mp4'))
+        job.outputs.final = 'final.mp4'
+        await finalizeReport(job)
+        done({ status: 'degraded', detail: '动效层失败，已交付基础版' })
+      } else {
+        done({ status: 'failed', detail: String(error?.message || error).slice(0, 400) })
+      }
+    }
+  }
+
+  async function finalizeReport(job) {
+    const file = path.join(jobDir(job.id), job.outputs.final || 'final.mp4')
+    if (!fs.existsSync(file)) throw new Error('成片不存在')
+    const info = await probeMedia(file, { ffprobe: ffprobeBin() })
+    const motion = await motionProfile(file, info.duration, { ffmpeg: ffmpegBin() })
+    const cues = job.cues || []
+    const issues = []
+    if (Math.abs(info.duration - job.storyboard.duration) > 0.35) {
+      issues.push(`成片 ${info.duration.toFixed(2)}s 与分镜 ${job.storyboard.duration}s 不一致`)
+    }
+    if (!info.hasAudio) issues.push('成片没有音轨')
+    if (motion.static) issues.push(`成片接近静止（最大帧差 ${motion.maxDelta}）`)
+    if (!cues.length) issues.push('没有任何字幕')
+    const report = {
+      file: path.basename(file),
+      duration: Number(info.duration.toFixed(2)),
+      width: info.width,
+      height: info.height,
+      fps: info.fps,
+      hasAudio: info.hasAudio,
+      cueCount: cues.length,
+      wordCount: cues.reduce((sum, cue) => sum + (cue.words?.length || 0), 0),
+      motion,
+      grade: job.grades || {},
+      recipes: job.finalSpec?.polish?.recipes || [],
+      issues,
+    }
+    job.report = report
+    job.outputs.report = 'report.json'
+    fs.writeFileSync(path.join(jobDir(job.id), 'report.json'), JSON.stringify(report, null, 2))
+    return report
+  }
+
+  async function runJob(job, body) {
+    job.status = 'running'
+    saveJob(job)
+    try {
+      await stageStoryboard(job, body)
+      await stageTranscribe(job, body)
+      await stageRough(job)
+      await stageRemotion(job, body)
+      await stagePolish(job, body)
+      job.status = job.stages.some((stage) => stage.status === 'failed') ? 'failed' : 'done'
+      job.stage = ''
+      if (!job.outputs.final && job.outputs.remotion) job.outputs.final = job.outputs.remotion
+      saveJob(job)
+    } catch (error) {
+      const stage = job.stages.find((item) => item.status === 'running')
+      if (stage) {
+        stage.status = 'failed'
+        stage.detail = String(error?.message || error).slice(0, 500)
+        stage.finishedAt = Date.now()
+      }
+      job.status = 'failed'
+      job.error = String(error?.message || error).slice(0, 1000)
+      saveJob(job)
+    }
+  }
+
+  function enqueue(job, body) {
+    queue.push(() => runJob(job, body))
+    if (pumping) return
+    pumping = true
+    void (async () => {
+      while (queue.length) {
+        const task = queue.shift()
+        try {
+          await task()
+        } catch (error) {
+          // runJob 自己兜底；这里只防止队列被单个异常打断。
+          console.error('[pipeline]', error)
+        }
+      }
+      pumping = false
+    })()
+  }
+
+  async function handle(req, res) {
+    const url = new URL(req.url || '/', 'http://127.0.0.1')
+    const pathname = url.pathname
+    const readBody = () =>
+      new Promise((resolve, reject) => {
+        let raw = ''
+        req.on('data', (chunk) => {
+          raw += chunk
+          if (raw.length > 40_000_000) reject(new Error('请求体过大'))
+        })
+        req.on('end', () => {
+          try {
+            resolve(raw ? JSON.parse(raw) : {})
+          } catch {
+            reject(new Error('请求体不是合法 JSON'))
+          }
+        })
+        req.on('error', reject)
+      })
+
+    if (pathname === '/local/pipeline/runtime' && req.method === 'GET') {
+      sendJson(res, 200, runtimeReport())
+      return
+    }
+
+    if (pathname === '/local/pipeline/list' && req.method === 'GET') {
+      const list = fs
+        .readdirSync(pipelineRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && entry.name.startsWith('pipe_'))
+        .map((entry) => snapshot(readJob(entry.name)))
+        .filter(Boolean)
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, 50)
+      sendJson(res, 200, { ok: true, jobs: list })
+      return
+    }
+
+    if (pathname === '/local/pipeline/start' && req.method === 'POST') {
+      const body = await readBody()
+      const job = makeJob(body)
+      saveJob(job)
+      enqueue(job, body)
+      sendJson(res, 200, { ok: true, id: job.id, job: snapshot(job) })
+      return
+    }
+
+    if (pathname === '/local/pipeline/status' && req.method === 'GET') {
+      const job = readJob(url.searchParams.get('id') || '')
+      if (!job) {
+        sendJson(res, 404, { ok: false, error: '找不到这条流水线任务' })
+        return
+      }
+      sendJson(res, 200, { ok: true, job: snapshot(job) })
+      return
+    }
+
+    if (pathname === '/local/pipeline/trace' && req.method === 'GET') {
+      const job = readJob(url.searchParams.get('id') || '')
+      if (!job?.edl) {
+        sendJson(res, 404, { ok: false, error: '还没有可追溯的 EDL' })
+        return
+      }
+      sendJson(res, 200, {
+        ok: true,
+        trace: mapOutputToSource(job.edl, Number(url.searchParams.get('time') || 0)),
+      })
+      return
+    }
+
+    if (pathname === '/local/pipeline/file' && req.method === 'GET') {
+      const job = readJob(url.searchParams.get('id') || '')
+      if (!job) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('Not Found')
+        return
+      }
+      const base = jobDir(job.id)
+      const relative = String(url.searchParams.get('path') || 'final.mp4').replace(/\\/g, '/').replace(/^\/+/, '')
+      if (!relative || relative.split('/').some((part) => !part || part === '.' || part === '..')) {
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('Bad Request')
+        return
+      }
+      const target = path.resolve(base, relative)
+      if (!target.startsWith(base + path.sep) || !fs.existsSync(target) || !fs.statSync(target).isFile()) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('Not Found')
+        return
+      }
+      const stat = fs.statSync(target)
+      const range = String(req.headers.range || '')
+      const type = target.endsWith('.mp4') ? 'video/mp4' : target.endsWith('.srt') ? 'text/plain; charset=utf-8' : 'application/octet-stream'
+      if (range.startsWith('bytes=')) {
+        const [fromRaw, toRaw] = range.replace('bytes=', '').split('-')
+        const start = Math.max(0, Number(fromRaw) || 0)
+        const end = Math.min(stat.size - 1, Number(toRaw) || stat.size - 1)
+        res.writeHead(206, {
+          'Content-Type': type,
+          'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': end - start + 1,
+          'Cache-Control': 'no-store',
+        })
+        fs.createReadStream(target, { start, end }).pipe(res)
+        return
+      }
+      res.writeHead(200, {
+        'Content-Type': type,
+        'Content-Length': stat.size,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-store',
+      })
+      fs.createReadStream(target).pipe(res)
+      return
+    }
+
+    sendJson(res, 404, { ok: false, error: '未知的流水线接口' })
+  }
+
+  return { handle, runtimeReport, PIPELINE_STAGES }
+}

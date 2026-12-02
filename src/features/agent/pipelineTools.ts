@@ -1,0 +1,145 @@
+/**
+ * 动画成片流水线工具：一次提交，宿主按 1→5 执行，返回成片与自检报告。
+ */
+
+import { getPipelineJob, pipelineFileUrl, startAnimationPipeline, type AnimationPipelineInput, type PipelineJob } from '@/api/pipeline'
+import { useEditProjectStore } from '@/stores/editProjectStore'
+import type { AgentToolCall } from './tools'
+import type { AgentConversation } from '@/types/agent'
+
+const POLL_MS = 2000
+/** 长片渲染可能超过半小时；超时后保留任务 id，用户可以继续查。 */
+const MAX_WAIT_MS = 45 * 60 * 1000
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function stageSummary(job: PipelineJob) {
+  return job.stages.map((stage) => ({
+    id: stage.id,
+    name: stage.name,
+    status: stage.status,
+    detail: stage.detail,
+  }))
+}
+
+function normalizeShots(value: unknown) {
+  const list = Array.isArray(value) ? value : []
+  return list.slice(0, 32).map((raw: any, index: number) => ({
+    id: String(raw?.id || `S${String(index + 1).padStart(2, '0')}`).slice(0, 24),
+    duration: Math.max(1, Math.min(60, Number(raw?.duration) || 4)),
+    source: raw?.source ? String(raw.source) : undefined,
+    sourceStart: Number.isFinite(Number(raw?.sourceStart)) ? Number(raw.sourceStart) : undefined,
+    sourceKind: ['video', 'image', 'motion'].includes(raw?.sourceKind) ? raw.sourceKind : undefined,
+    caption: raw?.caption ? String(raw.caption).slice(0, 200) : undefined,
+    label: raw?.label ? String(raw.label).slice(0, 40) : undefined,
+    transition: ['flash', 'wipe', 'none'].includes(raw?.transition) ? raw.transition : undefined,
+    prompt: raw?.prompt ? String(raw.prompt).slice(0, 1200) : undefined,
+  }))
+}
+
+export function pipelineInputFromArgs(args: Record<string, unknown>): AnimationPipelineInput {
+  const shots = normalizeShots(args.shots)
+  if (!shots.length) throw new Error('run_animation_pipeline 需要至少 1 个镜头（shots）。')
+  const polish = args.polish && typeof args.polish === 'object' ? (args.polish as any) : undefined
+  return {
+    title: String(args.title || '未命名动画').slice(0, 80),
+    subtitle: args.subtitle ? String(args.subtitle).slice(0, 160) : undefined,
+    shots,
+    audio: args.audio ? String(args.audio) : undefined,
+    language: args.language ? String(args.language) : undefined,
+    grade: ['auto', 'subtle', 'neutral_punch', 'warm_cinematic', 'none'].includes(String(args.grade))
+      ? (args.grade as AnimationPipelineInput['grade'])
+      : 'auto',
+    aspect_ratio: ['16:9', '9:16', '1:1'].includes(String(args.aspect_ratio))
+      ? (args.aspect_ratio as AnimationPipelineInput['aspect_ratio'])
+      : '16:9',
+    resolution: ['768P', '1080P', '2K'].includes(String(args.resolution).toUpperCase())
+      ? (String(args.resolution).toUpperCase() as AnimationPipelineInput['resolution'])
+      : '1080P',
+    fps: Number(args.fps) || 30,
+    whisper: args.whisper !== false,
+    polish: polish
+      ? {
+          recipes: Array.isArray(polish.recipes) ? polish.recipes.map(String).slice(0, 12) : undefined,
+          grain: Number.isFinite(Number(polish.grain)) ? Number(polish.grain) : undefined,
+          vignette: Number.isFinite(Number(polish.vignette)) ? Number(polish.vignette) : undefined,
+          camera: Number.isFinite(Number(polish.camera)) ? Number(polish.camera) : undefined,
+          lightSweep: typeof polish.lightSweep === 'boolean' ? polish.lightSweep : undefined,
+          flashCuts: typeof polish.flashCuts === 'boolean' ? polish.flashCuts : undefined,
+        }
+      : undefined,
+  }
+}
+
+export async function executePipelineTool(
+  call: AgentToolCall,
+  conversation: AgentConversation,
+): Promise<unknown> {
+  if (call.name !== 'run_animation_pipeline') throw new Error(`未知的流水线工具：${call.name}`)
+  const input = pipelineInputFromArgs(call.args)
+  const started = await startAnimationPipeline(input)
+  let job = started.job
+  const deadline = Date.now() + MAX_WAIT_MS
+  while ((job.status === 'queued' || job.status === 'running') && Date.now() < deadline) {
+    await sleep(POLL_MS)
+    job = await getPipelineJob(started.id)
+  }
+
+  if (job.status === 'queued' || job.status === 'running') {
+    return {
+      ok: false,
+      pending: true,
+      id: started.id,
+      stages: stageSummary(job),
+      message: `流水线仍在执行（当前：${job.stage || '排队'}）。用 /local/pipeline/status?id=${started.id} 继续查询，不要重新起一条任务。`,
+    }
+  }
+  if (job.status === 'failed') {
+    const failed = job.stages.find((stage) => stage.status === 'failed')
+    throw new Error(
+      `流水线失败于「${failed?.name || job.stage || '未知阶段'}」：${failed?.detail || job.error || '未知错误'}`,
+    )
+  }
+
+  const finalFile = job.outputs.final || job.outputs.remotion || job.outputs.rough || ''
+  const finalUrl = finalFile ? pipelineFileUrl(started.id, finalFile) : ''
+  let attached = false
+  if (call.args.attach !== false && finalUrl && conversation.projectId) {
+    const projects = useEditProjectStore()
+    const clip = projects.appendAsset(conversation.projectId, {
+      name: `${input.title} · 成片`.slice(0, 40),
+      kind: 'video',
+      url: finalUrl,
+      duration: job.report?.duration || undefined,
+      source: 'chat',
+    }, { duration: job.report?.duration || undefined })
+    attached = !!clip
+  }
+
+  const degraded = job.stages.filter((stage) => stage.status === 'degraded' || stage.status === 'skipped')
+  return {
+    ok: true,
+    id: started.id,
+    status: job.status,
+    finalUrl,
+    attached,
+    files: job.outputs,
+    stages: stageSummary(job),
+    report: job.report,
+    warnings: job.warnings,
+    message: [
+      `成片已生成：${finalUrl || '（没有可交付文件）'}`,
+      job.report
+        ? `自检：${job.report.duration}s · ${job.report.width}×${job.report.height} · 字幕 ${job.report.cueCount} 条 · ${
+            job.report.motion.static ? '画面偏静止' : `帧差 ${job.report.motion.maxDelta}`
+          }`
+        : '',
+      degraded.length
+        ? `注意：${degraded.map((stage) => `${stage.name}=${stage.status}（${stage.detail}）`).join('；')}`
+        : '',
+      job.report?.issues?.length ? `未达标：${job.report.issues.join('；')}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+  }
+}

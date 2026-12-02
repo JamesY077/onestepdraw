@@ -1,0 +1,21 @@
+{
+  "name": "stepframe-animation-remotion",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Stepframe 动画成片流水线的 Remotion 渲染层（字幕 + 基础动画 + 动效优化）",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts Film out/film.mp4 --codec=h264 --crf=20 --concurrency=2",
+    "still": "remotion still src/index.ts Film out/frame.png"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.548",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.548"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "typescript": "^5.9.0"
+  }
+}

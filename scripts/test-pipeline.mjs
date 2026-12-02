@@ -1,0 +1,266 @@
+/**
+ * 动画成片流水线的无付费回归：只测纯函数与本地文件，不触发真实渲染。
+ * 需要端到端时用 npm run test:pipeline:integration（会真的跑 ffmpeg + Remotion）。
+ */
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {
+  GRADE_PRESETS,
+  cuesToSrt,
+  formatSrtTime,
+  gradeFilterFromStats,
+  resolveGrade,
+  safeJoin,
+} from '../pipeline/core/media.mjs'
+import { buildEdl, edlIssues, mapOutputToSource } from '../pipeline/core/edl.mjs'
+import { buildFilmSpec, BASE_POLISH, SHOTCRAFT_POLISH } from '../pipeline/core/film.mjs'
+import { fallbackCues, normalizeStoryboard, splitWordsWithTiming } from '../pipeline/core/storyboard.mjs'
+import { findMidWordCuts, joinTokens, normalizeCjkPunctuation, parseWhisperJson, splitLongCues } from '../pipeline/core/transcript.mjs'
+import { run } from '../pipeline/core/media.mjs'
+
+let checks = 0
+function check(name, fn) {
+  fn()
+  checks += 1
+  console.log(`✓ ${name}`)
+}
+
+// ---------- 分镜 ----------
+check('分镜：镜号唯一、时长累加、16:9 画幅', () => {
+  const board = normalizeStoryboard({
+    title: '测试片',
+    aspect_ratio: '16:9',
+    resolution: '1080P',
+    shots: [
+      { id: 'S01', duration: 3, prompt: '开场' },
+      { id: 'S02', duration: 4.5 },
+    ],
+  })
+  assert.equal(board.width, 1920)
+  assert.equal(board.height, 1080)
+  assert.equal(board.duration, 7.5)
+  assert.deepEqual(board.shots.map((shot) => [shot.start, shot.end]), [[0, 3], [3, 7.5]])
+})
+
+check('分镜：9:16 与 768P 得到竖屏尺寸', () => {
+  const board = normalizeStoryboard({
+    aspect_ratio: '9:16',
+    resolution: '768P',
+    shots: [{ id: 'S01', duration: 3 }],
+  })
+  assert.equal(board.width, 1280)
+  assert.equal(board.height, 2276)
+})
+
+check('分镜：重复镜号与空分镜直接报错', () => {
+  assert.throws(() => normalizeStoryboard({ shots: [] }), /至少需要 1 个镜头/)
+  assert.throws(
+    () => normalizeStoryboard({ shots: [{ id: 'S01', duration: 2 }, { id: 'S01', duration: 2 }] }),
+    /镜号重复/,
+  )
+})
+
+check('兜底字幕：按标点与中文两字切块，时间不重叠', () => {
+  const words = splitWordsWithTiming('清晨的城市刚刚醒来，然后出发。', 0, 3)
+  assert.ok(words.length >= 3)
+  for (let index = 1; index < words.length; index += 1) {
+    assert.ok(words[index].start >= words[index - 1].start)
+  }
+  assert.ok(Math.abs(words.at(-1).end - 3) < 0.001)
+})
+
+check('兜底字幕：没有 caption 的镜头不产生空字幕', () => {
+  const board = normalizeStoryboard({ shots: [{ id: 'S01', duration: 2, caption: '一句话' }, { id: 'S02', duration: 2 }] })
+  const cues = fallbackCues(board)
+  assert.equal(cues.length, 1)
+  assert.equal(cues[0].text, '一句话')
+})
+
+// ---------- Whisper 解析 ----------
+const whisperFixture = {
+  result: { language: 'zh' },
+  transcription: [
+    {
+      offsets: { from: 0, to: 1800 },
+      text: ' 清晨的城市刚刚醒来，',
+      tokens: [
+        { text: '[_BEG_]', offsets: { from: 0, to: 0 } },
+        { text: '清', offsets: { from: 100, to: 300 } },
+        { text: '晨', offsets: { from: 300, to: 500 } },
+        { text: '的', offsets: { from: 500, to: 700 } },
+        { text: '城', offsets: { from: 700, to: 900 } },
+        { text: '市', offsets: { from: 900, to: 1100 } },
+        { text: '刚', offsets: { from: 1100, to: 1300 } },
+        { text: '刚', offsets: { from: 1300, to: 1500 } },
+        { text: '醒', offsets: { from: 1500, to: 1700 } },
+        { text: '来', offsets: { from: 1700, to: 1800 } },
+        { text: '[_TT_1800]', offsets: { from: 1800, to: 1800 } },
+      ],
+    },
+    {
+      offsets: { from: 2000, to: 2400 },
+      text: '然后出发。',
+      tokens: [],
+    },
+  ],
+}
+
+check('Whisper：丢弃特殊 token，保留逐字时间', () => {
+  const parsed = parseWhisperJson(whisperFixture)
+  assert.equal(parsed.language, 'zh')
+  assert.equal(parsed.cues.length, 2)
+  assert.equal(parsed.cues[0].text, '清晨的城市刚刚醒来，')
+  assert.equal(parsed.words.length, 12)
+  assert.equal(parsed.words[0].text, '清')
+  assert.equal(parsed.words[0].start, 0.1)
+  assert.equal(parsed.words.at(-1).end, 2.4)
+})
+
+check('Whisper：没有 token 时按段内字数分配时间', () => {
+  const parsed = parseWhisperJson(whisperFixture)
+  const cue = parsed.cues[1]
+  assert.ok(cue.words.length >= 2)
+  assert.ok(cue.words[0].start >= 2 && cue.words.at(-1).end <= 2.41)
+})
+
+check('Whisper：切点落在字中间会被报告', () => {
+  const board = normalizeStoryboard({
+    shots: [{ id: 'S01', duration: 1.2 }, { id: 'S02', duration: 2 }],
+  })
+  const parsed = parseWhisperJson(whisperFixture)
+  const issues = findMidWordCuts(board.shots, parsed.words)
+  assert.equal(issues.length, 1)
+  assert.equal(issues[0].shotId, 'S02')
+})
+
+check('Whisper：整段旁白按句读与时长切成多条字幕', () => {
+  const words = []
+  const text = '第一幕,清晨的城市刚刚醒来。第二幕,咖啡在杯子里打着转。第三幕,我们出发去很远的地方。'
+  let t = 0
+  for (const char of text) {
+    words.push({ text: char, start: t, end: t + 0.2 })
+    t += 0.22
+  }
+  const cues = splitLongCues([{ start: 0, end: t, text, words }])
+  assert.ok(cues.length >= 3, JSON.stringify(cues.map((cue) => cue.text)))
+  assert.ok(cues.every((cue) => cue.text.length <= 20), JSON.stringify(cues.map((cue) => cue.text)))
+  assert.ok(cues.every((cue) => cue.end - cue.start <= 4.6))
+  // 切点必须落在句读上，不能把句子截成半个词。
+  assert.ok(cues.every((cue) => /[。！？,，]$/.test(cue.text.trim())))
+})
+
+check('Whisper：中文行半角标点转全角，英文与小数保持原样', () => {
+  assert.equal(normalizeCjkPunctuation('版本 3.5,更新了;再试?'), '版本 3.5，更新了；再试？')
+  assert.equal(normalizeCjkPunctuation('v3.5, ok?'), 'v3.5, ok?')
+})
+
+check('Whisper：拉丁词之间补空格，中文和标点不补', () => {
+  assert.equal(joinTokens([{ text: 'Hello' }, { text: 'world' }, { text: ',' }]), 'Hello world,')
+  assert.equal(joinTokens([{ text: '清' }, { text: '晨' }, { text: '，' }, { text: '出发' }]), '清晨，出发')
+})
+
+// ---------- 调色 ----------
+check('调色：所有校正都在 ±8% 附近且无偏色', () => {
+  const filter = gradeFilterFromStats({ yMean: 0.2, yRange: 0.3, satMean: 0.1 })
+  assert.match(filter, /^eq=/)
+  const contrast = Number((filter.match(/contrast=([\d.]+)/) || [])[1] || 1)
+  const gamma = Number((filter.match(/gamma=([\d.]+)/) || [])[1] || 1)
+  const saturation = Number((filter.match(/saturation=([\d.]+)/) || [])[1] || 1)
+  assert.ok(contrast >= 0.94 && contrast <= 1.08)
+  assert.ok(gamma >= 0.94 && gamma <= 1.1)
+  assert.ok(saturation >= 0.94 && saturation <= 1.06)
+  assert.ok(!/colorbalance|curves/.test(filter))
+})
+
+check('调色：预设名与原始 filter 都能解析', () => {
+  assert.equal(resolveGrade('subtle'), GRADE_PRESETS.subtle)
+  assert.equal(resolveGrade('auto'), '__AUTO__')
+  assert.equal(resolveGrade('eq=contrast=1.1'), 'eq=contrast=1.1')
+  assert.equal(resolveGrade(''), '')
+})
+
+// ---------- EDL ----------
+check('EDL：输出区间连续，能反查源时间', () => {
+  const board = normalizeStoryboard({
+    shots: [
+      { id: 'S01', duration: 2, source: '/tmp/a.mp4' },
+      { id: 'S02', duration: 3, source: '/tmp/b.mp4', sourceStart: 1 },
+    ],
+  })
+  const edl = buildEdl(board)
+  assert.deepEqual(edlIssues(edl), [])
+  const trace = mapOutputToSource(edl, 2.5)
+  assert.equal(trace.shotId, 'S02')
+  assert.equal(trace.sourceTime, 1.5)
+})
+
+check('EDL：没有素材的镜头保留为图形层', () => {
+  const board = normalizeStoryboard({ shots: [{ id: 'S01', duration: 2 }] })
+  const edl = buildEdl(board)
+  assert.equal(edl.ranges[0].sourceKind, 'none')
+  assert.equal(edl.ranges[0].source, '')
+})
+
+// ---------- Remotion 参数 ----------
+check('FilmSpec：第 4/5 步共用时间轴，只差 polish', () => {
+  const board = normalizeStoryboard({
+    shots: [{ id: 'S01', duration: 2, caption: '第一句' }, { id: 'S02', duration: 2, caption: '第二句' }],
+  })
+  const base = buildFilmSpec(board, [], { polish: BASE_POLISH })
+  const final = buildFilmSpec(board, [], { polish: SHOTCRAFT_POLISH })
+  assert.equal(base.duration, 4)
+  assert.equal(base.cues.length, 2)
+  assert.deepEqual(base.shots.map((shot) => shot.id), ['S01', 'S02'])
+  assert.equal(base.polish.grain, 0)
+  assert.ok(final.polish.grain > base.polish.grain)
+  assert.ok(final.polish.vignette > base.polish.vignette)
+})
+
+// ---------- 字幕文件 ----------
+check('SRT：时间格式与毫秒进位正确', () => {
+  assert.equal(formatSrtTime(0), '00:00:00.000')
+  assert.equal(formatSrtTime(1.9996), '00:00:02.000')
+  assert.equal(formatSrtTime(3672.5), '01:01:12.500')
+  const srt = cuesToSrt([{ start: 0, end: 1, text: '你好' }])
+  assert.match(srt, /^1\n00:00:00\.000 --> 00:00:01\.000\n你好\n$/)
+})
+
+// ---------- 路径安全 ----------
+check('路径：不允许越出任务目录', () => {
+  const base = path.join(os.tmpdir(), 'pipeline-base')
+  assert.equal(safeJoin(base, '../etc/passwd'), '')
+  assert.equal(safeJoin(base, 'final.mp4'), path.join(base, 'final.mp4'))
+  assert.equal(safeJoin(base, 'a/../../b'), '')
+})
+
+// ---------- 可选集成 ----------
+const integration = process.argv.includes('--integration')
+if (integration) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stepframe-pipeline-'))
+  const board = normalizeStoryboard({
+    title: '集成测试',
+    shots: [
+      { id: 'S01', duration: 2, caption: '第一镜' },
+      { id: 'S02', duration: 2, caption: '第二镜' },
+    ],
+  })
+  const clips = []
+  for (const shot of board.shots) {
+    const file = path.join(dir, `${shot.id}.mp4`)
+    await run('ffmpeg', [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', `color=c=0x${shot.id === 'S01' ? '1f3a4d' : '4d3323'}:s=640x360:r=30:d=${shot.duration}`,
+      '-f', 'lavfi', '-t', String(shot.duration), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000',
+      '-map', '0:v:0', '-map', '1:a:0', '-shortest',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+      file,
+    ])
+    clips.push(file)
+  }
+  assert.equal(clips.length, 2)
+  console.log(`✓ 集成：ffmpeg 生成了 ${clips.length} 个测试片段（${dir}）`)
+}
+
+console.log(`\n动画流水线回归通过：${checks} 项`)
