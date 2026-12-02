@@ -11,6 +11,7 @@ import {
   cuesToSrt,
   formatSrtTime,
   gradeFilterFromStats,
+  measureAudioLevel,
   resolveGrade,
   safeJoin,
 } from '../pipeline/core/media.mjs'
@@ -254,6 +255,23 @@ check('路径：不允许越出任务目录', () => {
   assert.equal(safeJoin(base, 'final.mp4'), path.join(base, 'final.mp4'))
   assert.equal(safeJoin(base, 'a/../../b'), '')
 })
+
+// ---------- 静音检测 ----------
+const ffmpeg = (await import('ffmpeg-static')).default || 'ffmpeg'
+if (ffmpeg && fs.existsSync(ffmpeg)) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stepframe-audio-level-'))
+  const silent = path.join(dir, 'silent.wav')
+  const tone = path.join(dir, 'tone.wav')
+  await run(ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono', '-t', '1', silent])
+  await run(ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000', '-t', '1', tone])
+  const silentLevel = await measureAudioLevel(silent, { ffmpeg })
+  const toneLevel = await measureAudioLevel(tone, { ffmpeg })
+  check('音轨：静音峰值低于 -60dB，有声片段能被识别', () => {
+    assert.ok(silentLevel.max < -60, `静音峰值应低于 -60dB，实际 ${silentLevel.max}`)
+    assert.ok(toneLevel.max > -30, `正弦波峰值应高于 -30dB，实际 ${toneLevel.max}`)
+  })
+  fs.rmSync(dir, { recursive: true, force: true })
+}
 
 // ---------- 可选集成 ----------
 const integration = process.argv.includes('--integration')

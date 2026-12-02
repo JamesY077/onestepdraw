@@ -404,6 +404,13 @@ export interface AgentConversation {
   creativeEngine?: 'animation' | 'aigc'
   /** 两种引擎共用的分镜草案；确认前不会生成素材或搭建动效工程。 */
   storyboard?: AgentStoryboardPlan
+  /** 最近一次生成的旁白；用于自动入轨和流水线漏传 audio 时兜底。 */
+  voiceover?: {
+    path: string
+    url: string
+    durationMs: number
+    voiceName?: string
+  }
 }
 
 /** OpenAI 兼容的多模态内容片段。 */

@@ -90,6 +90,35 @@ export async function probeMedia(file, { ffprobe = 'ffprobe' } = {}) {
 }
 
 /**
+ * 读整轨音量：用来识别「有音轨但全静音」。
+ * ffmpeg 的 volumedetect 把结果写 stderr，这里单独收集，避免污染 run() 的 stdout。
+ */
+export function measureAudioLevel(file, { ffmpeg = 'ffmpeg' } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      ffmpeg,
+      ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', 'volumedetect', '-f', 'null', '-'],
+      { stdio: ['ignore', 'ignore', 'pipe'] },
+    )
+    let stderr = ''
+    child.stderr.on('data', (chunk) => {
+      stderr += String(chunk)
+      if (stderr.length > 200_000) stderr = stderr.slice(-120_000)
+    })
+    child.on('error', reject)
+    child.on('close', (code) => {
+      const mean = /mean_volume:\s*(-?[\d.]+)\s*dB/i.exec(stderr)
+      const max = /max_volume:\s*(-?[\d.]+)\s*dB/i.exec(stderr)
+      if (code !== 0 || !mean || !max) {
+        reject(new Error(`无法读取音量：${stderr.trim().slice(-400) || `退出码 ${code}`}`))
+        return
+      }
+      resolve({ mean: Number(mean[1]), max: Number(max[1]) })
+    })
+  })
+}
+
+/**
  * 抽 16k 单声道 WAV 给语音模型。
  * 先混成单声道再重采样，避免多轨素材左右声道相位不同导致识别抖动。
  */

@@ -22,6 +22,8 @@ export interface PipelineReport {
   height: number
   fps: number
   hasAudio: boolean
+  /** 整轨实测音量；用于区分「有音轨」与「有声音」。 */
+  audioLevel?: { mean: number; max: number } | null
   cueCount: number
   wordCount: number
   motion: { samples: number; maxDelta: number; static: boolean }

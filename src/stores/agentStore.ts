@@ -117,6 +117,7 @@ import {
 } from '@/features/agent/production'
 import {
   agentToolsForMode,
+  motionSelectionTools,
   presentAgentToolCall,
 } from '@/features/agent/toolDefinitions'
 
@@ -2648,7 +2649,7 @@ export const useAgentStore = defineStore('agent', () => {
 
     if (call.name === 'generate_voiceover') {
       if (conversation.mode !== 'create') throw new Error('普通对话不能调用语音合成。')
-      return generateVoiceover(call)
+      return generateVoiceover(call, conversation)
     }
 
     if (call.name === 'open_voice' || call.name === 'open_3d') {
@@ -2713,6 +2714,9 @@ export const useAgentStore = defineStore('agent', () => {
         assistant.error = '代码动画、媒体与音频不能混在同一轮修改。请按类型分别选择后发送；本次未修改任何片段。'
       } else if (engine) {
         assistant.model = engine.name
+        // 本机 Agent 首字节可能要等几十秒：先把启动状态放进运行日志，
+        // 避免用户看到长时间「没有任何动作」。
+        assistant.logs = `已启动 ${engine.name}，正在读取项目与任务…\n`
         const projects = useEditProjectStore()
         const project = projects.getProject(conversation.projectId)
         const result = await streamLocalAgent({
@@ -2800,9 +2804,7 @@ export const useAgentStore = defineStore('agent', () => {
         const createMode = conversation.mode === 'create'
         const nativeTools = selectedClips.length
           ? selectedRoute === 'motion'
-            ? agentToolsForMode('create', 'animation').filter((tool) =>
-                ['read_project', 'read_motion_project', 'write_motion_project', 'review_motion_project'].includes(tool.function.name),
-              )
+            ? motionSelectionTools()
             : []
           : agentToolsForMode(createMode ? 'create' : 'chat', creativeEngine)
         // schema、原生调用和旧文本工具共用同一权限集合，不能靠模型自觉。
@@ -3019,7 +3021,7 @@ export const useAgentStore = defineStore('agent', () => {
   }
 
   /** 用户同意后，用 AIPing 语音模型生成旁白；音色按语言与 tone 自动选。 */
-  async function generateVoiceover(call: AgentToolCall) {
+  async function generateVoiceover(call: AgentToolCall, conversation: AgentConversation) {
     const text = String(call.args.text || '').trim()
     if (!text) throw new Error('generate_voiceover 需要旁白文本。')
     if (text.length > 10000) throw new Error('旁白文本超过 1 万字，请按段落拆成多次生成。')
@@ -3055,6 +3057,37 @@ export const useAgentStore = defineStore('agent', () => {
     })
     const uploaded = await uploadLocalBlob(result.blob, `voiceover-${Date.now()}.mp3`)
     const voiceName = system.find((voice) => voice.voiceId === voiceId)?.name || voiceId
+    const durationSeconds = Math.max(0.2, result.durationMs / 1000)
+    // 记在会话上：模型漏传 audio 时，流水线会自动沿用这份最新旁白。
+    conversation.voiceover = {
+      path: uploaded.path,
+      url: uploaded.url,
+      durationMs: result.durationMs,
+      voiceName,
+    }
+    // 生成即入轨：用户不用再手动从素材库拖一次，预览和导出都能直接听见。
+    let attached = false
+    if (conversation.projectId) {
+      const projects = useEditProjectStore()
+      if (!projects.hasAssetUrl(conversation.projectId, uploaded.url)) {
+        const clip = projects.appendAsset(
+          conversation.projectId,
+          {
+            name: `旁白 · ${voiceName}`.slice(0, 40),
+            kind: 'audio',
+            url: uploaded.url,
+            path: uploaded.path,
+            duration: durationSeconds,
+            source: 'chat',
+          },
+          { at: 0, duration: durationSeconds },
+        )
+        attached = !!clip
+      } else {
+        attached = true
+      }
+    }
+    persistNow()
     return {
       ok: true,
       path: uploaded.path,
@@ -3062,7 +3095,10 @@ export const useAgentStore = defineStore('agent', () => {
       durationMs: result.durationMs,
       voiceId,
       voiceName,
-      message: `旁白已生成（${voiceName}，约 ${Math.max(1, Math.round(result.durationMs / 1000))} 秒）。把 path 作为 run_animation_pipeline 的 audio 传入。`,
+      attached,
+      message: `旁白已生成（${voiceName}，约 ${Math.max(1, Math.round(durationSeconds))} 秒）${
+        attached ? '，已加入时间轴音频轨' : ''
+      }。run_animation_pipeline 可省略 audio，宿主会自动沿用这份旁白；也可以继续显式传 path。`,
     }
   }
 

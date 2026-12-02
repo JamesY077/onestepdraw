@@ -41,9 +41,11 @@ const PRESETS = [
     description: 'OpenAI Codex CLI，可直接在项目目录中执行任务。',
     installCommand: 'npm install -g @openai/codex',
     installUrl: 'https://github.com/openai/codex',
-    output: 'plain',
-    args: (prompt, rootDir) => [
+    output: 'codex-json',
+    promptViaStdin: true,
+    args: (_prompt, rootDir) => [
       'exec',
+      '--json',
       '--skip-git-repo-check',
       '--color',
       'never',
@@ -53,7 +55,7 @@ const PRESETS = [
       'sandbox_workspace_write.network_access=true',
       '-C',
       rootDir,
-      prompt,
+      '-',
     ],
   },
   {
@@ -288,7 +290,7 @@ async function detectAgent(preset) {
 }
 
 function publicPreset(preset) {
-  const { args, commands, output, appBinaries, macApps, ...rest } = preset
+  const { args, commands, output, appBinaries, macApps, promptViaStdin, ...rest } = preset
   return { ...rest, commands }
 }
 
@@ -347,21 +349,33 @@ export function buildRunPrompt({
     mode === 'create' && creativeEngine === 'aigc'
       ? readSkillBody(rootDir, 'skills/video-script/SKILL.md')
       : ''
-  const history = (Array.isArray(messages) ? messages : [])
+  // macOS ARG_MAX 是 1MB，超长历史会让 spawn 直接 E2BIG。
+  // 从最新消息往前取，单条最多 16000 字，总量控制在 120000 字以内。
+  const MAX_HISTORY_CHARS = 120_000
+  const MAX_MESSAGE_CHARS = 16_000
+  const historyLines = []
+  let historyChars = 0
+  for (const message of (Array.isArray(messages) ? messages : [])
     .filter(
-      (message) =>
-        message &&
-        (message.role === 'user' || message.role === 'assistant') &&
-        typeof message.content === 'string' &&
-        message.content.trim(),
+      (item) =>
+        item &&
+        (item.role === 'user' || item.role === 'assistant') &&
+        typeof item.content === 'string' &&
+        item.content.trim(),
     )
     .slice(-30)
-    .map((message) => {
-      const role = message.role === 'user' ? '用户' : '助手'
-      const content = message.content.trim()
-      return `${role}：${content.length > 16000 ? `${content.slice(0, 16000)}…` : content}`
-    })
-    .join('\n\n')
+    .reverse()) {
+    const role = message.role === 'user' ? '用户' : '助手'
+    const content = message.content.trim()
+    const clipped = content.length > MAX_MESSAGE_CHARS ? `${content.slice(0, MAX_MESSAGE_CHARS)}…` : content
+    if (historyChars + clipped.length > MAX_HISTORY_CHARS) {
+      historyLines.unshift('（更早的对话因长度限制已省略，当前项目状态以最新消息和项目摘要为准）')
+      break
+    }
+    historyLines.unshift(`${role}：${clipped}`)
+    historyChars += clipped.length
+  }
+  const history = historyLines.join('\n\n')
 
   const modeBlock =
     mode === 'create' && creativeEngine === 'animation'
@@ -443,6 +457,7 @@ export function buildRunPrompt({
   const workPrinciples = mode === 'create' && creativeEngine === 'animation'
     ? [
         '- 有 OpenMotion 模板 ID 时先读取模板资料，创建独立工程，再导入用户素材并写回完整 HyperFrames HTML。',
+        '- 换风格、换模板或用户中途改方向时，用 list_motion_templates / read_motion_template 先检索模板库再重建；选中片段时这些工具仍然可用，不要声称“没有模板检索工具”。',
         '- 动画任务同样按 grill-me 澄清会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案），一次只问一个，默认模式最多 2 问；能自己决定的不问，用户说「直接做 / 按推荐 / 你决定」就立刻按推荐值执行，不走 AIGC 分镜生成流程。',
         '- 旁白文本已经存在且片中没有旁白音频时：默认模式先问一次要不要直接生成旁白，同意后用上面的 voice 命令，把 Audio Path 作为流水线 audio；用户不要就只留字幕，不要强行转写。',
         '- 成片后改稿涉及字幕对时、换旁白或补录：有音频用本机语音模型重新转写对齐，没有音频先生成旁白再重跑流水线；不要凭感觉改字幕时间。',
@@ -640,6 +655,66 @@ function extractClaudeText(line, state) {
 }
 
 /**
+ * Codex 的 `exec --json` 输出 JSONL 事件：最终文本在 item.completed/agent_message，
+ * 命令执行与错误在 item.started / item.completed。过去只读 stdout 的最终消息，
+ * 长任务在界面上会长时间「没有动作」，这里把过程也转成日志。
+ */
+function handleCodexEvent(line, state, onDelta, onLog) {
+  let payload
+  try {
+    payload = JSON.parse(line)
+  } catch {
+    return
+  }
+  const type = String(payload?.type || '')
+  if (type === 'thread.started') {
+    onLog?.(`Codex 会话已建立${payload.thread_id ? `（${payload.thread_id}）` : ''}`)
+    return
+  }
+  if (type === 'turn.started') {
+    onLog?.('模型开始执行')
+    return
+  }
+  if (type === 'turn.completed') {
+    const usage = payload.usage || {}
+    onLog?.(
+      `本轮完成：输入 ${usage.input_tokens ?? '-'} tokens，输出 ${usage.output_tokens ?? '-'} tokens`,
+    )
+    return
+  }
+  if (type === 'turn.failed' || type === 'error') {
+    onLog?.(`执行出错：${payload?.error?.message || payload?.message || '未知错误'}`)
+    return
+  }
+  if (type !== 'item.started' && type !== 'item.completed') return
+  const item = payload?.item || {}
+  if (item.type === 'agent_message' && item.text) {
+    state.emitted = true
+    onDelta(item.text.endsWith('\n') ? item.text : `${item.text}\n`)
+    return
+  }
+  if (item.type === 'command_execution') {
+    if (type === 'item.started') {
+      onLog?.(`执行命令：${String(item.command || '').slice(0, 400)}`)
+    } else {
+      const output = String(item.aggregated_output || '').trim()
+      onLog?.(
+        [
+          `命令完成（退出码 ${item.exit_code ?? '-'}）：${String(item.command || '').slice(0, 400)}`,
+          output ? output.slice(-1200) : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      )
+    }
+    return
+  }
+  if (item.type === 'error' && item.message) {
+    onLog?.(String(item.message).slice(0, 800))
+  }
+}
+
+/**
  * dsh 的 headless profile 默认不读取桌面端凭据，也不带自定义模型路由。
  * 这里生成一个临时 patch：把步帧的 AIPing 地址、密钥环境变量和当前模型
  * 接成 dsh 的 provider，让桌面端安装的 dsh 也能直接执行。
@@ -735,12 +810,20 @@ export function runAgent({
   const child = spawn(command, preset.args(prompt, rootDir, { patchPath }), {
     cwd: rootDir,
     env,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: [preset.promptViaStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     windowsHide: true,
     shell: isWindows,
     // POSIX 下单独开进程组，停止时可以连同子进程一起结束。
     detached: !isWindows,
   })
+
+  // 长提示词走 stdin，绕开 macOS 1MB 的 argv 上限（避免 spawn E2BIG）。
+  if (preset.promptViaStdin && child.stdin) {
+    child.stdin.on('error', () => {
+      // 进程提前退出时写入会报 EPIPE，不影响后面的退出码与日志。
+    })
+    child.stdin.end(prompt)
+  }
 
   const state = { emitted: false, buffer: '', stderr: [] }
 
@@ -752,12 +835,16 @@ export function runAgent({
       if (text) onDelta(text)
       return
     }
+    if (preset.output === 'codex-json') {
+      handleCodexEvent(trimmed, state, onDelta, onLog)
+      return
+    }
     onDelta(`${stripAnsi(line)}\n`)
   }
 
   child.stdout.on('data', (chunk) => {
     const text = chunk.toString('utf8')
-    if (preset.output === 'claude-json') {
+    if (preset.output === 'claude-json' || preset.output === 'codex-json') {
       state.buffer += text
       const lines = state.buffer.split('\n')
       state.buffer = lines.pop() || ''
@@ -796,7 +883,11 @@ export function runAgent({
   const done = new Promise((resolve) => {
     child.on('error', (error) => {
       cleanupPatch()
-      resolve({ exitCode: -1, error: error?.message || 'Agent 启动失败。' })
+      const message =
+        error?.code === 'E2BIG'
+          ? '任务提示词过长，已超过系统命令行上限；请缩短对话或清空历史后重试。'
+          : error?.message || 'Agent 启动失败。'
+      resolve({ exitCode: -1, error: message })
     })
     child.on('close', (code) => {
       if (state.buffer) handleLine(state.buffer)

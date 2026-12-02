@@ -403,7 +403,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'generate_voiceover',
-      description: '用账号内的 AIPing 语音模型（MiniMax Speech 2.8）把旁白文本合成为音频并保存到本地，返回可直接传给 run_animation_pipeline 的 audio 路径。必须先在对话里问过用户并得到明确同意；用户不要旁白时不得调用。',
+      description: '用账号内的 AIPing 语音模型把旁白文本合成为音频并保存到本地，自动加入时间轴音频轨。run_animation_pipeline 可省略 audio（宿主会沿用最近一次旁白），也可以显式传返回的路径。必须先在对话里问过用户并得到明确同意；用户不要旁白时不得调用。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -493,6 +493,34 @@ export function agentToolsForMode(
     if (creativeEngine === 'animation') return !AIGC_TOOL_NAMES.has(name) && name !== 'open_3d'
     return !MOTION_TOOL_NAMES.has(name)
   })
+}
+
+/**
+ * 用户点选动效片段时的工具集。
+ *
+ * 不能只剩 read/write/review：用户可能在中途换风格、补旁白或重出成片，
+ * 这些都要靠模板检索与流水线工具完成。仍然排除 AIGC 生成与新建工程，
+ * 避免把「改选中元素」悄悄变成「另起一个镜头」。
+ */
+const MOTION_SELECTION_TOOL_NAMES = new Set([
+  'update_plan',
+  'read_project',
+  'edit_timeline',
+  'list_motion_templates',
+  'read_motion_template',
+  'import_motion_asset',
+  'read_motion_project',
+  'write_motion_project',
+  'review_motion_project',
+  'render_motion_project',
+  'run_animation_pipeline',
+  'generate_voiceover',
+])
+
+export function motionSelectionTools(): AgentToolDefinition[] {
+  return agentToolsForMode('create', 'animation').filter((tool) =>
+    MOTION_SELECTION_TOOL_NAMES.has(tool.function.name),
+  )
 }
 
 function short(value: unknown, max = 72): string {

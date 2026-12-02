@@ -144,50 +144,6 @@ function IntroCard({ spec, frame, fps }: { spec: FilmSpec; frame: number; fps: n
   )
 }
 
-function ShotLabel({ shot, frame, fps, theme }: { shot: FilmShot; frame: number; fps: number; theme: FilmSpec['theme'] }) {
-  const local = frame - shot.start * fps
-  if (local < 0 || local > fps * 1.35) return null
-  const enter = spring({ frame: local, fps, config: { damping: 20, stiffness: 160 } })
-  const exit = interpolate(local, [fps * 0.95, fps * 1.35], [1, 0], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  })
-  return (
-    <div
-      style={{
-        position: 'absolute',
-        left: '5.5%',
-        top: '7%',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 12,
-        opacity: clamp(enter) * exit,
-        transform: `translateX(${interpolate(enter, [0, 1], [-18, 0])}px)`,
-        fontFamily: theme.fontFamily,
-      }}
-    >
-      <span
-        style={{
-          fontSize: 20,
-          fontWeight: 700,
-          letterSpacing: '0.12em',
-          color: theme.background,
-          background: theme.accent,
-          padding: '5px 9px',
-          borderRadius: 5,
-        }}
-      >
-        {shot.id}
-      </span>
-      {shot.label ? (
-        <span style={{ fontSize: 22, color: theme.foreground, opacity: 0.82, fontWeight: 550 }}>
-          {shot.label}
-        </span>
-      ) : null}
-    </div>
-  )
-}
-
 function TransitionSweep({ shot, frame, fps, spec }: { shot: FilmShot; frame: number; fps: number; spec: FilmSpec }) {
   // 全片第 0 帧必须直接成立，不能拿白闪盖住开场。
   if (shot.start <= 0.001) return null
@@ -298,7 +254,6 @@ export const Film: React.FC<FilmSpec> = (props) => {
       </AbsoluteFill>
 
       <IntroCard spec={spec} frame={frame} fps={fps} />
-      {shot ? <ShotLabel shot={shot} frame={frame} fps={fps} theme={spec.theme} /> : null}
       {shot ? <TransitionSweep shot={shot} frame={frame} fps={fps} spec={spec} /> : null}
       {cue ? <Caption cue={cue} time={time} theme={spec.theme} /> : null}
 

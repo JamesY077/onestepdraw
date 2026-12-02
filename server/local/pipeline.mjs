@@ -27,6 +27,7 @@ import {
   extractAudioRange,
   gradeFilterFromStats,
   imageToClip,
+  measureAudioLevel,
   motionProfile,
   probeMedia,
   resolveGrade,
@@ -441,22 +442,47 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     return { bed, hasSpeech, segments }
   }
 
+  /**
+   * 把旁白/音轨混进已经渲染好的画面。
+   * Remotion 只负责画面，音频统一在这里替换成时间轴音床，避免不同交付路径
+   * （Remotion 成功、粗剪兜底、动效失败回退）出现「有的版本有声、有的静音」。
+   */
+  async function attachAudio(job, file) {
+    const bed = job.audio?.bed
+    if (!bed || !job.audio?.hasSpeech || !fs.existsSync(bed) || !fs.existsSync(file)) return false
+    const temp = file.replace(/\.mp4$/i, '.audio.mp4')
+    await run(ffmpegBin(), [
+      '-y', '-hide_banner', '-nostats', '-loglevel', 'error',
+      '-i', file,
+      '-i', bed,
+      '-map', '0:v:0', '-map', '1:a:0',
+      '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
+      '-shortest',
+      temp,
+    ])
+    fs.renameSync(temp, file)
+    return true
+  }
+
   async function stageTranscribe(job, body) {
     const done = beginStage(job, 'transcribe')
-    const skipAsr = body.asr === false
-    if (skipAsr) {
-      job.cues = fallbackCues(job.storyboard)
-      job.outputs.subtitles = writeSrt(job, job.cues)
-      done({ status: 'skipped', detail: '按要求跳过转写，字幕按分镜文案生成' })
-      return
-    }
+    // 音轨与是否转写无关：旁白一旦提供就必须解析并混进成片，
+    // 否则会出现「生成了旁白但成片静音」。只有完全没有语音时才按 asr:false 跳过。
     const audio = await buildAudioBed(job, body)
     job.audio = audio
     if (!audio.hasSpeech) {
       job.cues = fallbackCues(job.storyboard)
       job.outputs.subtitles = writeSrt(job, job.cues)
-      done({ status: 'skipped', detail: '没有音轨，字幕按分镜文案兜底' })
+      done({
+        status: 'skipped',
+        detail: body.asr === false ? '按要求跳过转写，字幕按分镜文案生成' : '没有音轨，字幕按分镜文案兜底',
+      })
       return
+    }
+    // 有语音时一律转写：逐字高亮和镜头切点必须拿到真实时间戳，
+    // asr:false 不能把旁白变成「有声音但没有时间依据」。
+    if (body.asr === false) {
+      job.warnings.push('检测到旁白/语音，已忽略 asr:false 并执行本地转写，保证逐字高亮有真实时间戳')
     }
 
     const asr = asrRuntime()
@@ -640,6 +666,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         concurrency: 2,
         logLevel: 'error',
       })
+      await attachAudio(job, outFile)
       return { file: outFile, spec: finalSpec }
     }
 
@@ -683,6 +710,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         }
       }
     }
+    await attachAudio(job, outFile)
     return { file: outFile, spec: cliSpec }
   }
 
@@ -718,6 +746,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         } else {
           fs.copyFileSync(job.rough, fallback)
         }
+        await attachAudio(job, fallback)
         job.outputs.remotion = 'remotion-base.mp4'
       }
       job.warnings.push(error.message)
@@ -751,6 +780,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       if (fs.existsSync(source)) {
         fs.copyFileSync(source, path.join(jobDir(job.id), 'final.mp4'))
         job.outputs.final = 'final.mp4'
+        await attachAudio(job, path.join(jobDir(job.id), 'final.mp4'))
         job.warnings.push('video-shotcraft 动效层未执行：Remotion 渲染器不可用，已交付基础版。')
         await finalizeReport(job)
         done({ status: 'degraded', detail: '动效层跳过，交付基础版' })
@@ -776,6 +806,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       if (fallback && fs.existsSync(fallback)) {
         fs.copyFileSync(fallback, path.join(jobDir(job.id), 'final.mp4'))
         job.outputs.final = 'final.mp4'
+        await attachAudio(job, path.join(jobDir(job.id), 'final.mp4'))
         await finalizeReport(job)
         done({ status: 'degraded', detail: '动效层失败，已交付基础版' })
       } else {
@@ -789,6 +820,9 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     if (!fs.existsSync(file)) throw new Error('成片不存在')
     const info = await probeMedia(file, { ffprobe: ffprobeBin() })
     const motion = await motionProfile(file, info.duration, { ffmpeg: ffmpegBin() })
+    const audioLevel = info.hasAudio
+      ? await measureAudioLevel(file, { ffmpeg: ffmpegBin() }).catch(() => null)
+      : null
     const cues = job.cues || []
     const issues = []
     // 音轨/旁白属于可后补项：没有音轨不算不合格，先交付画面，补完再重渲染即可。
@@ -796,7 +830,12 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     if (Math.abs(info.duration - job.storyboard.duration) > 0.35) {
       issues.push(`成片 ${info.duration.toFixed(2)}s 与分镜 ${job.storyboard.duration}s 不一致`)
     }
-    if (!info.hasAudio) notes.push('成片暂无音轨/旁白，可先交付画面，后续补音轨后再重渲染')
+    if (!info.hasAudio) {
+      if (job.audio?.hasSpeech) issues.push('请求里有旁白/音轨，但成片没有音轨（混音失败）')
+      else notes.push('成片暂无音轨/旁白，可先交付画面，后续补音轨后再重渲染')
+    } else if (audioLevel && audioLevel.max < -60) {
+      issues.push(`成片音轨仍是静音（峰值 ${audioLevel.max} dB），旁白没有真正混入`)
+    }
     if (motion.static) issues.push(`成片接近静止（最大帧差 ${motion.maxDelta}）`)
     if (!cues.length) issues.push('没有任何字幕')
     const report = {
@@ -806,6 +845,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       height: info.height,
       fps: info.fps,
       hasAudio: info.hasAudio,
+      audioLevel,
       cueCount: cues.length,
       wordCount: cues.reduce((sum, cue) => sum + (cue.words?.length || 0), 0),
       motion,

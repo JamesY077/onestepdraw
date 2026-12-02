@@ -86,7 +86,7 @@
       <div v-if="message.role === 'user' && message.content" class="user-bubble">{{ message.content }}</div>
 
       <template v-else>
-        <details v-if="message.logs" class="reasoning-block">
+        <details v-if="message.logs" class="reasoning-block" :open="isStreaming && !displayContent">
           <summary>
             <span class="reasoning-dot" aria-hidden="true" />
             运行日志

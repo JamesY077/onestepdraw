@@ -540,6 +540,8 @@ try {
   assert.ok(animationPrompt.includes('generate_voiceover'), '旁白文本存在时必须能直接生成旁白')
   assert.ok(animationPrompt.includes('要不要直接生成旁白'), '旁白生成必须先征得用户同意')
   assert.ok(animationPrompt.includes('字幕对时'), '成片后改稿要能用本机语音模型重新对齐字幕')
+  assert.ok(animationPrompt.includes('list_motion_templates'), '换风格必须保留模板检索能力')
+  assert.ok(animationPrompt.includes('不要声称“没有模板检索工具”'), '提示词必须禁止谎称没有模板工具')
   assert.ok(
     !buildAgentSystemPrompt({ mode: 'create', creativeEngine: 'aigc' }).includes('首帧已成立'),
     'AIGC 模式不应带动效契约',

@@ -77,6 +77,9 @@ export async function executePipelineTool(
 ): Promise<unknown> {
   if (call.name !== 'run_animation_pipeline') throw new Error(`未知的流水线工具：${call.name}`)
   const input = pipelineInputFromArgs(call.args)
+  // 模型漏传 audio 时沿用会话里刚生成的旁白，避免「生成了旁白但成片静音」。
+  if (!input.audio && conversation.voiceover?.path) input.audio = conversation.voiceover.path
+  if (!input.audio && conversation.voiceover?.url) input.audio = conversation.voiceover.url
   const started = await startAnimationPipeline(input)
   let job = started.job
   const deadline = Date.now() + MAX_WAIT_MS
@@ -132,7 +135,7 @@ export async function executePipelineTool(
       job.report
         ? `自检：${job.report.duration}s · ${job.report.width}×${job.report.height} · 字幕 ${job.report.cueCount} 条 · ${
             job.report.motion.static ? '画面偏静止' : `帧差 ${job.report.motion.maxDelta}`
-          }`
+          }${job.report.audioLevel ? ` · 音频峰值 ${job.report.audioLevel.max}dB` : ''}`
         : '',
       degraded.length
         ? `注意：${degraded.map((stage) => `${stage.name}=${stage.status}（${stage.detail}）`).join('；')}`

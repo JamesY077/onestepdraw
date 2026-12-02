@@ -60,6 +60,7 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
       '- 用 read_motion_project 读取工程：大工程不要一次要全量，传 offset/limit 分页，或用 query 按关键字定位要改的行；写回小改动用 write_motion_project 的 mode=patch（find/replace），只有新建或大改才用 replace 写最小骨架、append 分块补全（最后一块 final=true）。不要因为源码长就声称“无法读取/被截断”，按分页继续读即可。',
       '- 修改动效时保留参考镜头顺序、节奏、配色、字幕与原作署名；不要内嵌超大 base64，图片用 assets/ 路径。',
       '- 用户说「改这一部分，同时整片用新模板重做」时，先把指定修改合并进新方案，再按新模板的说明与参考图重建全部镜头；不得只 patch 指定部分，也不得保留旧模板的镜头。',
+      '- 换风格、换模板或用户中途改方向时，你始终有 list_motion_templates / read_motion_template（选中片段时也保留）。先检索模板库再重建，不要声称“没有模板检索工具”或直接凭空改配色。',
       '- 动画使用 paused GSAP 时间轴并注册 window.__timelines，不自动 play()。时间轴 key 必须与根合成的 data-composition-id 完全一致（通常是 main），不要额外注册镜号别名，否则播放器找不到时间轴。用户确认出片后才 render_motion_project。',
       '- 写回后用 review_motion_project 复查字体、安全区、元素重叠/过近、对比度与运行时错误；只修正问题元素，不要重做整份工程。复查会顺带抓取真实画面帧检查成片问题（首帧空白、整镜静止、结尾空白），有这类问题时按提示改画面节奏，不要当成 lint 报错忽略。',
       '',
@@ -197,7 +198,8 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - review_motion_project：用官方 HyperFrames check 复查字体、安全区、元素重叠/过近、对比度与运行时错误，并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白；按问题修改对应元素，不重写整份工程。
 - render_motion_project：把单镜工程渲染成 MP4 素材，用于检查或给流水线当输入；它本身不是整片交付。
 - run_animation_pipeline：整片必须走这条五阶段流水线（分镜 → 语音转写 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效）。提交全部镜头、时长、素材路径与字幕文案，返回 final.mp4、逐字稿、EDL 与自检报告。逐镜渲染完成后不要直接宣布完成，必须再跑流水线；AIGC 镜头也作为素材进入同一条链。
-- generate_voiceover：用户同意后，用账号内语音模型把旁白文本合成音频，返回本地 path 与 /generated 链接；旁白 path 直接传给 run_animation_pipeline 的 audio。注意它是付费合成，未得到同意不得调用。
+- generate_voiceover：用户同意后，用账号内语音模型把旁白文本合成音频，返回本地 path 与 /generated 链接；宿主会自动加入时间轴音频轨，run_animation_pipeline 可省略 audio（显式传入时以参数为准）。注意它是付费合成，未得到同意不得调用。
+- 用户点选片段后仍然保留 list_motion_templates / read_motion_template / render_motion_project / run_animation_pipeline：换风格、补旁白、重出成片都直接做，不要以“当前只能改这一小段”为由拒绝。
 - read_project / edit_timeline / update_plan / open_voice：通用项目、剪辑、规划与配音能力。上下文已有「当前任务计划」时，从第一个未完成步骤继续，不要重建计划。
 
 动画模式没有 generate_image、generate_video、generate_storyboard 或 open_3d；generate_voiceover 不属于画面生成，用户同意后可以使用。不要尝试用旧 onestep-tool 绕过；需要这些能力时说明应切换 AIGC 模式。

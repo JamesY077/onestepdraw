@@ -56,7 +56,8 @@ try {
   const { normalizeAgentTimelineOps, normalizeAgentCreativeHandoff } = await server.ssrLoadModule('/src/features/agent/tools.ts')
   const { executeMotionTool, applyMotionEdits } = await server.ssrLoadModule('/src/features/agent/motionTools.ts')
   const { streamLocalAgent } = await server.ssrLoadModule('/src/api/localAgents.ts')
-  const { buildRunPrompt, runAgent } = await server.ssrLoadModule('/server/local/agents.mjs')
+  const { buildRunPrompt, getPreset, runAgent } = await server.ssrLoadModule('/server/local/agents.mjs')
+  const { motionSelectionTools } = await server.ssrLoadModule('/src/features/agent/toolDefinitions.ts')
   const { splitMentionSegments } = await server.ssrLoadModule('/src/composables/useMentionRefs.ts')
   const { describeAttachments, describeTemplates } = await server.ssrLoadModule('/src/features/agent/attachments.ts')
 
@@ -652,6 +653,7 @@ try {
   assert.match(animationLocalPrompt, /## 动画工程工作流/)
   assert.match(animationLocalPrompt, /onestep-generate\.mjs voice/, '本机 Agent 也要能生成旁白')
   assert.match(animationLocalPrompt, /要不要直接生成旁白/, '旁白必须先问用户再生成')
+  assert.match(animationLocalPrompt, /换风格.*list_motion_templates/, '换风格时必须检索模板，不能声称没有工具')
   assert.equal(animationLocalPrompt.includes('node scripts/onestep-generate.mjs image'), false)
   assert.match(animationLocalPrompt, /ONESTEP_ALLOW_GENERATION=0/)
   const blockedLocalGeneration = spawnSync(process.execPath, ['scripts/onestep-generate.mjs', 'image', '--prompt', 'mock'], {
@@ -695,6 +697,62 @@ try {
   assert.deepEqual(await inspectLocalEnvironment(true), { generation: '1', voice: '', api: 'mock-only-key', chat: 'mock-only-key' })
   // 动画模式：图片/视频仍禁用，但旁白合成拿到 key 和单独开关。
   assert.deepEqual(await inspectLocalEnvironment(false, true), { generation: '0', voice: '1', api: 'mock-only-key', chat: 'mock-only-key' })
+
+  // 超长历史必须在拼提示词时裁剪，避免 macOS argv 上限触发 spawn E2BIG。
+  const hugePrompt = buildRunPrompt({
+    mode: 'chat',
+    messages: Array.from({ length: 40 }, (_, index) => ({
+      role: index % 2 ? 'assistant' : 'user',
+      content: '长'.repeat(20000),
+    })),
+  })
+  assert.ok(hugePrompt.length < 200_000, `超长对话必须裁剪，当前 ${hugePrompt.length} 字`)
+  assert.match(hugePrompt, /更早的对话因长度限制已省略/)
+
+  // Codex 用 --json 事件流并走 stdin 传提示词：过程可见，也不会撞 argv 上限。
+  const codexPreset = getPreset('codex')
+  assert.equal(codexPreset.output, 'codex-json')
+  assert.equal(codexPreset.promptViaStdin, true)
+  const codexArgs = codexPreset.args('很长的提示词', '/tmp')
+  assert.ok(codexArgs.includes('--json'))
+  assert.equal(codexArgs.at(-1), '-')
+  assert.equal(codexArgs.includes('很长的提示词'), false)
+  let codexOut = ''
+  let codexLog = ''
+  const codexTask = runAgent({
+    preset: {
+      id: 'mock-codex',
+      output: 'codex-json',
+      promptViaStdin: true,
+      args: () => [
+        '-e',
+        [
+          "let raw='';process.stdin.on('data',d=>raw+=d);process.stdin.on('end',()=>{",
+          "console.log(JSON.stringify({type:'turn.started'}));",
+          "console.log(JSON.stringify({type:'item.completed',item:{type:'command_execution',command:'echo hi',exit_code:0,aggregated_output:'hi'}}));",
+          "console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'正常'}}));",
+          '})',
+        ].join(''),
+      ],
+    },
+    command: process.execPath,
+    prompt: '运行 echo hi',
+    rootDir: process.cwd(),
+    baseUrl: 'http://127.0.0.1:0',
+    model: 'mock',
+    onDelta: (text) => { codexOut += text },
+    onLog: (text) => { codexLog += text },
+  })
+  assert.equal((await codexTask.done).exitCode, 0)
+  assert.match(codexOut, /正常/, 'Codex 的 agent_message 必须转成正文')
+  assert.match(codexLog, /echo hi/, 'Codex 的命令执行过程必须进入运行日志')
+
+  // 选中动效片段时仍保留模板检索与重建工具，改风格不能被工具白名单挡住。
+  const selectionTools = motionSelectionTools().map((tool) => tool.function.name)
+  for (const name of ['list_motion_templates', 'read_motion_template', 'render_motion_project', 'run_animation_pipeline', 'generate_voiceover']) {
+    assert.ok(selectionTools.includes(name), `选中片段时缺少工具 ${name}`)
+  }
+  assert.equal(selectionTools.includes('create_motion_project'), false, '选中片段时不应悄悄新建第二个工程')
 
   // 时间轴参数归一化只接受白名单操作。
   assert.deepEqual(normalizeAgentTimelineOps({ ops: [
@@ -1193,7 +1251,20 @@ try {
     }],
   })
   const targetedRequest = modelRequests[targetedRequestStart]
-  assert.deepEqual(targetedRequest.tools.map((tool) => tool.function.name), ['read_project', 'read_motion_project', 'write_motion_project', 'review_motion_project'])
+  assert.deepEqual(targetedRequest.tools.map((tool) => tool.function.name), [
+    'update_plan',
+    'read_project',
+    'edit_timeline',
+    'list_motion_templates',
+    'read_motion_template',
+    'import_motion_asset',
+    'read_motion_project',
+    'write_motion_project',
+    'review_motion_project',
+    'render_motion_project',
+    'run_animation_pipeline',
+    'generate_voiceover',
+  ])
   const targetedActivities = store.activeConversation.messages.at(-1).run.activities
   assert.equal(targetedActivities.filter((activity) => activity.summary === '本轮未开放工具 create_motion_project，已阻止越权调用。').length, 2, '原生与旧文本创建都必须 fail-closed')
   assert.equal(targetedActivities.filter((activity) => activity.summary === '已阻止访问未选中的动效工程。').length, 2, '未选工程读取与写回都必须 fail-closed')
