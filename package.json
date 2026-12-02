@@ -84,7 +84,14 @@
       "electron/**/*",
       "package.json",
       "pipeline/core/**/*",
-      "pipeline/remotion/bundle/**/*"
+      "pipeline/remotion/bundle/**/*",
+      "!node_modules/sharp/**",
+      "!node_modules/@img/**",
+      "!node_modules/esbuild/**",
+      "!node_modules/@esbuild/**",
+      "!node_modules/**/*.map",
+      "!node_modules/**/*.md",
+      "!node_modules/puppeteer-core/src/**"
     ],
     "extraResources": [
       {
@@ -129,7 +136,11 @@
     },
     "electronDist": "node_modules/electron/dist",
     "npmRebuild": false,
-    "artifactName": "${productName}-${version}-${arch}.${ext}"
+    "artifactName": "${productName}-${version}-${arch}.${ext}",
+    "electronLanguages": [
+      "en",
+      "zh_CN"
+    ]
   },
   "author": "Stepframe",
   "repository": {
