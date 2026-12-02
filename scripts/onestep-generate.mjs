@@ -26,13 +26,18 @@ const outputDir = path.join(projectRoot, 'generated')
 const API_BASE = (process.env.AIPING_BASE_URL || 'https://aiping.cn/api/v1').replace(/\/+$/, '')
 const API_KEY = process.env.AIPING_API_KEY || process.env.AIPING_KEY || ''
 
-if (process.env.ONESTEP_ALLOW_GENERATION === '0') {
-  console.error('当前是普通对话，素材生成已禁用。请先在界面确认切换到创作模式。')
-  process.exit(1)
-}
-
 const IMAGE_MODEL = process.env.ONESTEP_IMAGE_MODEL || 'Doubao-Seedream-5.0-lite'
 const VIDEO_MODEL = process.env.ONESTEP_VIDEO_MODEL || 'MiniMax-H3'
+const SPEECH_MODEL = process.env.ONESTEP_SPEECH_MODEL || 'MiniMax-Speech-2.8-hd'
+
+/** 旁白音色：按 tone 给 2-3 个候选，最终取第一个；也可用 --voice 指定。 */
+const NARRATION_VOICES = {
+  narration: ['Chinese (Mandarin)_Gentleman', 'Chinese (Mandarin)_Male_Announcer', 'Chinese (Mandarin)_News_Anchor'],
+  commercial: ['Chinese (Mandarin)_Reliable_Executive', 'Chinese (Mandarin)_Sweet_Lady', 'Chinese (Mandarin)_Crisp_Girl'],
+  gentle: ['Chinese (Mandarin)_Warm_Girl', 'Chinese (Mandarin)_Gentle_Youth', 'Chinese (Mandarin)_Warm_Bestie'],
+  bright: ['Chinese (Mandarin)_Crisp_Girl', 'Chinese (Mandarin)_Sweet_Lady', 'Chinese (Mandarin)_Straightforward_Boy'],
+  news: ['Chinese (Mandarin)_News_Anchor', 'Chinese (Mandarin)_Male_Announcer', 'Chinese (Mandarin)_Reliable_Executive'],
+}
 
 const IMAGE_SIZES = {
   '21:9': '3136x1344',
@@ -266,15 +271,70 @@ async function generateVideo(options) {
   console.log(`Video URL：${video.relativePath}`)
 }
 
+async function generateVoice(options) {
+  const text = String(options.text || options.prompt || '').trim()
+  if (!text) fail('voice 需要 --text 参数。')
+  if (text.length > 10000) fail('旁白文本超过 1 万字，请按段落拆分后再生成。')
+
+  const cjk = /[\u3400-\u9fff]/.test(text)
+  const tone = String(options.tone || 'narration')
+  const pool = NARRATION_VOICES[tone] || NARRATION_VOICES.narration
+  const voiceId = String(options.voice || options.voiceId || '').trim() || (cjk ? pool[0] : 'English_Graceful_Lady')
+  const speed = Math.max(0.5, Math.min(2, Number(options.speed) || 1))
+  const emotion = ['happy', 'sad', 'angry', 'fearful', 'disgusted', 'surprised', 'calm'].includes(String(options.emotion))
+    ? String(options.emotion)
+    : ''
+
+  const voiceSetting = { voice_id: voiceId, speed, vol: 1, pitch: 0 }
+  if (emotion) voiceSetting.emotion = emotion
+
+  const data = await api('/audio/speech', {
+    method: 'POST',
+    timeoutMs: 300_000,
+    body: {
+      model: SPEECH_MODEL,
+      text,
+      stream: false,
+      voice_setting: voiceSetting,
+      audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 },
+      text_normalization: true,
+    },
+  })
+
+  const base = data?.base_resp
+  if (base && typeof base.status_code === 'number' && base.status_code !== 0) {
+    fail(base.status_msg || `语音合成失败（${base.status_code}）。`)
+  }
+  const hex = String(data?.data?.audio || '').trim()
+  if (!hex || !/^[0-9a-fA-F]+$/.test(hex)) fail('语音合成没有返回音频数据，请稍后重试。')
+
+  const file = await saveBuffer(Buffer.from(hex, 'hex'), `${timestamp()}-voiceover.mp3`, 'mp3')
+  const seconds = Math.max(1, Math.round((Number(data?.extra_info?.audio_length) || 0) / 1000))
+  console.log(`旁白生成完成（${SPEECH_MODEL}，音色 ${voiceId}，约 ${seconds} 秒）。`)
+  console.log(`音频：${file.absolutePath}`)
+  console.log(`Markdown：[旁白音频](${file.relativePath})`)
+  console.log(`Audio Path：${file.absolutePath}`)
+}
+
 async function main() {
-  if (process.env.ONESTEP_ALLOW_GENERATION === '0') {
+  const { kind, options } = parseArgs(process.argv.slice(2))
+  const allowGeneration = process.env.ONESTEP_ALLOW_GENERATION !== '0'
+  // 旁白合成是用户逐次确认后才调用的付费能力，动画模式单独放行；图片/视频仍受总开关约束。
+  const allowVoice = allowGeneration || process.env.ONESTEP_ALLOW_VOICE === '1'
+  if (kind !== 'voice' && !allowGeneration) {
     fail('当前是普通对话，素材生成已禁用。请先在界面确认切换到创作模式。')
+  }
+  if (kind === 'voice' && !allowVoice) {
+    fail('当前模式未允许生成旁白，请先在对话里确认。')
   }
   if (!API_KEY) {
     fail('缺少 AIPING_API_KEY。请在步帧页面登录后，由本地服务注入，或手动 export AIPING_API_KEY=sk-...')
   }
 
-  const { kind, options } = parseArgs(process.argv.slice(2))
+  if (kind === 'voice') {
+    await generateVoice(options)
+    return
+  }
   if (kind === 'image') {
     await generateImage(options)
     return
@@ -287,6 +347,7 @@ async function main() {
   console.log('用法：')
   console.log('  node scripts/onestep-generate.mjs image --prompt "画面描述" [--ratio 16:9]')
   console.log('  node scripts/onestep-generate.mjs video --prompt "镜头描述" [--ratio 16:9] [--resolution 768P] [--duration 5]')
+  console.log('  node scripts/onestep-generate.mjs voice --text "旁白全文" [--tone narration|commercial|gentle|bright|news] [--voice 音色ID] [--speed 1]')
   if (kind) process.exit(1)
 }
 

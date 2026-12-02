@@ -102,6 +102,8 @@ npm run app:dmg         # 打包成 release/Stepframe-<version>-arm64.dmg
 - 不会调用系统 Chrome / Edge，也不会受用户浏览器版本影响；
 - 开发态直接用 `npm run app` 时会读取项目里的 `.runtime/`；如果还没准备，执行一次 `npm run prepare:runtime`。
 
+旁白也可以直接生成：创作时一旦识别出旁白文本（用户上传转写或模型自己写的），会先问一次要不要生成旁白，同意后调用 AIPing 语音模型（MiniMax Speech 2.8，按内容选音色）并落成本地音频；不要旁白时只留字幕，不调用语音模型。改稿涉及字幕对时或换旁白时，再用本机语音模型重新转写对齐。
+
 动画成片流水线（本地语音转写 + TV 级粗剪调色 + Remotion 字幕动效）同样全部内置：`npm run app:pack` / `app:dmg` 会先执行 `prepare:pipeline`，把步帧语音模型运行时、`stepframe-asr-v1.bin`（约 190MB）、预编译的 Remotion bundle 与 `@remotion/renderer` 一起打进 App。用户装完就能直接出片，不需要再下载模型、浏览器或 ffmpeg，动画流水线本身也不联网。细节见 [`docs/animation-pipeline.md`](docs/animation-pipeline.md)。
 
 导出还依赖 FFmpeg。默认构建会把 `ffmpeg-static` 与 `@ffprobe-installer/ffprobe` 复制到 `Resources/ffmpeg/`，用户机器不需要另装 FFmpeg；也可以用 `STEPFRAME_FFMPEG_DIR=/path/to/ffmpeg-bin`（目录里同时有 `ffmpeg` 和 `ffprobe`）替换成自己的构建。未内置时才回退到系统 PATH / Homebrew，并在缺失时给出明确提示。`ffmpeg-static` 是带 x264/libpostproc 的 GPL 构建，对外分发前请确认许可证合规；需要 LGPL 构建时用 `STEPFRAME_FFMPEG_DIR` 指定。

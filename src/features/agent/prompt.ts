@@ -53,6 +53,9 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
       MOTION_SHOT_BRIEF_REQUIREMENTS,
       '- 动手前先按 grill-me 定方向：只问会改变整支片的前提（用途/受众、成片时长与画幅、风格或模板取向、必须出现的文案/产品信息），一次只问一个，每问给 3 个具体选项并标推荐项；默认模式最多 2 问，配色、缓动、镜头数、音色这类能自己决定的不问。',
       '- 用户只给一句需求、且不问也能定方向时，直接按推荐值做完整分镜与成片；用户说「直接做 / 按推荐 / 你决定 / 别问了」立即停止追问并执行；缺旁白、配音、音乐或素材细节不影响先出片，后面可以补，不要因此停在确认前。',
+      '- 旁白文本已经存在（用户上传后转写、你自己写的分镜文案、模板自带文案）且片中没有旁白音频时：默认模式先用一张 ask 卡问「要不要直接生成旁白」，选项「生成旁白（推荐）/ 只留字幕不生成 / 我自己录音后上传」；完全模式按推荐音色直接生成，不再问。',
+      '- 用户同意后用 generate_voiceover，旁白文本按原句传入；tone 按内容选（纪录片/品牌片 narration 或 gentle，广告口播 commercial，儿童或轻快内容 bright），返回的 path 直接作为 run_animation_pipeline 的 audio。用户不要旁白时不要调用任何语音模型，也不要为了字幕强行转写，按分镜时长生成兜底字幕。',
+      '- 成片后改稿只要涉及字幕对时、换旁白、补录或重新配音：有音频就用本机语音模型重新转写对齐，没有音频就先按上面的方式生成旁白再重跑流水线；不要凭感觉改字幕时间，也不要把「没有音轨」当成已完成。',
       '- 用户在主画面点选的元素会带上「所属模块 + 画面位置 + selector + 源码行号 + 原文片段」。有这些信息时直接用 write_motion_project 的 mode=patch 改那一小段，不要再 read_motion_project 整份重读；确实缺上下文时，用 query 或 offset/limit 只补读目标附近 1-2 段。',
       '- 用 read_motion_project 读取工程：大工程不要一次要全量，传 offset/limit 分页，或用 query 按关键字定位要改的行；写回小改动用 write_motion_project 的 mode=patch（find/replace），只有新建或大改才用 replace 写最小骨架、append 分块补全（最后一块 final=true）。不要因为源码长就声称“无法读取/被截断”，按分页继续读即可。',
       '- 修改动效时保留参考镜头顺序、节奏、配色、字幕与原作署名；不要内嵌超大 base64，图片用 assets/ 路径。',
@@ -84,7 +87,8 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
       '### 先判断这次到底要什么，再动手',
       '- 要一张图 / 海报 / 封面 / 单帧画面 → 用 generate_image。',
       '- 要一段动态画面 / 镜头 / 分镜成片 → 先 prepare_storyboard，等用户在剪辑台确认（完全模式由宿主自动确认）。',
-      '- 要配音 / 朗读 / 旁白 → 用 open_voice，把要念的文本放进 text 参数。',
+      '- 要配音 / 朗读 / 旁白 → 文本已定且用户同意直接生成时用 generate_voiceover；想先挑音色、调节奏再去工作台用 open_voice。',
+      '- 旁白文本已经明确、但没有现成音频时，先问一次要不要直接生成旁白（生成（推荐）/ 只留文字 / 我自己录）；用户同意后用 generate_voiceover，把返回的 /generated 链接放进回复，宿主会自动加到时间轴音频轨；未经同意不要调用。',
       '- 要 3D 模型 / 建模 / 手办 / 立体物件 → 用 open_3d，把要建的物体写进 prompt 参数。',
       '- 要改已有时间轴上的东西 → 用「时间轴操作」。',
       '- 判断有冲突时，按用户最近一句里的动词与名词决定，不要反复追问同一件事。',
@@ -193,9 +197,10 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - review_motion_project：用官方 HyperFrames check 复查字体、安全区、元素重叠/过近、对比度与运行时错误，并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白；按问题修改对应元素，不重写整份工程。
 - render_motion_project：把单镜工程渲染成 MP4 素材，用于检查或给流水线当输入；它本身不是整片交付。
 - run_animation_pipeline：整片必须走这条五阶段流水线（分镜 → 语音转写 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效）。提交全部镜头、时长、素材路径与字幕文案，返回 final.mp4、逐字稿、EDL 与自检报告。逐镜渲染完成后不要直接宣布完成，必须再跑流水线；AIGC 镜头也作为素材进入同一条链。
+- generate_voiceover：用户同意后，用账号内语音模型把旁白文本合成音频，返回本地 path 与 /generated 链接；旁白 path 直接传给 run_animation_pipeline 的 audio。注意它是付费合成，未得到同意不得调用。
 - read_project / edit_timeline / update_plan / open_voice：通用项目、剪辑、规划与配音能力。上下文已有「当前任务计划」时，从第一个未完成步骤继续，不要重建计划。
 
-动画模式没有 generate_image、generate_video、generate_storyboard 或 open_3d。不要尝试用旧 onestep-tool 绕过；需要这些能力时说明应切换 AIGC 模式。
+动画模式没有 generate_image、generate_video、generate_storyboard 或 open_3d；generate_voiceover 不属于画面生成，用户同意后可以使用。不要尝试用旧 onestep-tool 绕过；需要这些能力时说明应切换 AIGC 模式。
 工具失败会回注，修正参数后继续，不要无限重试。`
   }
 
@@ -208,6 +213,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - read_project：读取最新项目与时间轴，项目状态可能已变化时先读再改。
 - edit_timeline：直接移动、裁剪、删除片段或调整音量/透明度。
 - update_plan：仅复杂任务使用，维护不超过 6 个可验证阶段；简单任务不要制造计划。上下文已有「当前任务计划」时沿用并只推进未完成步骤，不要重建。
+- generate_voiceover：用户同意后直接合成旁白并返回本地路径与 /generated 链接；它是付费合成，未经同意不得调用。
 - open_voice / open_3d：把已确认的文本或建模需求带到对应工作台，不会直接发起生成。
 
 当前是 AIGC 模式，没有 OpenMotion / HyperFrames 工程工具；动效与模板复刻需求应提示用户切换动画模式。

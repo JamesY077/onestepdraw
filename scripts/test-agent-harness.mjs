@@ -98,18 +98,20 @@ try {
   assert.equal(parsed.toolCalls[1].args.items[0].content, '读取项目')
   assert.equal(parsed.toolCalls[1].rawArguments, '{"items":[{"content":"读取项目","status":"in_progress"}]}')
   assert.equal(requestBody.tool_choice, 'auto')
-  assert.equal(requestBody.tools.length, 18)
+  assert.equal(requestBody.tools.length, 19)
   assert.equal('execute' in requestBody.tools[0].function, false)
   const animationTools = agentToolsForMode('create', 'animation').map((tool) => tool.function.name)
   const aigcTools = agentToolsForMode('create', 'aigc').map((tool) => tool.function.name)
-  assert.equal(animationTools.length, 14)
+  assert.equal(animationTools.length, 15)
   assert.ok(animationTools.includes('create_motion_project'))
   assert.ok(animationTools.includes('prepare_storyboard'))
   assert.ok(animationTools.includes('import_motion_asset'))
   assert.ok(animationTools.every((name) => !['generate_image', 'generate_video', 'generate_storyboard', 'open_3d'].includes(name)))
   assert.ok(animationTools.includes('review_motion_project'), '动画模式必须提供复查校验工具')
   assert.ok(animationTools.includes('run_animation_pipeline'), '动画模式必须提供五阶段成片流水线')
-  assert.equal(aigcTools.length, 9)
+  assert.ok(animationTools.includes('generate_voiceover'), '用户同意后必须能直接生成旁白')
+  assert.ok(!agentToolsForMode('chat', 'animation').some((tool) => tool.function.name === 'generate_voiceover'), '普通对话不能直接合成旁白')
+  assert.equal(aigcTools.length, 10)
   assert.ok(aigcTools.includes('generate_image'))
   assert.ok(aigcTools.includes('prepare_storyboard'))
   assert.ok(aigcTools.every((name) => !name.includes('motion_')))
@@ -648,6 +650,8 @@ try {
   assert.match(animationLocalPrompt, /grill-me 创作澄清协议/, '动画创作也必须保留 grill-me 澄清，不能因为新流程跳过')
   assert.match(animationLocalPrompt, /onestep-ask/, '动画澄清同样用提问卡片')
   assert.match(animationLocalPrompt, /## 动画工程工作流/)
+  assert.match(animationLocalPrompt, /onestep-generate\.mjs voice/, '本机 Agent 也要能生成旁白')
+  assert.match(animationLocalPrompt, /要不要直接生成旁白/, '旁白必须先问用户再生成')
   assert.equal(animationLocalPrompt.includes('node scripts/onestep-generate.mjs image'), false)
   assert.match(animationLocalPrompt, /ONESTEP_ALLOW_GENERATION=0/)
   const blockedLocalGeneration = spawnSync(process.execPath, ['scripts/onestep-generate.mjs', 'image', '--prompt', 'mock'], {
@@ -657,13 +661,20 @@ try {
   })
   assert.equal(blockedLocalGeneration.status, 1)
   assert.match(blockedLocalGeneration.stderr, /普通对话.*禁用/)
-  const inspectLocalEnvironment = async (allowGeneration) => {
+  const blockedVoice = spawnSync(process.execPath, ['scripts/onestep-generate.mjs', 'voice', '--text', 'mock'], {
+    cwd: process.cwd(),
+    env: { ...process.env, ONESTEP_ALLOW_GENERATION: '0', AIPING_API_KEY: 'mock-only-key' },
+    encoding: 'utf8',
+  })
+  assert.equal(blockedVoice.status, 1)
+  assert.match(blockedVoice.stderr, /未允许生成旁白/)
+  const inspectLocalEnvironment = async (allowGeneration, allowVoice = false) => {
     let output = ''
     const task = runAgent({
       preset: {
         id: 'custom',
         output: 'text',
-        args: () => ['-e', 'console.log(JSON.stringify({generation:process.env.ONESTEP_ALLOW_GENERATION,api:process.env.AIPING_API_KEY||"",chat:process.env.ONESTEP_CHAT_API_KEY||""}))'],
+        args: () => ['-e', 'console.log(JSON.stringify({generation:process.env.ONESTEP_ALLOW_GENERATION,voice:process.env.ONESTEP_ALLOW_VOICE||"",api:process.env.AIPING_API_KEY||"",chat:process.env.ONESTEP_CHAT_API_KEY||""}))'],
       },
       command: process.execPath,
       prompt: 'mock',
@@ -673,14 +684,17 @@ try {
       apiKey: 'mock-only-key',
       apiBaseUrl: 'https://mock.local/v1',
       allowGeneration,
+      allowVoice,
       onDelta: (text) => { output += text },
       onLog: () => {},
     })
     assert.equal((await task.done).exitCode, 0)
     return JSON.parse(output)
   }
-  assert.deepEqual(await inspectLocalEnvironment(false), { generation: '0', api: '', chat: 'mock-only-key' })
-  assert.deepEqual(await inspectLocalEnvironment(true), { generation: '1', api: 'mock-only-key', chat: 'mock-only-key' })
+  assert.deepEqual(await inspectLocalEnvironment(false), { generation: '0', voice: '', api: '', chat: 'mock-only-key' })
+  assert.deepEqual(await inspectLocalEnvironment(true), { generation: '1', voice: '', api: 'mock-only-key', chat: 'mock-only-key' })
+  // 动画模式：图片/视频仍禁用，但旁白合成拿到 key 和单独开关。
+  assert.deepEqual(await inspectLocalEnvironment(false, true), { generation: '0', voice: '1', api: 'mock-only-key', chat: 'mock-only-key' })
 
   // 时间轴参数归一化只接受白名单操作。
   assert.deepEqual(normalizeAgentTimelineOps({ ops: [
@@ -1023,7 +1037,7 @@ try {
   assert.ok(store.activeConversation.messages.length > originalMessageCount)
   assert.equal(generationRequests.length, 0)
   assert.equal(modelRequests.length, 6)
-  assert.equal(modelRequests[5].tools.length, 9)
+  assert.equal(modelRequests[5].tools.length, 10)
   assert.ok(modelRequests[5].messages.some((message) => message.role === 'user' && message.content === '接下来生成具体视频素材'))
   assert.match(modelRequests[5].messages.filter((message) => message.role === 'user').at(-1).content, /请按上述要求生成具体视频素材/)
 

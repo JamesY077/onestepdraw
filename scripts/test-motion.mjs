@@ -537,6 +537,9 @@ try {
   assert.ok(animationPrompt.includes('onestep-ask'), '动画澄清必须使用提问卡片协议')
   assert.ok(animationPrompt.includes('最多 2 问'), '动画澄清必须限制提问轮数，避免停在确认前')
   assert.ok(animationPrompt.includes('动画工程交付'), '动画工程交付说明不能被协议替换掉')
+  assert.ok(animationPrompt.includes('generate_voiceover'), '旁白文本存在时必须能直接生成旁白')
+  assert.ok(animationPrompt.includes('要不要直接生成旁白'), '旁白生成必须先征得用户同意')
+  assert.ok(animationPrompt.includes('字幕对时'), '成片后改稿要能用本机语音模型重新对齐字幕')
   assert.ok(
     !buildAgentSystemPrompt({ mode: 'create', creativeEngine: 'aigc' }).includes('首帧已成立'),
     'AIGC 模式不应带动效契约',

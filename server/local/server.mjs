@@ -418,6 +418,8 @@ async function handleAgentRun(req, res) {
     apiKey: apiKey.length >= 8 && !/\s/.test(apiKey) ? apiKey : '',
     apiBaseUrl,
     allowGeneration: mode === 'create' && creativeEngine === 'aigc',
+    // 旁白合成是用户逐次确认的付费能力：动画模式也放行，但图片/视频仍禁用。
+    allowVoice: mode === 'create',
     onDelta: (text) => send({ type: 'delta', text }),
     onLog: (text) => send({ type: 'log', text }),
   })

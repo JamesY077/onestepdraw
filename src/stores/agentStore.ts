@@ -744,7 +744,7 @@ export const useAgentStore = defineStore('agent', () => {
     const call = extractAgentToolCalls(message.content).find((item) =>
       [
         'suggest_create_mode', 'generate_image', 'generate_video', 'generate_storyboard', 'prepare_storyboard',
-        'open_voice', 'open_3d', 'edit_timeline', 'create_motion_project', 'import_motion_asset',
+        'generate_voiceover', 'open_voice', 'open_3d', 'edit_timeline', 'create_motion_project', 'import_motion_asset',
         'write_motion_project', 'render_motion_project',
       ].includes(item.name),
     )
@@ -2391,7 +2391,7 @@ export const useAgentStore = defineStore('agent', () => {
       message.error = '选中片段只接受本轮固定目标的修改；本次未执行模型额外返回的生成或跳转工具。'
       return null
     }
-    if (buildAgentGeneration(call) || call.name === 'open_voice' || call.name === 'open_3d') return call
+    if (buildAgentGeneration(call) || call.name === 'generate_voiceover' || call.name === 'open_voice' || call.name === 'open_3d') return call
     if (!visible) {
       message.status = 'error'
       message.error = '没有解析到可执行的生成参数，请补充画面内容后重试。'
@@ -2506,6 +2506,7 @@ export const useAgentStore = defineStore('agent', () => {
         'generate_video',
         'generate_storyboard',
         'prepare_storyboard',
+        'generate_voiceover',
         'open_voice',
         'open_3d',
         'edit_timeline',
@@ -2643,6 +2644,11 @@ export const useAgentStore = defineStore('agent', () => {
         generationId: generation.id,
         message: '本地后台生成任务已启动，尚未确认上游受理；进度、失败和最终结果由生成卡片展示，不要声称已提交成功或已生成完成。',
       }
+    }
+
+    if (call.name === 'generate_voiceover') {
+      if (conversation.mode !== 'create') throw new Error('普通对话不能调用语音合成。')
+      return generateVoiceover(call)
     }
 
     if (call.name === 'open_voice' || call.name === 'open_3d') {
@@ -2990,6 +2996,73 @@ export const useAgentStore = defineStore('agent', () => {
         return
       }
       void runGeneration(conversation, assistant, pendingTool)
+    }
+  }
+
+  /** 上传 Blob 到本地服务，返回可直接交给流水线的绝对路径。开发端口和 App 端口都试一次。 */
+  async function uploadLocalBlob(blob: Blob, fileName: string) {
+    const send = (base: string) =>
+      fetch(`${base}/local/upload`, {
+        method: 'POST',
+        headers: {
+          'content-type': blob.type || 'application/octet-stream',
+          'x-file-name': fileName,
+        },
+        body: blob,
+      })
+    let response = await send('').catch(() => null)
+    if (!response || !response.ok) response = await send('http://127.0.0.1:41739').catch(() => null)
+    if (!response || !response.ok) throw new Error(`旁白音频保存失败（${response?.status || '本地服务未启动'}）。`)
+    const data = await response.json()
+    if (!data?.path) throw new Error('旁白音频保存失败：本地服务没有返回路径。')
+    return data as { path: string; url: string }
+  }
+
+  /** 用户同意后，用 AIPing 语音模型生成旁白；音色按语言与 tone 自动选。 */
+  async function generateVoiceover(call: AgentToolCall) {
+    const text = String(call.args.text || '').trim()
+    if (!text) throw new Error('generate_voiceover 需要旁白文本。')
+    if (text.length > 10000) throw new Error('旁白文本超过 1 万字，请按段落拆成多次生成。')
+    const { fetchVoiceCatalog, synthesizeSpeech } = await import('@/api/voice')
+    const { DEFAULT_VOICE_MODEL_ID } = await import('@/features/voice/models')
+    const catalog = await fetchVoiceCatalog().catch(() => null)
+    const system = catalog?.system || []
+    const cjk = /[\u3400-\u9fff]/.test(text)
+    const tone = String(call.args.tone || 'narration')
+    const pools: Record<string, string[]> = {
+      narration: ['Chinese (Mandarin)_Gentleman', 'Chinese (Mandarin)_Male_Announcer', 'Chinese (Mandarin)_News_Anchor'],
+      commercial: ['Chinese (Mandarin)_Reliable_Executive', 'Chinese (Mandarin)_Sweet_Lady', 'Chinese (Mandarin)_Crisp_Girl'],
+      gentle: ['Chinese (Mandarin)_Warm_Girl', 'Chinese (Mandarin)_Gentle_Youth', 'Chinese (Mandarin)_Warm_Bestie'],
+      bright: ['Chinese (Mandarin)_Crisp_Girl', 'Chinese (Mandarin)_Sweet_Lady', 'Chinese (Mandarin)_Straightforward_Boy'],
+      news: ['Chinese (Mandarin)_News_Anchor', 'Chinese (Mandarin)_Male_Announcer', 'Chinese (Mandarin)_Reliable_Executive'],
+    }
+    const requested = String(call.args.voice_id || '').trim()
+    const preferred = [...(requested ? [requested] : []), ...(pools[tone] || pools.narration)]
+    let voiceId = preferred.find((id) => !system.length || system.some((voice) => voice.voiceId === id)) || ''
+    if (!voiceId) voiceId = system.find((voice) => voice.language === (cjk ? 'zh' : 'en'))?.voiceId || ''
+    if (!voiceId) voiceId = cjk ? 'Chinese (Mandarin)_Gentleman' : 'English_Graceful_Lady'
+    const speedRaw = Number(call.args.speed)
+    const speed = Number.isFinite(speedRaw) ? Math.max(0.5, Math.min(2, speedRaw)) : 1
+    const emotion = ['happy', 'sad', 'angry', 'fearful', 'disgusted', 'surprised', 'calm'].includes(String(call.args.emotion))
+      ? (String(call.args.emotion) as 'happy' | 'sad' | 'angry' | 'fearful' | 'disgusted' | 'surprised' | 'calm')
+      : ''
+    const result = await synthesizeSpeech({
+      model: DEFAULT_VOICE_MODEL_ID,
+      text,
+      voice: { voiceId, speed, vol: 1, pitch: 0, emotion },
+      audio: { format: 'mp3', sampleRate: 32000, bitrate: 128000, channel: 1 },
+      textNormalization: true,
+    })
+    const uploaded = await uploadLocalBlob(result.blob, `voiceover-${Date.now()}.mp3`)
+    const voiceName = system.find((voice) => voice.voiceId === voiceId)?.name || voiceId
+    return {
+      ok: true,
+      path: uploaded.path,
+      url: uploaded.url,
+      durationMs: result.durationMs,
+      voiceId,
+      voiceName,
+      message: `旁白已生成（${voiceName}，约 ${Math.max(1, Math.round(result.durationMs / 1000))} 秒）。把 path 作为 run_animation_pipeline 的 audio 传入。`,
     }
   }
 

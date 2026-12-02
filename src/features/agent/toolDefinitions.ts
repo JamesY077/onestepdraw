@@ -402,6 +402,25 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
   {
     type: 'function',
     function: {
+      name: 'generate_voiceover',
+      description: '用账号内的 AIPing 语音模型（MiniMax Speech 2.8）把旁白文本合成为音频并保存到本地，返回可直接传给 run_animation_pipeline 的 audio 路径。必须先在对话里问过用户并得到明确同意；用户不要旁白时不得调用。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text'],
+        properties: {
+          text: { type: 'string', description: '要朗读的完整旁白文本，保持分镜里的原句与标点。' },
+          voice_id: { type: 'string', description: '可选音色 ID；不确定时留空，宿主按文本语言与 tone 自动选合适音色。' },
+          tone: { type: 'string', enum: ['narration', 'commercial', 'gentle', 'bright', 'news'], description: '音色取向，默认 narration（纪录片/品牌旁白）。' },
+          speed: { type: 'number', description: '语速 0.5-2，默认 1。' },
+          emotion: { type: 'string', enum: ['happy', 'sad', 'angry', 'fearful', 'disgusted', 'surprised', 'calm'], description: '可选情绪；普通旁白不要指定。' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'open_voice',
       description: '把用户确认的配音文本带到配音工作台并预填，不直接发起付费生成。',
       parameters: {
@@ -523,6 +542,8 @@ export function presentAgentToolCall(call: AgentToolCall): { title: string; deta
     }
     case 'render_motion_project':
       return { title: '渲染动效 MP4', detail: short(call.args.motionId) }
+    case 'generate_voiceover':
+      return { title: '生成旁白配音', detail: short(call.args.text) }
     case 'open_voice':
       return { title: '打开配音工作台', detail: short(call.args.text) }
     case 'open_3d':

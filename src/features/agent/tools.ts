@@ -26,6 +26,7 @@ export type AgentToolName =
   | 'generate_video'
   | 'generate_storyboard'
   | 'prepare_storyboard'
+  | 'generate_voiceover'
   | 'open_voice'
   | 'open_3d'
   | 'update_plan'
@@ -66,6 +67,7 @@ export const AGENT_TOOL_NAMES: AgentToolName[] = [
   'generate_video',
   'generate_storyboard',
   'prepare_storyboard',
+  'generate_voiceover',
   'open_voice',
   'open_3d',
   'update_plan',

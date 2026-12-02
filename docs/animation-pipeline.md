@@ -17,6 +17,10 @@
 
 五阶段之前还有一步不能省：**0. 需求澄清（grill-me）**。只问会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案），一次一个、默认最多 2 问；用户说「直接做 / 按推荐」就按推荐值执行。协议原文在 `skills/grill-me/SKILL.md`，动画模式只复用提问方法，平台参数以 OpenMotion / HyperFrames 为准。
 
+### 0.5 旁白生成（可选，需用户同意）
+
+旁白文本已经存在但片中没有音频时，先问一次要不要直接生成旁白：同意后内置对话调用 `generate_voiceover`（AIPing MiniMax Speech 2.8，按内容自动选音色），本机 Agent 用 `node scripts/onestep-generate.mjs voice --text "..." --tone narration`；生成的音频作为 `audio` 传给流水线。用户不要旁白时只留字幕，不调用语音模型。成片后改稿涉及字幕对时或换旁白，有音频就重新转写、没有就先补旁白再重跑。
+
 | # | 阶段 | 依赖 | 产物 |
 | --- | --- | --- | --- |
 | 1 | 分镜规划（HyperFrames） | 用户确认的分镜、逐镜工程/素材 | `storyboard.json`、`edl.json` |
