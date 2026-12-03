@@ -351,7 +351,9 @@ export async function reviewVisual(file, {
   }
 
   const withContent = frames.filter((frame) => frame.std > 4)
-  const barSummary = summarizeBars(frames)
+  // 片头标题带是已知的深色横带（前 1.6s），排除后再算黑边，避免把标题带当遮幅。
+  const barFrames = frames.filter((frame) => frame.time >= 1.7)
+  const barSummary = summarizeBars(barFrames.length ? barFrames : frames)
   if (barSummary.vertical) {
     issues.push(
       `画面持续出现上下黑边（top ${(barSummary.bars.top * 100).toFixed(1)}% / bottom ${(barSummary.bars.bottom * 100).toFixed(
