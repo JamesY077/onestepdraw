@@ -383,9 +383,9 @@ export function analyzeCompositionAesthetic(files = [], { width = 1920, height =
         id: 'fonts',
         name: '字体与字号',
         status: families.size > limits.fontFamilies || sizes.size > limits.typeSizes || tiny.length ? 'warn' : 'pass',
-        detail: `${families.size} 个字体族 · ${sizes.size} 档字号${
-          sizes.size ? `（最小 ${Math.min(...[...sizes.keys()].map(Number))}px）` : ''
-        }`,
+        detail: `${
+          families.size ? `${families.size} 个字体族` : '仅系统字体'
+        } · ${sizes.size} 档字号${sizes.size ? `（最小 ${Math.min(...[...sizes.keys()].map(Number))}px）` : ''}`,
       },
       {
         id: 'palette',
