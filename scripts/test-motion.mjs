@@ -451,6 +451,22 @@ try {
   const comicDetail = await executeMotionTool({ name: 'read_motion_template', args: { templateId: comicTemplate.id } }, {}, {})
   assert.equal(comicDetail.source, 'builtin')
   assert.match(comicDetail.motionDocument, /美漫网点/)
+  assert.match(comicDetail.motionDocument, /【艺术方向/, '内置模板读取必须附带可执行的艺术方向')
+  assert.match(comicDetail.motionDocument, /不引用远程字体/, '艺术方向必须约束离线字体')
+  assert.equal(comicTemplate.artDirection?.palette?.accent, '#ff476c', '美漫模板应命中美漫色板')
+
+  // 5.0.1 艺术方向：关键词命中、色板完整、说明可拼接。
+  const { ART_DIRECTIONS, artDirectionBrief, resolveArtDirection } = await vite.ssrLoadModule(
+    '/src/features/template/artDirection.ts',
+  )
+  assert.ok(ART_DIRECTIONS.length >= 10)
+  assert.ok(ART_DIRECTIONS.every((item) => item.palette.background && item.palette.accent && item.rules.length >= 3))
+  assert.equal(resolveArtDirection({ name: '美漫手绘' }).id, 'comic-ink')
+  assert.equal(resolveArtDirection({ guide: '青橙色调的电影预告，纪录片旁白' }).id, 'cinematic-teal')
+  assert.equal(resolveArtDirection({ guide: '瑞士网格极简展览' }).id, 'swiss-brutalist')
+  const brief = artDirectionBrief(resolveArtDirection({ name: '木刻版画' }))
+  assert.match(brief, /#efe3cd/)
+  assert.match(brief, /缓动/)
   await assert.rejects(
     () => executeMotionTool({ name: 'create_motion_project', args: { name: 'x' } }, {}, {}),
     /没有关联剪辑项目/,

@@ -1,5 +1,5 @@
 /**
- * 动画成片流水线工具：一次提交，宿主按 1→5 执行，返回成片与自检报告。
+ * 动画成片流水线工具：一次提交，宿主按 1→6 执行，返回成片、自检与视觉审查报告。
  */
 
 import { getPipelineJob, pipelineFileUrl, startAnimationPipeline, type AnimationPipelineInput, type PipelineJob } from '@/api/pipeline'
@@ -41,6 +41,7 @@ export function pipelineInputFromArgs(args: Record<string, unknown>): AnimationP
   const shots = normalizeShots(args.shots)
   if (!shots.length) throw new Error('run_animation_pipeline 需要至少 1 个镜头（shots）。')
   const polish = args.polish && typeof args.polish === 'object' ? (args.polish as any) : undefined
+  const review = args.review && typeof args.review === 'object' ? (args.review as any) : undefined
   return {
     title: String(args.title || '未命名动画').slice(0, 80),
     subtitle: args.subtitle ? String(args.subtitle).slice(0, 160) : undefined,
@@ -59,6 +60,10 @@ export function pipelineInputFromArgs(args: Record<string, unknown>): AnimationP
       : '1080P',
     fps: Number(args.fps) || 30,
     asr: args.asr !== false,
+    review: {
+      autoFix: review?.autoFix !== false,
+      samples: Number.isFinite(Number(review?.samples)) ? Number(review.samples) : undefined,
+    },
     polish: polish
       ? {
           recipes: Array.isArray(polish.recipes) ? polish.recipes.map(String).slice(0, 12) : undefined,
@@ -150,6 +155,11 @@ export async function executePipelineTool(
         ? `自检：${job.report.duration}s · ${job.report.width}×${job.report.height} · 字幕 ${job.report.cueCount} 条 · ${
             job.report.motion.static ? '画面偏静止' : `帧差 ${job.report.motion.maxDelta}`
           }${job.report.audioLevel ? ` · 音频峰值 ${job.report.audioLevel.max}dB` : ''}`
+        : '',
+      job.report?.visual
+        ? `视觉审查：${job.report.visual.score} 分（${job.report.visual.status === 'pass' ? '通过' : job.report.visual.status === 'warn' ? '有提醒' : '未通过'}）· ${job.report.visual.checks
+            .map((check) => `${check.name}${check.status === 'pass' ? '✓' : check.status === 'warn' ? '!' : '×'}`)
+            .join(' ')}${job.report.autoFix ? ` · 已自动修正：${job.report.autoFix}` : ''}`
         : '',
       degraded.length
         ? `注意：${degraded.map((stage) => `${stage.name}=${stage.status}（${stage.detail}）`).join('；')}`

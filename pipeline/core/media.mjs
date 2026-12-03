@@ -59,11 +59,53 @@ const toNumber = (value) => {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-/** ffprobe 读取时长、画幅、帧率与是否带音轨。 */
+/** 解析 "1:1" / "4:3" 形式的长宽比；无效或缺失返回 1。 */
+function parseRatio(value) {
+  const [left, right] = String(value || '1:1').split(':').map(Number)
+  if (!Number.isFinite(left) || !Number.isFinite(right) || right === 0) return 1
+  const ratio = left / right
+  return ratio > 0 ? ratio : 1
+}
+
+/**
+ * 与 run() 相同，但把 stdout 收成 Buffer。
+ * 抽原始帧必须走这里：run() 会把二进制按 UTF-8 解码，亮度值 >127 会被替换成乱码。
+ */
+export function runBuffer(command, args, { timeout = 0, env } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], env: env || process.env })
+    const chunks = []
+    let stderr = ''
+    let timer = null
+    if (timeout > 0) {
+      timer = setTimeout(() => {
+        child.kill('SIGKILL')
+        reject(new Error(`${path.basename(command)} 超时（${Math.round(timeout / 1000)}s）`))
+      }, timeout)
+    }
+    child.stdout.on('data', (chunk) => chunks.push(chunk))
+    child.stderr.on('data', (chunk) => {
+      stderr += String(chunk)
+      if (stderr.length > 200_000) stderr = stderr.slice(-120_000)
+    })
+    child.on('error', (error) => {
+      if (timer) clearTimeout(timer)
+      reject(error)
+    })
+    child.on('close', (code) => {
+      if (timer) clearTimeout(timer)
+      if (code === 0) return resolve(Buffer.concat(chunks))
+      reject(new Error(`${path.basename(command)} 退出码 ${code}：${stderr.trim().slice(-1200)}`))
+    })
+  })
+}
+
+/** ffprobe 读取时长、画幅、帧率、像素长宽比与是否带音轨。 */
 export async function probeMedia(file, { ffprobe = 'ffprobe' } = {}) {
   const output = await run(ffprobe, [
     '-v', 'error',
-    '-show_entries', 'format=duration:stream=codec_type,width,height,r_frame_rate',
+    '-show_entries',
+    'format=duration:stream=codec_type,width,height,r_frame_rate,sample_aspect_ratio,display_aspect_ratio',
     '-of', 'json',
     file,
   ])
@@ -86,6 +128,9 @@ export async function probeMedia(file, { ffprobe = 'ffprobe' } = {}) {
     hasVideo: !!video,
     hasAudio: !!audio,
     portrait: (video?.height || 0) > (video?.width || 0),
+    /** 像素长宽比；不等于 1 说明画面在播放时会被横向/纵向拉伸。 */
+    sar: Number(parseRatio(video?.sample_aspect_ratio).toFixed(4)),
+    dar: Number(parseRatio(video?.display_aspect_ratio).toFixed(4)),
   }
 }
 
@@ -383,6 +428,51 @@ export async function concatSegments(segments, output, { ffmpeg = 'ffmpeg', work
     '-y', '-hide_banner', '-nostats', '-loglevel', 'error',
     '-f', 'concat', '-safe', '0', '-i', listFile,
     '-c', 'copy', '-movflags', '+faststart',
+    output,
+  ])
+  return output
+}
+
+/**
+ * 视觉审查发现黑边时的自动修正：按检测到的黑边比例裁掉四周再等比放回目标画幅。
+ * 只裁剪，不拉伸；音频直接 copy，不重新编码。
+ */
+export async function cropBarsToTarget(input, output, {
+  top = 0,
+  bottom = 0,
+  left = 0,
+  right = 0,
+  width = 1920,
+  height = 1080,
+  ffmpeg = 'ffmpeg',
+} = {}) {
+  const clamp = (value) => Math.max(0, Math.min(0.18, Number(value) || 0))
+  const t = clamp(top)
+  const b = clamp(bottom)
+  const l = clamp(left)
+  const r = clamp(right)
+  if (t + b + l + r < 0.01) throw new Error('没有可裁剪的黑边')
+  const cw = Math.max(2, Math.round(width * (1 - l - r)))
+  const ch = Math.max(2, Math.round(height * (1 - t - b)))
+  const x = Math.round(width * l)
+  const y = Math.round(height * t)
+  // 偶数尺寸是 yuv420p 的硬要求。
+  const even = (value) => Math.max(2, value - (value % 2))
+  const filter = [
+    `crop=${even(cw)}:${even(ch)}:${even(x)}:${even(y)}`,
+    `scale=${width}:${height}:force_original_aspect_ratio=increase`,
+    `crop=${width}:${height}`,
+    'setsar=1',
+  ].join(',')
+  fs.mkdirSync(path.dirname(output), { recursive: true })
+  await run(ffmpeg, [
+    '-y', '-hide_banner', '-nostats', '-loglevel', 'error',
+    '-i', input,
+    '-vf', filter,
+    '-c:v', 'libx264', '-preset', 'medium', '-crf', '19',
+    '-pix_fmt', 'yuv420p',
+    '-c:a', 'copy',
+    '-movflags', '+faststart',
     output,
   ])
   return output

@@ -190,14 +190,14 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
   if (creativeEngine === 'animation') {
     return `## 动画模式的原生工具
 当前请求提供 Function Calling 工具时，直接调用工具，不要再用 Markdown 模拟调用：
-- list_motion_templates / read_motion_template：检索并读取 OpenMotion 模板与 motion.md；有准确模板 ID 时直接读取。
+- list_motion_templates / read_motion_template：检索并读取 OpenMotion 模板与 motion.md；有准确模板 ID 时直接读取。内置 356 条风格模板会额外返回【艺术方向】（4 色色板、离线字体栈、材质、缓动、硬规则），必须按它实现，不要自行换色或引入远程字体。
 - prepare_storyboard：动画先制作完整分镜脚本，并在每个 shot 的 reference_svg 中编写该镜代表帧的静态自包含 SVG（主体、构图、字幕要具体对应 prompt，禁止脚本、外链、位图）；用户可在卡片编辑脚本、替换图片/视频或单镜 AI 重做。单镜重做时 shots 里只放目标镜，不要重发其他镜头的 SVG（宿主保留原有镜头与参考图），避免把输出额度耗在重复内容上。确认前不得创建或写回工程（完全模式由宿主自动确认）。
 - create_motion_project：分镜确认后，复制模板或创建独立 HyperFrames 工程并放入时间轴。
 - import_motion_asset：把本轮上传的 Logo、截图、音视频从素材地址复制到工程，返回 assets/ 相对路径；写 HTML 前完成导入。
 - read_motion_project / write_motion_project：读取并写回工程源码。read 支持 offset/limit 分页和 query 关键字定位，工具结果过长只会返回带 truncated 标记的预览，不会给你半截 JSON；小改动一律用 write 的 mode=patch 替换原文，不要为了改一句文案重写整份文件。用户点选元素时上下文已带所属模块、画面位置、源码行号和原文片段：优先直接 patch，禁止再把整份工程读一遍。图片使用 <img src="assets/..."> 或 data-var-src 绑定，不把 Logo 交给 generate_image。
 - review_motion_project：用官方 HyperFrames check 复查字体、安全区、元素重叠/过近、对比度与运行时错误，并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白；按问题修改对应元素，不重写整份工程。
 - render_motion_project：把单镜工程渲染成 MP4 素材，用于检查或给流水线当输入；它本身不是整片交付。
-- run_animation_pipeline：整片必须走这条五阶段流水线（分镜 → 语音转写 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效）。提交全部镜头、时长、素材路径与字幕文案，并把你已知的旁白全文放进 narration（只用于校正同音字，不改时间戳）；返回 final.mp4、逐字稿、EDL 与自检报告。逐镜渲染完成后不要直接宣布完成，必须再跑流水线；AIGC 镜头也作为素材进入同一条链。
+- run_animation_pipeline：整片必须走这条六阶段流水线（分镜 → 语音转写 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效 → 成片视觉审查）。提交全部镜头、时长、素材路径与字幕文案，并把你已知的旁白全文放进 narration（只用于校正同音字，不改时间戳）；返回 final.mp4、逐字稿、EDL、自检与视觉审查报告。视觉审查会复核文字错位、图像扭曲、黑边与空帧，发现问题自动裁黑边或收紧字号重渲一次；回复里要转述审查分数与未解决项。逐镜渲染完成后不要直接宣布完成，必须再跑流水线；AIGC 镜头也作为素材进入同一条链。
 - generate_voiceover：用户同意后，用账号内语音模型把旁白文本合成音频，返回本地 path 与 /generated 链接；宿主会自动加入时间轴音频轨，run_animation_pipeline 可省略 audio（显式传入时以参数为准）。注意它是付费合成，未得到同意不得调用。
 - 用户点选片段后仍然保留 list_motion_templates / read_motion_template / render_motion_project / run_animation_pipeline：换风格、补旁白、重出成片都直接做，不要以“当前只能改这一小段”为由拒绝。
 - read_project / edit_timeline / update_plan / open_voice：通用项目、剪辑、规划与配音能力。上下文已有「当前任务计划」时，从第一个未完成步骤继续，不要重建计划。
@@ -324,7 +324,7 @@ ${storyboard}
 ${mode === 'create' && creativeEngine === 'animation' ? '## 动画工程交付\n保留 OpenMotion 参数、源码、字幕、关键帧与版本能力；只有物化导出快照，原工程始终保持可编辑。\n\n' : ''}## grill-me 创作澄清协议（普通与创作模式都可使用）
 ${mode === 'create'
   ? creativeEngine === 'animation'
-    ? '动画模式同样先按 grill-me 澄清会改变整支片方向的前提：用途/受众、成片时长与画幅、风格或模板取向、必须出现的文案与产品信息。一次只问一个，每问 3 个具体选项并标推荐项；默认模式最多 2 问，问完必须直接出完整分镜；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻停止追问并按推荐值执行。配色、缓动、镜头数、音色这类能自己决定的不要问。\n注意：协议正文里的平台参数（单镜生成、不支持多镜头、模型固定 MiniMax、768P 等）属于 AIGC 分镜，动画模式不适用——动画可以多镜，走 OpenMotion / HyperFrames 工程与五阶段流水线；只复用「问什么、怎么问、什么时候停」这套方法。'
+    ? '动画模式同样先按 grill-me 澄清会改变整支片方向的前提：用途/受众、成片时长与画幅、风格或模板取向、必须出现的文案与产品信息。一次只问一个，每问 3 个具体选项并标推荐项；默认模式最多 2 问，问完必须直接出完整分镜；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻停止追问并按推荐值执行。配色、缓动、镜头数、音色这类能自己决定的不要问。\n注意：协议正文里的平台参数（单镜生成、不支持多镜头、模型固定 MiniMax、768P 等）属于 AIGC 分镜，动画模式不适用——动画可以多镜，走 OpenMotion / HyperFrames 工程与六阶段流水线；只复用「问什么、怎么问、什么时候停」这套方法。'
     : '用户常常只有一句话的想法。先用少量、精准的提问把它变成可执行的整片方案，再按确认的生成范围执行。创作模式要比普通模式更重视叙事因果、角色/产品一致性、镜头承接和最终交付。'
   : '普通对话也可以用一次一个问题帮用户理清创意、脚本、文案和提示词；只交付文字拍摄单，不输出任何生成工具。实际生成仍需 suggest_create_mode 由用户确认切换。'}
 协议如下：

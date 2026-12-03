@@ -59,8 +59,9 @@ function Caption({ cue, time, theme }: { cue: FilmCue; time: number; theme: Film
         }))
   const active = words.findIndex((word) => time >= word.start && time < word.end)
   // 一屏字数多的时候自动降字号，避免折成三行顶到画面中部。
+  // 流水线会按版面规则预先算好 fontSize（最多两行、不进入画面中部），优先用它。
   const chars = words.reduce((total, word) => total + word.text.length, 0)
-  const fontSize = chars > 26 ? 38 : chars > 16 ? 42 : 46
+  const fontSize = cue.fontSize || (chars > 26 ? 38 : chars > 16 ? 42 : 46)
   return (
     <div
       style={{
@@ -82,6 +83,8 @@ function Caption({ cue, time, theme }: { cue: FilmCue; time: number; theme: Film
           justifyContent: 'center',
           gap: 0,
           maxWidth: '100%',
+          overflowWrap: 'anywhere',
+          wordBreak: 'break-word',
           padding: '0.18em 0.7em 0.22em',
           borderRadius: 16,
           background: `color-mix(in srgb, ${theme.background} 84%, transparent)`,

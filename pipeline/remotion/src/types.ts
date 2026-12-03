@@ -9,6 +9,8 @@ export interface FilmCue {
   end: number
   text: string
   words?: FilmWord[]
+  /** 流水线按版面规则预先算好的字号；缺省时组件内再按字数兜底。 */
+  fontSize?: number
 }
 
 export interface FilmShot {
@@ -49,6 +51,8 @@ export interface FilmSpec {
   video?: string
   shots: FilmShot[]
   cues: FilmCue[]
+  /** 渲染前为排版收紧过的字幕清单（仅用于报告，不参与渲染）。 */
+  layoutAdjustments?: Array<{ text: string; from: number; to: number; lines: number; topRatio: number }>
   polish: PolishConfig
   theme: FilmTheme
 }

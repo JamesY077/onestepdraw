@@ -15,7 +15,7 @@
 
 ## 五个阶段
 
-五阶段之前还有一步不能省：**0. 需求澄清（grill-me）**。只问会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案），一次一个、默认最多 2 问；用户说「直接做 / 按推荐」就按推荐值执行。协议原文在 `skills/grill-me/SKILL.md`，动画模式只复用提问方法，平台参数以 OpenMotion / HyperFrames 为准。
+六阶段之前还有一步不能省：**0. 需求澄清（grill-me）**。只问会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案），一次一个、默认最多 2 问；用户说「直接做 / 按推荐」就按推荐值执行。协议原文在 `skills/grill-me/SKILL.md`，动画模式只复用提问方法，平台参数以 OpenMotion / HyperFrames 为准。
 
 ### 0.5 旁白生成（可选，需用户同意）
 
@@ -28,6 +28,7 @@
 | 3 | 粗剪与调色（video-use） | 1+2 | `clips/`、`rough.mp4` |
 | 4 | 字幕与基础动画（Remotion） | 3 + 时间轴 | `remotion-base.mp4` |
 | 5 | 动效优化（video-shotcraft） | 4 | `final.mp4`、`report.json` |
+| 6 | 成片视觉审查 | 5 | `report.json` 里的 `visual`、必要时自动修正 |
 
 ### 1. 分镜规划
 
@@ -74,6 +75,18 @@ video-shotcraft 的分层默认值（可覆盖）：
 ```
 
 第 4 步和第 5 步用同一份 FilmSpec，只换 `polish`，所以 A/B 对比只差动效层级。
+
+### 6. 成片视觉审查
+
+渲染完成后独立跑一遍，结论写进 `report.json` 的 `visual`，不再靠人眼抽帧碰运气：
+
+- **字幕版面（确定性）**：按 `Film.tsx` 的盒子参数预估每条字幕几行、顶部到画面多高。规则是「最多 2 行、顶部不高于 72%」；不满足时在**渲染前**逐条收紧字号（46→42→38→34→30→27），并记进 `layoutAdjustments`。
+- **画幅与像素比**：`ffprobe` 读 `sample_aspect_ratio`，SAR ≠ 1 说明播放时会被单方向拉伸，直接判失败。
+- **黑边 / 空帧 / 扭曲**：抽 4–12 帧 + 每条字幕中点，用 ffmpeg 输出原始 RGB，在 Node 里算行/列亮度与方差（黑边）、亮度均值/标准差（纯黑/纯色帧）、横纵梯度比（单方向拉伸）。
+- **字幕时间轴**：任何字幕结束时间超出成片时长即失败。
+- **自动修正（只做一次）**：黑边 → 按检测比例裁掉再放回目标画幅；字幕版面仍不合格 → 字号再乘 0.82 重渲一次。修正结果写进 `report.autoFix`。
+
+复审不重渲：`POST /local/pipeline/review {"id":"pipe_xxx"}`。
 
 ## AIGC 怎么融入
 
@@ -168,7 +181,7 @@ npm run test:pipeline:integration  # 额外用 ffmpeg 生成测试片段
 
 | 文件 | 职责 |
 | --- | --- |
-| `server/local/pipeline.mjs` | HTTP、任务队列、五阶段编排、自检 |
+| `server/local/pipeline.mjs` | HTTP、任务队列、六阶段编排、自检 |
 | `pipeline/core/storyboard.mjs` | 分镜规范化、兜底字幕 |
 | `pipeline/core/transcript.mjs` | 语音模型 JSON → 逐字稿 |
 | `pipeline/core/edl.mjs` | EDL、输出→源时间反查 |

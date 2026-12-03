@@ -346,7 +346,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'run_animation_pipeline',
-      description: '把已确认分镜送进动画成片流水线：分镜规划（HyperFrames）→ 语音转写（本机语音模型）→ 自动粗剪与调色（video-use）→ 字幕与基础动画（Remotion）→ 动效优化（video-shotcraft）。一次提交全部镜头与素材路径，宿主顺序执行并返回 final.mp4、逐字稿、EDL 与自检报告；不要再用单镜渲染冒充整片交付。',
+      description: '把已确认分镜送进动画成片流水线：分镜规划（HyperFrames）→ 语音转写（本机语音模型）→ 自动粗剪与调色（video-use）→ 字幕与基础动画（Remotion）→ 动效优化（video-shotcraft）→ 成片视觉审查（文字错位/图像扭曲/黑边/空帧）。一次提交全部镜头与素材路径，宿主顺序执行并返回 final.mp4、逐字稿、EDL、自检与视觉审查报告；不要再用单镜渲染冒充整片交付。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -382,6 +382,15 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
           resolution: { type: 'string', enum: ['768P', '1080P', '2K'] },
           fps: { type: 'number', description: '帧率，默认 30。' },
           asr: { type: 'boolean', description: '是否转写；没有旁白或明确不要字幕时传 false。' },
+          review: {
+            type: 'object',
+            additionalProperties: false,
+            description: '第 6 步成片视觉审查；默认开启且自动修正。',
+            properties: {
+              autoFix: { type: 'boolean', description: '发现问题时自动裁黑边 / 收紧字幕字号重渲一次，默认 true。' },
+              samples: { type: 'number', description: '额外均匀抽帧数（4-12），默认 6。' },
+            },
+          },
           polish: {
             type: 'object',
             additionalProperties: false,

@@ -4,6 +4,7 @@
  */
 
 import { fallbackCues } from './storyboard.mjs'
+import { normalizeCueFonts } from './visual.mjs'
 
 /** 第 4 步：干净底片，只有字幕、片头与轻微镜头运动。 */
 export const BASE_POLISH = {
@@ -25,8 +26,15 @@ export const SHOTCRAFT_POLISH = {
   flashCuts: true,
 }
 
-export function buildFilmSpec(storyboard, cues, { video, polish, title, subtitle } = {}) {
+export function buildFilmSpec(storyboard, cues, { video, polish, title, subtitle, fontScale = 1 } = {}) {
   const resolvedCues = cues?.length ? cues : fallbackCues(storyboard)
+  // 以字面排版规则预先收紧字号：最多两行、不进入画面中部。
+  // 这样「文字错位」在渲染前就被消掉，而不是渲染完再靠人眼发现。
+  const normalized = normalizeCueFonts(resolvedCues, {
+    width: storyboard.width,
+    height: storyboard.height,
+  })
+  const scale = Math.max(0.6, Math.min(1, Number(fontScale) || 1))
   return {
     title: String(title || storyboard.title),
     subtitle: String(subtitle ?? storyboard.subtitle ?? ''),
@@ -43,12 +51,14 @@ export function buildFilmSpec(storyboard, cues, { video, polish, title, subtitle
       caption: shot.caption || '',
       transition: shot.transition || 'none',
     })),
-    cues: resolvedCues.map((cue) => ({
+    cues: normalized.cues.map((cue) => ({
       start: Number(cue.start.toFixed(3)),
       end: Number(cue.end.toFixed(3)),
       text: cue.text,
       words: cue.words,
+      fontSize: Math.max(22, Math.round(cue.fontSize * scale)),
     })),
+    layoutAdjustments: normalized.adjustments,
     polish: { ...BASE_POLISH, ...(polish || {}) },
     theme: storyboard.theme,
   }

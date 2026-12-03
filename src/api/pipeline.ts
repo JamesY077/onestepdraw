@@ -3,7 +3,7 @@
  * 产物都在 generated/pipeline/<id>/ 下，通过 /local/pipeline/file 读取。
  */
 
-export type PipelineStageId = 'storyboard' | 'transcribe' | 'rough' | 'remotion' | 'polish'
+export type PipelineStageId = 'storyboard' | 'transcribe' | 'rough' | 'remotion' | 'polish' | 'review'
 export type PipelineStageStatus = 'pending' | 'running' | 'done' | 'degraded' | 'skipped' | 'failed'
 
 export interface PipelineStage {
@@ -29,9 +29,47 @@ export interface PipelineReport {
   motion: { samples: number; maxDelta: number; static: boolean }
   grade: Record<string, { filter: string }>
   recipes: string[]
+  /** 渲染前为排版收紧过的字幕（只记录被调整的条目）。 */
+  layoutAdjustments?: Array<{ text: string; from: number; to: number; lines: number; topRatio: number }>
+  /** 第 6 步成片视觉审查的结论。 */
+  visual?: PipelineVisualReview | null
+  /** 审查发现问题后自动执行的修正。 */
+  autoFix?: string
   issues: string[]
   /** 可后补项（如暂无音轨/旁白），不影响交付。 */
   notes?: string[]
+}
+
+export interface PipelineVisualCheck {
+  id: string
+  name: string
+  status: 'pass' | 'warn' | 'fail'
+  detail: string
+}
+
+export interface PipelineVisualReview {
+  status: 'pass' | 'warn' | 'fail'
+  score: number
+  checkedAt: string
+  frames: number
+  sampleTimes: number[]
+  bars: { top: number; bottom: number; left: number; right: number }
+  checks: PipelineVisualCheck[]
+  issues: string[]
+  notes: string[]
+  subtitleLayout: {
+    count: number
+    maxLines: number
+    minTopRatio: number
+    widest: { units: number; text: string; lines: number; topRatio: number }
+  }
+  frameStats: Array<{
+    time: number
+    mean: number
+    std: number
+    anisotropy: number
+    bars: { top: number; bottom: number; left: number; right: number }
+  }>
 }
 
 export interface PipelineJob {
@@ -82,6 +120,11 @@ export interface AnimationPipelineInput {
   resolution?: '768P' | '1080P' | '2K'
   fps?: number
   asr?: boolean
+  /** 成片视觉审查：autoFix 默认开启，发现问题时自动裁黑边或收紧字号重渲一次。 */
+  review?: {
+    autoFix?: boolean
+    samples?: number
+  }
   polish?: {
     recipes?: string[]
     grain?: number
@@ -122,6 +165,17 @@ export async function getPipelineJob(id: string): Promise<PipelineJob> {
 
 export function pipelineFileUrl(id: string, file = 'final.mp4'): string {
   return `/local/pipeline/file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(file)}`
+}
+
+/** 对已有成片重新跑一次视觉审查（不重渲），用于改稿后复核。 */
+export async function reviewPipelineVisual(
+  id: string,
+  options: { samples?: number } = {},
+): Promise<{ visual: PipelineVisualReview; job: PipelineJob }> {
+  return request<{ visual: PipelineVisualReview; job: PipelineJob }>('/local/pipeline/review', {
+    id,
+    ...options,
+  })
 }
 
 /** 点到成片某一秒，回溯到原素材与源时间。 */

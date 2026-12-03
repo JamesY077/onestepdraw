@@ -17,6 +17,14 @@ import {
 } from '../pipeline/core/media.mjs'
 import { buildEdl, edlIssues, mapOutputToSource } from '../pipeline/core/edl.mjs'
 import { buildFilmSpec, BASE_POLISH, SHOTCRAFT_POLISH } from '../pipeline/core/film.mjs'
+import {
+  charUnits,
+  estimateCueLayout,
+  frameMetrics,
+  normalizeCueFonts,
+  reviewTimes,
+  SUBTITLE_TOP_LIMIT,
+} from '../pipeline/core/visual.mjs'
 import { fallbackCues, normalizeStoryboard, splitWordsWithTiming } from '../pipeline/core/storyboard.mjs'
 import { findMidWordCuts, joinTokens, normalizeCjkPunctuation, parseAsrJson, splitLongCues } from '../pipeline/core/transcript.mjs'
 import { run } from '../pipeline/core/media.mjs'
@@ -217,6 +225,68 @@ check('FilmSpec：第 4/5 步共用时间轴，只差 polish', () => {
   assert.equal(base.polish.grain, 0)
   assert.ok(final.polish.grain > base.polish.grain)
   assert.ok(final.polish.vignette > base.polish.vignette)
+})
+
+// ---------- 成片视觉审查 ----------
+check('视觉审查：短字幕两行以内、停在画面下部安全区', () => {
+  const layout = estimateCueLayout({ text: '清晨的城市刚刚醒来' }, { width: 1920, height: 1080 })
+  assert.ok(layout.lines <= 2, JSON.stringify(layout))
+  assert.ok(layout.topRatio >= SUBTITLE_TOP_LIMIT, JSON.stringify(layout))
+  assert.equal(charUnits('中'), 1)
+  assert.ok(charUnits('A') < 0.6)
+})
+
+check('视觉审查：超长字幕在渲染前被收紧字号，不进入画面中部', () => {
+  const long =
+    '这是一句特别特别长的字幕用来测试排版规则会不会把字号收紧到两行以内并且稳定留在画面下部安全区里同时还不能压到人物脸部也不能超出左右安全边距'
+  const { cues, adjustments } = normalizeCueFonts([{ start: 0, end: 4, text: long }], {
+    width: 1280,
+    height: 720,
+  })
+  const layout = estimateCueLayout(cues[0], { width: 1280, height: 720 })
+  assert.ok(cues[0].fontSize <= 38, JSON.stringify(cues[0]))
+  assert.ok(layout.lines <= 2, JSON.stringify(layout))
+  assert.ok(layout.topRatio >= SUBTITLE_TOP_LIMIT, JSON.stringify(layout))
+  assert.equal(adjustments.length, 1)
+})
+
+check('视觉审查：FilmSpec 带字号与排版调整记录', () => {
+  const board = normalizeStoryboard({ shots: [{ id: 'S01', duration: 2, caption: '一句很短的字幕' }] })
+  const spec = buildFilmSpec(board, [], {})
+  assert.ok(spec.cues[0].fontSize >= 27)
+  assert.ok(Array.isArray(spec.layoutAdjustments))
+})
+
+check('视觉审查：黑边与空帧能从抽帧指标里识别', () => {
+  const width = 320
+  const height = 180
+  const flat = Buffer.alloc(width * height * 3, 128)
+  const uniform = frameMetrics(flat, width, height)
+  assert.equal(uniform.bars.top, 0)
+  assert.equal(uniform.std, 0)
+
+  const barred = Buffer.alloc(width * height * 3)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const value = y < height * 0.2 ? 0 : 128
+      const index = (y * width + x) * 3
+      barred[index] = value
+      barred[index + 1] = value
+      barred[index + 2] = value
+    }
+  }
+  const letterboxed = frameMetrics(barred, width, height)
+  assert.ok(letterboxed.bars.top > 0.15, JSON.stringify(letterboxed.bars))
+
+  const black = frameMetrics(Buffer.alloc(width * height * 3, 0), width, height)
+  assert.ok(black.mean < 8 && black.std < 6, JSON.stringify(black))
+})
+
+check('视觉审查：抽样时间覆盖每条字幕中点', () => {
+  const times = reviewTimes(10, [{ start: 2, end: 4 }, { start: 6, end: 8 }], { samples: 4 })
+  assert.ok(times.includes(3))
+  assert.ok(times.includes(7))
+  assert.ok(times.every((time) => time >= 0 && time < 10))
 })
 
 // ---------- 字幕文件 ----------

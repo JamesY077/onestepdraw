@@ -1,5 +1,6 @@
 import { OPENMOTION_TEMPLATES } from '@/features/template/openmotionCatalog'
 import { BUILTIN_TEMPLATES } from '@/features/template/builtin'
+import { artDirectionBrief, resolveArtDirection } from '@/features/template/artDirection'
 import type { BuiltinTemplate } from '@/features/template/types'
 import { openMotionTags, type OpenMotionTemplate } from '@/features/template/openmotionTypes'
 import { fetchMotionText, motionAssetUrl, checkMotionProject, captureMotionFrames } from '@/api/motion'
@@ -173,6 +174,7 @@ function findBuiltinTemplate(id: unknown): BuiltinTemplate | null {
 }
 
 function summarizeBuiltinTemplate(template: BuiltinTemplate) {
+  const art = resolveArtDirection(template)
   return {
     id: `builtin:${template.id}`,
     source: 'builtin' as const,
@@ -181,6 +183,12 @@ function summarizeBuiltinTemplate(template: BuiltinTemplate) {
     category: template.category,
     poster: template.poster,
     guide: template.guide.replace(/\s+/g, ' ').slice(0, 320),
+    artDirection: {
+      id: art.id,
+      name: art.name,
+      palette: art.palette,
+      fonts: art.fonts,
+    },
   }
 }
 
@@ -251,13 +259,14 @@ export async function executeMotionTool(
   if (call.name === 'read_motion_template') {
     const builtinTemplate = findBuiltinTemplate(call.args.templateId)
     if (builtinTemplate) {
+      const art = resolveArtDirection(builtinTemplate)
       return {
         ok: true,
         source: 'builtin',
         template: summarizeBuiltinTemplate(builtinTemplate),
-        motionDocument: builtinTemplate.guide,
+        motionDocument: `${builtinTemplate.guide}\n\n${artDirectionBrief(art)}`,
         message:
-          '内置风格模板是提示词而非工程副本：按 guide 的配色、材质、字体与节奏从空白工程实现（create_motion_project 不传 templateId），再用 write_motion_project 写入。',
+          '内置风格模板是提示词而非工程副本：按 guide 与艺术方向（色板/字体/材质/运动）从空白工程实现（create_motion_project 不传 templateId），再用 write_motion_project 写入。',
       }
     }
     const template = findTemplate(call.args.templateId)

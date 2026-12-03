@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * 动画成片流水线（5 个阶段，顺序固定）：
+ * 动画成片流水线（6 个阶段，顺序固定）：
  *
  * 1. storyboard — HyperFrames 式分镜规范化，产出 storyboard.json / edl.json
  * 2. transcribe — 本地语音模型转写，产出带时间戳的 transcript.json / subtitles.srt
  * 3. rough      — video-use 规则的粗剪与自动调色，产出 rough.mp4
  * 4. remotion   — 字幕 + 基础动画，产出 remotion-base.mp4
  * 5. polish     — video-shotcraft 的动效与质感分层，产出 final.mp4
+ * 6. review     — 成片视觉审查：文字错位、图像扭曲、黑边、空帧，产出 visual 报告
  *
  * 阶段之间只通过产物文件交接，任何一步失败都保留上一步成果，并把
  * degraded / failed 写进 job.json，绝不静默跳过。
@@ -21,6 +22,7 @@ import { fileURLToPath } from 'node:url'
 import {
   analyzeGrade,
   concatSegments,
+  cropBarsToTarget,
   cuesToSrt,
   cutSegment,
   extractAudio,
@@ -39,6 +41,7 @@ import { buildEdl, edlIssues, mapOutputToSource } from '../../pipeline/core/edl.
 import { buildFilmSpec, BASE_POLISH, SHOTCRAFT_POLISH } from '../../pipeline/core/film.mjs'
 import { normalizeStoryboard, fallbackCues } from '../../pipeline/core/storyboard.mjs'
 import { correctWithNarration, findMidWordCuts, parseAsrJson } from '../../pipeline/core/transcript.mjs'
+import { reviewVisual } from '../../pipeline/core/visual.mjs'
 import { bundledBrowserPath, bundledToolPath } from './motion.mjs'
 
 const require = createRequire(import.meta.url)
@@ -64,6 +67,7 @@ export const PIPELINE_STAGES = [
   { id: 'rough', name: '自动粗剪与调色（video-use）' },
   { id: 'remotion', name: '字幕与基础动画（Remotion）' },
   { id: 'polish', name: '动效与质感优化（video-shotcraft）' },
+  { id: 'review', name: '成片视觉审查' },
 ]
 
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi'])
@@ -288,7 +292,12 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
   }
 
   function beginStage(job, id) {
-    const stage = stageOf(job, id)
+    let stage = stageOf(job, id)
+    // 老任务（升级前创建）的 stages 里可能没有新阶段，补一条而不是直接抛错。
+    if (!stage) {
+      stage = { ...(PIPELINE_STAGES.find((item) => item.id === id) || { id, name: id }), status: 'pending', detail: '' }
+      job.stages.push(stage)
+    }
     stage.status = 'running'
     stage.startedAt = Date.now()
     job.stage = id
@@ -867,6 +876,104 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     }
   }
 
+  /**
+   * 第 6 步：成片视觉审查。
+   * 先用确定性的版面规则复核字幕（是否超两行、是否顶进画面中部），
+   * 再抽帧检查画幅/像素比/黑边/空帧/单方向拉伸。
+   * 发现可修正问题时自动处理一次（裁黑边 / 收字号重渲），然后把结论写进 report.json。
+   */
+  async function stageReview(job, body) {
+    const done = beginStage(job, 'review')
+    const file = path.join(jobDir(job.id), job.outputs.final || 'final.mp4')
+    if (!job.outputs.final || !fs.existsSync(file)) {
+      done({ status: 'skipped', detail: '没有可审查的成片' })
+      return
+    }
+    const options = body.review || {}
+    const cues = job.finalSpec?.cues?.length ? job.finalSpec.cues : job.cues || []
+    const reviewOptions = {
+      ffmpeg: ffmpegBin(),
+      ffprobe: ffprobeBin(),
+      cues,
+      width: job.storyboard.width,
+      height: job.storyboard.height,
+      duration: job.storyboard.duration,
+      samples: Math.max(4, Math.min(12, Number(options.samples) || 6)),
+    }
+    let result
+    try {
+      result = await reviewVisual(file, reviewOptions)
+    } catch (error) {
+      const message = String(error?.message || error).slice(0, 300)
+      job.reportNotes = [...(job.reportNotes || []), `视觉审查未完成：${message}`]
+      done({ status: 'degraded', detail: `视觉审查失败：${message}` })
+      return
+    }
+
+    let autoFixed = ''
+    const checkStatus = (id) => result.checks.find((item) => item.id === id)?.status
+    if (options.autoFix !== false && result.status === 'fail') {
+      // 修正 1：黑边直接裁掉再放回目标画幅，不重新渲染整片。
+      if (checkStatus('letterbox') === 'fail') {
+        try {
+          const target = path.join(jobDir(job.id), 'final-cropped.mp4')
+          await cropBarsToTarget(file, target, {
+            ...result.bars,
+            width: job.storyboard.width,
+            height: job.storyboard.height,
+            ffmpeg: ffmpegBin(),
+          })
+          fs.renameSync(target, file)
+          autoFixed = '已裁切黑边并恢复目标画幅'
+          result = await reviewVisual(file, reviewOptions)
+        } catch (error) {
+          job.reportNotes = [...(job.reportNotes || []), `黑边自动裁切失败：${String(error?.message || error).slice(0, 200)}`]
+        }
+      }
+      // 修正 2：字幕版面仍不合格时，收紧字号把整片再渲染一次（只重试一次）。
+      if (!autoFixed && checkStatus('subtitle-layout') === 'fail' && remotionRuntime().ready) {
+        try {
+          const spec = buildFilmSpec(job.storyboard, job.cues || [], {
+            video: job.rough ? JOB_VIDEO : undefined,
+            polish: job.finalSpec?.polish || SHOTCRAFT_POLISH,
+            title: job.request?.title,
+            subtitle: job.request?.subtitle,
+            fontScale: 0.82,
+          })
+          const rendered = await renderRemotionWithRetry(job, spec, 'final', { crf: 19 })
+          job.finalSpec = rendered.spec
+          job.outputs.final = 'final.mp4'
+          autoFixed = '字幕字号已再收紧并重渲成片'
+          result = await reviewVisual(path.join(jobDir(job.id), 'final.mp4'), {
+            ...reviewOptions,
+            cues: job.finalSpec?.cues || cues,
+          })
+        } catch (error) {
+          job.reportNotes = [...(job.reportNotes || []), `字幕重渲失败：${String(error?.message || error).slice(0, 200)}`]
+        }
+      }
+    }
+
+    job.visual = result
+    const report = job.report || (await finalizeReport(job))
+    report.visual = result
+    if (autoFixed) report.autoFix = autoFixed
+    for (const issue of result.issues || []) {
+      if (!report.issues.includes(issue)) report.issues.push(issue)
+    }
+    for (const note of result.notes || []) {
+      if (!report.notes.includes(note)) report.notes.push(note)
+    }
+    fs.writeFileSync(path.join(jobDir(job.id), 'report.json'), JSON.stringify(report, null, 2))
+    saveJob(job)
+    done({
+      status: result.status === 'fail' ? 'degraded' : 'done',
+      detail: `视觉审查${result.status === 'pass' ? '通过' : result.status === 'warn' ? '有提醒' : '未通过'} · ${result.score} 分 · 抽帧 ${
+        result.frames
+      }${autoFixed ? ` · ${autoFixed}` : ''}`,
+    })
+  }
+
   async function finalizeReport(job) {
     const file = path.join(jobDir(job.id), job.outputs.final || 'final.mp4')
     if (!fs.existsSync(file)) throw new Error('成片不存在')
@@ -904,6 +1011,8 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       motion,
       grade: job.grades || {},
       recipes: job.finalSpec?.polish?.recipes || [],
+      layoutAdjustments: job.finalSpec?.layoutAdjustments || [],
+      visual: job.visual || null,
       issues,
       notes,
     }
@@ -922,6 +1031,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       await stageRough(job)
       await stageRemotion(job, body)
       await stagePolish(job, body)
+      await stageReview(job, body)
       job.status = job.stages.some((stage) => stage.status === 'failed') ? 'failed' : 'done'
       job.stage = ''
       if (!job.outputs.final && job.outputs.remotion) job.outputs.final = job.outputs.remotion
@@ -1010,6 +1120,40 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         return
       }
       sendJson(res, 200, { ok: true, job: snapshot(job) })
+      return
+    }
+
+    if (pathname === '/local/pipeline/review' && req.method === 'POST') {
+      const body = await readBody()
+      const job = readJob(body.id || '')
+      if (!job) {
+        sendJson(res, 404, { ok: false, error: '找不到这条流水线任务' })
+        return
+      }
+      const file = path.join(jobDir(job.id), job.outputs.final || 'final.mp4')
+      if (!fs.existsSync(file)) {
+        sendJson(res, 400, { ok: false, error: '这条任务还没有成片' })
+        return
+      }
+      const cues = job.finalSpec?.cues?.length ? job.finalSpec.cues : job.cues || []
+      const result = await reviewVisual(file, {
+        ffmpeg: ffmpegBin(),
+        ffprobe: ffprobeBin(),
+        cues,
+        width: job.storyboard?.width,
+        height: job.storyboard?.height,
+        duration: job.storyboard?.duration,
+        samples: Math.max(4, Math.min(12, Number(body.samples) || 6)),
+      })
+      job.visual = result
+      job.report = job.report || (await finalizeReport(job))
+      job.report.visual = result
+      for (const issue of result.issues || []) {
+        if (!job.report.issues.includes(issue)) job.report.issues.push(issue)
+      }
+      fs.writeFileSync(path.join(jobDir(job.id), 'report.json'), JSON.stringify(job.report, null, 2))
+      saveJob(job)
+      sendJson(res, 200, { ok: true, visual: result, job: snapshot(job) })
       return
     }
 
