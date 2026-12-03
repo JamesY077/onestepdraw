@@ -216,24 +216,6 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
         properties: {
           templateId: { type: 'string', description: '来自 list_motion_templates（OpenMotion 用原 id，内置模板用 builtin: 前缀）或用户给出的 motion- 开头 ID。' },
           includeDocument: { type: 'boolean', description: '是否拉取 motion.md 正文，默认 true。' },
-          styleDirection: {
-            type: 'string',
-            enum: [
-              'comic-ink',
-              'editorial-serif',
-              'cinematic-teal',
-              'risograph',
-              'paper-cut',
-              'swiss-brutalist',
-              'woodblock',
-              'blueprint',
-              'neon-noir',
-              'minimal-gallery',
-              'collage-zine',
-              'warm-documentary',
-            ],
-            description: '仅在用户明确点名某种视觉方向时传入（如「做成美漫」传 comic-ink）。默认不要传：随机套方向会破坏模板本身的画风。',
-          },
         },
       },
     },
@@ -330,7 +312,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'review_motion_project',
-      description: '复查动效工程：官方 HyperFrames check 查字体缺失、元素重叠/过近、安全区、对比度与运行时错误，并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白。返回可修复的问题清单与帧链接；发现问题后继续修改源码再复查，不要重做整份工程。',
+      description: '复查动效工程：官方 HyperFrames check 查字体缺失、元素重叠/过近、安全区、对比度与运行时错误；同时跑通用审美体检（字体族/字号档位/正文下限、颜色角色、缓动条数、远程资源、画面色簇与强调色面积），并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白。返回可修复的问题清单与帧链接；发现问题后继续修改源码再复查，不要重做整份工程。',
       parameters: {
         type: 'object',
         additionalProperties: false,

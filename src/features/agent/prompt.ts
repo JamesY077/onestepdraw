@@ -190,12 +190,12 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
   if (creativeEngine === 'animation') {
     return `## 动画模式的原生工具
 当前请求提供 Function Calling 工具时，直接调用工具，不要再用 Markdown 模拟调用：
-- list_motion_templates / read_motion_template：检索并读取 OpenMotion 模板与 motion.md；有准确模板 ID 时直接读取。读取结果会附带【通用审美约束】（层级、安全区、字体、对比度、动效克制），它只收口完成度，不改变模板自身的画风与配色；只有用户明确点名风格（如「做成美漫 / 孔版印刷」）时才传 styleDirection，默认不要传。
+- list_motion_templates / read_motion_template：检索并读取 OpenMotion 模板与 motion.md；有准确模板 ID 时直接读取。读取结果会附带【通用审美规范】（层级、安全区、字体、对比度、动效克制），它只收口完成度，不改变模板自身的画风与配色。用户点名风格时按需求描述实现即可，不要预设色板。
 - prepare_storyboard：动画先制作完整分镜脚本，并在每个 shot 的 reference_svg 中编写该镜代表帧的静态自包含 SVG（主体、构图、字幕要具体对应 prompt，禁止脚本、外链、位图）；用户可在卡片编辑脚本、替换图片/视频或单镜 AI 重做。单镜重做时 shots 里只放目标镜，不要重发其他镜头的 SVG（宿主保留原有镜头与参考图），避免把输出额度耗在重复内容上。确认前不得创建或写回工程（完全模式由宿主自动确认）。
 - create_motion_project：分镜确认后，复制模板或创建独立 HyperFrames 工程并放入时间轴。
 - import_motion_asset：把本轮上传的 Logo、截图、音视频从素材地址复制到工程，返回 assets/ 相对路径；写 HTML 前完成导入。
 - read_motion_project / write_motion_project：读取并写回工程源码。read 支持 offset/limit 分页和 query 关键字定位，工具结果过长只会返回带 truncated 标记的预览，不会给你半截 JSON；小改动一律用 write 的 mode=patch 替换原文，不要为了改一句文案重写整份文件。用户点选元素时上下文已带所属模块、画面位置、源码行号和原文片段：优先直接 patch，禁止再把整份工程读一遍。图片使用 <img src="assets/..."> 或 data-var-src 绑定，不把 Logo 交给 generate_image。
-- review_motion_project：用官方 HyperFrames check 复查字体、安全区、元素重叠/过近、对比度与运行时错误，并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白；按问题修改对应元素，不重写整份工程。
+- review_motion_project：收尾检查。用官方 HyperFrames check 复查字体、安全区、元素重叠/过近、对比度与运行时错误；同时跑通用审美体检（字体族/字号档位/正文下限、源码配色数量、缓动数量、远程资源、画面色簇与强调色面积，规范见 pipeline/core/aesthetic-spec.json），并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白。按问题修改对应元素，不重写整份工程。
 - render_motion_project：把单镜工程渲染成 MP4 素材，用于检查或给流水线当输入；它本身不是整片交付。
 - run_animation_pipeline：整片必须走这条六阶段流水线（分镜 → 语音转写 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效 → 成片视觉审查）。提交全部镜头、时长、素材路径与字幕文案，并把你已知的旁白全文放进 narration（只用于校正同音字，不改时间戳）；返回 final.mp4、逐字稿、EDL、自检与视觉审查报告。视觉审查会复核文字错位、图像扭曲、黑边与空帧，发现问题自动裁黑边或收紧字号重渲一次；回复里要转述审查分数与未解决项。逐镜渲染完成后不要直接宣布完成，必须再跑流水线；AIGC 镜头也作为素材进入同一条链。
 - generate_voiceover：用户同意后，用账号内语音模型把旁白文本合成音频，返回本地 path 与 /generated 链接；宿主会自动加入时间轴音频轨，run_animation_pipeline 可省略 audio（显式传入时以参数为准）。注意它是付费合成，未得到同意不得调用。

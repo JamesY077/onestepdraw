@@ -1,6 +1,6 @@
 import { OPENMOTION_TEMPLATES } from '@/features/template/openmotionCatalog'
 import { BUILTIN_TEMPLATES } from '@/features/template/builtin'
-import { findStyleDirection, styleDirectionBrief, universalAestheticBrief } from '@/features/template/artDirection'
+import { AESTHETIC_SPEC, aestheticBrief } from '@/features/template/aestheticSpec'
 import type { BuiltinTemplate } from '@/features/template/types'
 import { openMotionTags, type OpenMotionTemplate } from '@/features/template/openmotionTypes'
 import { fetchMotionText, motionAssetUrl, checkMotionProject, captureMotionFrames } from '@/api/motion'
@@ -183,7 +183,7 @@ function summarizeBuiltinTemplate(template: BuiltinTemplate) {
     poster: template.poster,
     guide: template.guide.replace(/\s+/g, ' ').slice(0, 320),
     /** 模板自己的画风由 guide 决定；这里只标出通用审美底座，不预设风格方向。 */
-    aesthetic: 'stepframe-aesthetic-v1',
+    aesthetic: AESTHETIC_SPEC.id,
   }
 }
 
@@ -252,22 +252,17 @@ export async function executeMotionTool(
   }
 
   if (call.name === 'read_motion_template') {
-    // 只有用户明确点名的风格才注入；默认只给通用审美约束，绝不随机套方向。
-    const requestedDirection = findStyleDirection(call.args.styleDirection)
-    const directionBlock = requestedDirection
-      ? `\n\n${styleDirectionBrief(requestedDirection)}`
-      : ''
-    const aestheticBlock = `\n\n${universalAestheticBrief()}`
+    // 任何模板都只追加同一份通用审美规范：不预设、不随机套任何风格方向。
+    const aestheticBlock = `\n\n${aestheticBrief()}`
     const builtinTemplate = findBuiltinTemplate(call.args.templateId)
     if (builtinTemplate) {
       return {
         ok: true,
         source: 'builtin',
         template: summarizeBuiltinTemplate(builtinTemplate),
-        motionDocument: `${builtinTemplate.guide}${aestheticBlock}${directionBlock}`,
-        message: requestedDirection
-          ? `内置风格模板是提示词而非工程副本：以模板 guide 的画风为主，同时按用户指定的「${requestedDirection.name}」与本文件里的通用审美约束实现，再用 write_motion_project 写入。`
-          : '内置风格模板是提示词而非工程副本：按 guide 自带的画风实现，并遵守附带的通用审美约束（层级/安全区/字体/对比度/动效克制）；不要自己替换配色或字体。',
+        motionDocument: `${builtinTemplate.guide}${aestheticBlock}`,
+        message:
+          '内置风格模板是提示词而非工程副本：按 guide 自带的画风实现，并遵守附带的通用审美规范（层级/安全区/字体/对比度/动效克制）；不要自己替换配色或字体。收尾用 review_motion_project 过审美体检。',
       }
     }
     const template = findTemplate(call.args.templateId)
@@ -293,11 +288,11 @@ export async function executeMotionTool(
         cover: motionAssetUrl(template.cover),
         files: template.files.map((file) => file.path),
       },
-      motionDocument: `${document}${aestheticBlock}${directionBlock}`,
+      motionDocument: `${document}${aestheticBlock}`,
       documentError,
       message: template.editable
-        ? '这条模板有可编辑工程，create_motion_project 会按文件清单复制成独立副本；风格以模板工程为准，通用审美约束只用于收口。'
-        : '这条模板只有参考视频与动效说明：按镜头顺序、停留点与动效语言重建，并遵守通用审美约束，不要承诺精确复刻。',
+        ? '这条模板有可编辑工程，create_motion_project 会按文件清单复制成独立副本；风格以模板工程为准，通用审美规范只用于收口，收尾用 review_motion_project 过审美体检。'
+        : '这条模板只有参考视频与动效说明：按镜头顺序、停留点与动效语言重建，并遵守通用审美规范，不要承诺精确复刻。收尾用 review_motion_project 过审美体检。',
     }
   }
 
@@ -573,6 +568,16 @@ export async function executeMotionTool(
     ].slice(0, 32)
     const errors = findings.filter((finding) => finding.severity === 'error')
     const passed = report.passed && !frameReport.findings.some((finding) => finding.severity === 'error')
+    // 审美体检分两层：源码层在 check，画面层在 frames；合并成一份给模型和界面看。
+    const aestheticChecks = [...(report.aesthetic?.checks || []), ...(frameReport.aesthetic?.checks || [])]
+    const aestheticWarnings = findings.filter((finding) => finding.stage === 'aesthetic' && finding.severity === 'warning')
+    const aesthetic = {
+      spec: report.aesthetic?.spec || frameReport.aesthetic?.spec,
+      score: report.aesthetic?.score ?? null,
+      status: report.aesthetic?.status || frameReport.aesthetic?.status || 'pass',
+      checks: aestheticChecks,
+      warningCount: aestheticWarnings.length,
+    }
     return {
       ok: passed,
       motionId,
@@ -582,6 +587,7 @@ export async function executeMotionTool(
         findings: findings.length,
       },
       browserSkipped: report.browserSkipped,
+      aesthetic,
       findings: findings.map((finding) => ({
         severity: finding.severity,
         stage: finding.stage,
@@ -592,11 +598,17 @@ export async function executeMotionTool(
       })),
       frames: frameReport.frames,
       frameError: 'error' in frameReport ? String((frameReport as { error?: string }).error || '') : '',
-      message: passed
-        ? '复查通过：代码层与真实画面帧都没有 error。warning 可作为优化项，不必重写整份工程。'
-        : errors.some((finding) => ['blank_opening', 'faint_opening', 'static_shot', 'blank_ending'].includes(finding.code))
-          ? '复查发现成片级问题（首帧空白 / 开场太晚 / 整镜静止 / 结尾空白）：按提示改画面节奏与入场时机，然后重新写回源码再复查；不要只改 lint 报错。'
-          : '复查发现 error 级问题：请只在最新源码上修正对应元素（字体、安全区、重叠、对比度），修完再调用 review_motion_project；禁止重做整份工程或回退此前的修改。',
+      message: errors.some((finding) => finding.code === 'remote_asset')
+        ? '复查发现远程资源：离线环境里字体/动效库会静默失败，先把它们本地化（import_motion_asset 或改成系统字体/本机脚本），再复查。'
+        : passed
+          ? aestheticWarnings.length
+            ? `复查通过（无 error）。审美体检有 ${aestheticWarnings.length} 条 warning（${
+                aestheticWarnings[0]?.message || ''
+              }），可作为优化项，不必重写整份工程。`
+            : '复查通过：代码层、审美体检与真实画面帧都没有 error。warning 可作为优化项，不必重写整份工程。'
+          : errors.some((finding) => ['blank_opening', 'faint_opening', 'static_shot', 'blank_ending'].includes(finding.code))
+            ? '复查发现成片级问题（首帧空白 / 开场太晚 / 整镜静止 / 结尾空白）：按提示改画面节奏与入场时机，然后重新写回源码再复查；不要只改 lint 报错。'
+            : '复查发现 error 级问题：请只在最新源码上修正对应元素（字体、安全区、重叠、对比度、离线资源），修完再调用 review_motion_project；禁止重做整份工程或回退此前的修改。',
     }
   }
 

@@ -69,7 +69,8 @@
 
 1. 跑 `hyperframes check`（lint / 字体 / 安全区 / 重叠 / 对比度 / 运行时）；
 2. 用 `hyperframes snapshot` 抓 5 帧真实画面；
-3. 用 ffmpeg 把每帧解成 64×36 灰度，计算两个指标并判定。
+3. 用 ffmpeg 把每帧解成 64×36 RGB，同时用于空帧/静止判定与配色体检；
+4. 跑通用审美体检：源码层看字体族、字号档位、正文下限、颜色角色、缓动条数、远程资源；画面层看色簇数量与高饱和像素面积。阈值只来自 `pipeline/core/aesthetic-spec.json`，与 Agent 读到的规范是同一份。
 
 #### 判定指标与阈值
 
@@ -99,6 +100,7 @@
 完全模式（`automation === 'auto'`）下，每镜写回后自动复查：
 
 - 代码层 error 与帧级 error 合并处理，最多补两轮；
+- 审美体检的 warning 不触发重写整份工程：只在改稿提示里点名具体元素（字体、字号、颜色角色、缓动），由模型决定是否值得改；
 - 每轮把**实测数字**写进改稿提示（例如「首帧有效像素 0.4%」），并附上契约与自查；
 - 两轮后仍不达标：这一镜记为 `failed`，`error` 写明原因，不把空白开场的镜头当成成功交付；
 - 复查链路自身失败（CLI 或抓帧不可用）不阻断交付，但会在 `shot.review.error` 里留下说明，交给用户判断。
@@ -118,7 +120,7 @@
 
 - **没有声音设计**：OpenMotion 把声画关系当交付项，我们目前是静音片。
 - **内置 356 条模板已接入检索**：`list_motion_templates` 在 OpenMotion 之外同时返回 `builtinTemplates`（`builtin:` 前缀 id），`read_motion_template` 会返回该模板的 style guide，按提示词从空白工程实现。
-- **通用审美约束与风格方向分两层**：内置模板读取时默认只追加与画风无关的 `UNIVERSAL_AESTHETIC`（层级 / 安全区 / 字体 / 对比度 / 动效克制 / 一致性），不改变模板自身的配色与字体；12 套 `STYLE_DIRECTIONS` 只在用户明确点名时通过 `read_motion_template` 的 `styleDirection` 传入，匹配不到不会随机兜底。
+- **审美只有一份通用规范**：`pipeline/core/aesthetic-spec.json` 是唯一来源，Agent 读模板时拼进提示词，收尾复查 `/local/motion/check` 与 `/local/motion/frames` 用同一份阈值做机器体检；规范不定义画风、不替换模板配色与字体，用户点名风格时按需求描述实现，不再预置 12 套色板。
 - **成片视觉审查已接入**：流水线第 6 阶段检查字幕版面、SAR、黑边、空帧与单方向拉伸，详见 `docs/visual-review-research.md`。
 - **跨镜没有共享设计规范文档**：目前靠风格约束文本 + 契约 + 通用审美对齐，还没有把审美规则落成 project 级 design tokens。
 - **剪辑台手动导出暂未接帧级门禁**：手动导出走 `exportProjectVideo`，与 Agent 出片路径不同；如需强制，可复用 `captureMotionFrames` 做预检。

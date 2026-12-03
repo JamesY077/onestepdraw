@@ -9,6 +9,7 @@ import path from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { createServer } from 'vite'
 import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveRenderWorkers, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, localizeRemoteScripts, motionSourceReady, validateMotionCompositionSource, frameCoverage, frameDiff, frameChangedRatio } from '../server/local/motion.mjs'
+import { analyzeFrameAesthetic, reviewAesthetic } from '../pipeline/core/aesthetic.mjs'
 
 const values = new Map()
 const storage = {
@@ -451,38 +452,84 @@ try {
   const comicDetail = await executeMotionTool({ name: 'read_motion_template', args: { templateId: comicTemplate.id } }, {}, {})
   assert.equal(comicDetail.source, 'builtin')
   assert.match(comicDetail.motionDocument, /美漫网点/)
-  assert.match(comicDetail.motionDocument, /【通用审美约束/, '读取模板必须附带通用审美约束')
+  assert.match(comicDetail.motionDocument, /【通用审美规范/, '读取模板必须附带通用审美规范')
   assert.match(comicDetail.motionDocument, /stepframe-aesthetic-v1/)
-  assert.match(comicDetail.motionDocument, /不改变模板自身的画风/, '通用约束不能覆盖模板画风')
-  assert.doesNotMatch(comicDetail.motionDocument, /【用户指定的视觉方向/, '默认不得自动套风格方向')
+  assert.match(comicDetail.motionDocument, /不改变模板自身的画风/, '通用规范不能覆盖模板画风')
+  assert.doesNotMatch(comicDetail.motionDocument, /色板：背景|#ff476c/, '不得给模板注入预设色板')
   assert.equal(comicTemplate.aesthetic, 'stepframe-aesthetic-v1')
   assert.equal(comicTemplate.artDirection, undefined, '不得再给模板随机挂艺术方向')
 
-  // 5.0.1 通用审美与可选风格方向：默认只给通用约束，方向必须显式点名。
-  const {
-    STYLE_DIRECTIONS,
-    findStyleDirection,
-    styleDirectionBrief,
-    universalAestheticBrief,
-  } = await vite.ssrLoadModule('/src/features/template/artDirection.ts')
-  assert.ok(STYLE_DIRECTIONS.length >= 10)
-  assert.ok(STYLE_DIRECTIONS.every((item) => item.palette.background && item.palette.accent && item.rules.length >= 3))
-  assert.equal(findStyleDirection('comic-ink')?.name, '美漫手绘')
-  assert.equal(findStyleDirection('美漫手绘')?.id, 'comic-ink')
-  assert.equal(findStyleDirection('美漫网点'), null, '模板名不能触发自动方向匹配')
-  assert.equal(findStyleDirection('不存在的方向'), null)
-  const aesthetic = universalAestheticBrief()
-  assert.match(aesthetic, /视觉层级/)
-  assert.match(aesthetic, /不改变模板自身的画风/)
-  assert.match(styleDirectionBrief(findStyleDirection('comic-ink')), /#ff476c/)
+  // 5.0.1 审美规范只有一份；读取同一条模板两次结果一致，不受任何风格预设影响。
+  const { AESTHETIC_SPEC, aestheticBrief } = await vite.ssrLoadModule('/src/features/template/aestheticSpec.ts')
+  assert.equal(AESTHETIC_SPEC.id, 'stepframe-aesthetic-v1')
+  assert.ok(AESTHETIC_SPEC.rules.length >= 10)
+  assert.match(aestheticBrief(), /视觉层级/)
+  assert.match(aestheticBrief(), /不改变模板自身的画风/)
+  assert.match(aestheticBrief(), /字体族 ≤ 2/)
+  const again = await executeMotionTool({ name: 'read_motion_template', args: { templateId: comicTemplate.id } }, {}, {})
+  assert.equal(again.motionDocument, comicDetail.motionDocument, '同一模板的读取结果必须稳定')
 
-  const explicitDirection = await executeMotionTool(
-    { name: 'read_motion_template', args: { templateId: comicTemplate.id, styleDirection: 'comic-ink' } },
-    {},
-    {},
-  )
-  assert.match(explicitDirection.motionDocument, /【用户指定的视觉方向 · 美漫手绘】/)
-  assert.match(explicitDirection.motionDocument, /#ff476c/)
+  // 5.0.2 源码层审美体检：远程资源、字体族、字号下限都能确定性抓到。
+  const cleanSource = reviewAesthetic({
+    files: [
+      {
+        path: 'index.html',
+        content: '<style>.t{font-family:"PingFang SC",sans-serif;font-size:48px;color:#111111}</style>',
+      },
+    ],
+    width: 1920,
+    height: 1080,
+  })
+  assert.equal(cleanSource.findings.length, 0)
+  assert.equal(cleanSource.score, 100)
+
+  const messySource = reviewAesthetic({
+    files: [
+      {
+        path: 'index.html',
+        content: [
+          '<link href="https://fonts.googleapis.com/css2?family=Inter" rel="stylesheet">',
+          '<style>',
+          '.a{font-family:Inter}',
+          '.b{font-family:Georgia,serif}',
+          '.c{font-family:"Courier New",monospace}',
+          '.x{font-size:9px}',
+          '.y{font-size:11px}',
+          '.z{font-size:13px}',
+          '</style>',
+        ].join('\n'),
+      },
+    ],
+    width: 1920,
+    height: 1080,
+  })
+  const messyCodes = messySource.findings.map((item) => item.code)
+  assert.ok(messyCodes.includes('remote_asset'), '远程字体必须报 error')
+  assert.ok(messyCodes.includes('font_families'), '超过 2 个字体族必须提示')
+  assert.ok(messyCodes.includes('text_too_small'), '小于正文下限的字号必须提示')
+  assert.equal(messySource.findings.find((item) => item.code === 'remote_asset').severity, 'error')
+  assert.ok(messySource.score < 100)
+
+  // 5.0.3 画面层审美体检：色簇过多、强调色铺满都能抓到。
+  const flood = Buffer.alloc(64 * 36 * 3)
+  for (let index = 0; index < 64 * 36; index += 1) {
+    flood[index * 3] = 255
+    flood[index * 3 + 1] = 20
+    flood[index * 3 + 2] = 20
+  }
+  const floodReport = analyzeFrameAesthetic([{ time: 0, rgb: flood }])
+  assert.ok(floodReport.findings.some((item) => item.code === 'accent_flood'))
+  assert.ok(floodReport.checks.find((item) => item.id === 'frame-palette').status === 'pass')
+
+  const busy = Buffer.alloc(100 * 100 * 3)
+  for (let index = 0; index < 100 * 100; index += 1) {
+    const color = index % 48
+    busy[index * 3] = (color * 5) % 256
+    busy[index * 3 + 1] = (color * 7) % 256
+    busy[index * 3 + 2] = (color * 11) % 256
+  }
+  const busyReport = analyzeFrameAesthetic([{ time: 0, rgb: busy }])
+  assert.ok(busyReport.findings.some((item) => item.code === 'busy_palette'), '色簇过多必须提示')
   await assert.rejects(
     () => executeMotionTool({ name: 'create_motion_project', args: { name: 'x' } }, {}, {}),
     /没有关联剪辑项目/,

@@ -46,7 +46,8 @@ export const MOTION_CRAFT_SELF_CHECK = `写回前自查（不通过就先改，�
 - 中间是否真的发生了变化？如果只有淡入，补一个作用在主体上的变化（位移、展开、生长、替换、缩放）。
 - 文字是否全程在安全区内、没有被主体压住？
 - 底部 12% 是否留空给成片字幕？主文案和落版不要贴到底部，否则会和逐字字幕叠在一起。
-- 字体是否都写了 local() 的 @font-face、且没有引用远程字体/脚本？长标题是否已经按字数收过字号？`
+- 字体是否都写了 local() 的 @font-face、且没有引用远程字体/脚本？长标题是否已经按字数收过字号？
+- 审美是否收口：字体族 ≤2、字号档位 ≤6、正文不小于画面高度 2.1%、主色角色 ≤12、缓动 ≤4 条？（规范见 pipeline/core/aesthetic-spec.json，review_motion_project 会逐条体检）`
 
 /** 动画成片流水线（六阶段 SOP）。任何动画任务都走这条链，逐镜工程只是第 3 步之前的素材。 */
 export const ANIMATION_PIPELINE_SOP = `【动画成片流水线 · stepframe-pipeline/v2】

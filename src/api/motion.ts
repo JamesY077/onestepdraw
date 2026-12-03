@@ -143,6 +143,23 @@ export interface MotionCheckFinding {
   time: number
 }
 
+export interface MotionAestheticCheck {
+  id: string
+  name: string
+  status: 'pass' | 'warn' | 'fail' | string
+  detail: string
+}
+
+/** 通用审美体检结论：与画风无关，阈值来自 pipeline/core/aesthetic-spec.json。 */
+export interface MotionAestheticReport {
+  spec: { id: string; name: string; version: number }
+  score?: number | null
+  status: 'pass' | 'warn' | 'fail' | string
+  checks: MotionAestheticCheck[]
+  metrics?: Record<string, unknown>
+  warningCount?: number
+}
+
 export interface MotionCheckReport {
   ok: boolean
   /** 是否没有 error 级问题；ok 仅代表接口调用成功。 */
@@ -157,6 +174,7 @@ export interface MotionCheckReport {
     infoCount: number
     findings: number
   }
+  aesthetic?: MotionAestheticReport
   findings: MotionCheckFinding[]
   log: string
 }
@@ -180,6 +198,7 @@ export interface MotionFrameReport {
   motionId: string
   frames: MotionFrameSample[]
   findings: MotionCheckFinding[]
+  aesthetic?: MotionAestheticReport
   summary: {
     errorCount: number
     warningCount: number

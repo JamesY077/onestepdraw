@@ -13,6 +13,7 @@ import crypto from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { isZip, readZipEntries, findMotionDocument } from './zip.mjs'
+import { AESTHETIC_SPEC, analyzeFrameAesthetic, reviewAesthetic } from '../../pipeline/core/aesthetic.mjs'
 
 const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -869,11 +870,12 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
   }
 
   /**
-   * 把真实画面帧解码成小尺寸灰度图。
-   * check 只查字体/安全区/重叠/对比度，抓不到「开场空白」「整镜静止」这类成片问题；
-   * 这里用 ffmpeg 解一帧 64×36 灰度，成本只有几十毫秒，足够判断画面里有没有内容。
+   * 一帧同时取 RGB 与灰度：
+   * - RGB 用于配色 / 强调色面积体检；
+   * - 灰度用于空白、静止这类成片级判断。
+   * 一次解码两用，避免每个采样帧起两次 ffmpeg。
    */
-  function frameLuma(file) {
+  function framePixels(file) {
     const env = motionRenderEnvironment()
     const ffmpeg = env.HYPERFRAMES_FFMPEG_PATH || bundledToolPath('ffmpeg') || 'ffmpeg'
     const result = spawnSync(ffmpeg, [
@@ -881,11 +883,62 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       '-i', file,
       '-vf', 'scale=64:36:flags=area',
       '-f', 'rawvideo',
-      '-pix_fmt', 'gray',
+      '-pix_fmt', 'rgb24',
       '-',
     ], { maxBuffer: 8_000_000, timeout: 20_000 })
     if (result.status !== 0 || !result.stdout?.length) return null
-    return result.stdout
+    const rgb = result.stdout
+    const pixels = Math.floor(rgb.length / 3)
+    const gray = Buffer.alloc(pixels)
+    for (let index = 0; index < pixels; index += 1) {
+      gray[index] = Math.round(rgb[index * 3] * 0.299 + rgb[index * 3 + 1] * 0.587 + rgb[index * 3 + 2] * 0.114)
+    }
+    return { rgb, gray }
+  }
+
+  /** 读取工程里的文本源码，供审美体检使用；跳过依赖与产物目录。 */
+  function readProjectSources(id) {
+    const root = projectDir(id)
+    const files = []
+    let budget = 2_500_000
+    const walk = (dir, depth) => {
+      if (depth > 4 || budget <= 0) return
+      let entries = []
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const entry of entries) {
+        const full = path.join(dir, entry.name)
+        if (entry.isDirectory()) {
+          if (/^(node_modules|\.git|\.hyperframes|out|dist|bundle)$/i.test(entry.name)) continue
+          walk(full, depth + 1)
+          continue
+        }
+        if (!entry.isFile() || !/\.(html?|css|jsx?|mjs|vue|svelte)$/i.test(entry.name)) continue
+        // 本地化进来的第三方库（gsap.min.js 等）不参与审美统计。
+        if (/\.min\.(?:js|css)$/i.test(entry.name) || /^(?:gsap|three|lottie|anime|chart|d3|pixi|matter)[.\-_]/i.test(entry.name)) continue
+        let size = 0
+        try {
+          size = fs.statSync(full).size
+        } catch {
+          continue
+        }
+        if (size > 400_000 || size > budget) continue
+        try {
+          files.push({
+            path: path.relative(root, full).split(path.sep).join('/'),
+            content: fs.readFileSync(full, 'utf8'),
+          })
+          budget -= size
+        } catch {
+          /* 单个文件读不到就跳过，不影响整体体检 */
+        }
+      }
+    }
+    walk(root, 0)
+    return files
   }
 
   /**
@@ -913,14 +966,15 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     for (const item of list) {
       const file = String(item?.path || '')
       if (!file || !fs.existsSync(file)) continue
-      const luma = frameLuma(file)
-      if (!luma) continue
+      const pixels = framePixels(file)
+      if (!pixels) continue
       const relative = path.relative(projectDir(id), file).split(path.sep).map(encodeURIComponent).join('/')
       frames.push({
         time: Number(item?.time) || 0,
         url: `/local/motion/view/${encodeURIComponent(id)}/${relative}`,
-        coverage: Number(frameCoverage(luma).toFixed(4)),
-        luma,
+        coverage: Number(frameCoverage(pixels.gray).toFixed(4)),
+        luma: pixels.gray,
+        rgb: pixels.rgb,
       })
     }
     if (!frames.length) throw new Error('画面帧解码失败：本机 ffmpeg 不可用。')
@@ -980,11 +1034,29 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       })
     }
 
+    // 画面层审美体检：色簇过多、强调色铺太满。与源码层（字体/字号/缓动）互补。
+    const meta = readMeta(id) || {}
+    const aesthetic = analyzeFrameAesthetic(
+      frames.map((frame) => ({ time: frame.time, rgb: frame.rgb })),
+      { spec: AESTHETIC_SPEC, width: Number(meta.width) || 1920, height: Number(meta.height) || 1080 },
+    )
+    findings.push(...aesthetic.findings)
+
     return {
       ok: true,
       motionId: id,
       frames: frames.map(({ time, url, coverage }) => ({ time, url, coverage })),
       findings,
+      aesthetic: {
+        spec: aesthetic.spec,
+        status: aesthetic.findings.some((item) => item.severity === 'error')
+          ? 'fail'
+          : aesthetic.findings.length
+            ? 'warn'
+            : 'pass',
+        checks: aesthetic.checks,
+        metrics: aesthetic.metrics,
+      },
       summary: {
         errorCount: findings.filter((item) => item.severity === 'error').length,
         warningCount: findings.filter((item) => item.severity === 'warning').length,
@@ -1028,6 +1100,15 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       }
     }
     const count = (severity) => findings.filter((item) => item.severity === severity).length
+    // 源码层审美体检：与官方 check 的字体/安全区/重叠/对比度互补，
+    // 阈值来自 pipeline/core/aesthetic-spec.json，和 Agent 读到的规范是同一份。
+    const meta = readMeta(id) || {}
+    const sourceAesthetic = reviewAesthetic({
+      files: readProjectSources(id),
+      width: Number(meta.width) || 1920,
+      height: Number(meta.height) || 1080,
+    })
+    findings.push(...sourceAesthetic.findings)
     return {
       // 传输成功固定为 ok:true；是否通过复查用 passed，避免前端把“有 error”误判成接口失败。
       ok: true,
@@ -1041,6 +1122,13 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
         warningCount: count('warning'),
         infoCount: count('info'),
         findings: findings.length,
+      },
+      aesthetic: {
+        spec: sourceAesthetic.spec,
+        score: sourceAesthetic.score,
+        status: sourceAesthetic.status,
+        checks: sourceAesthetic.checks,
+        metrics: sourceAesthetic.metrics,
       },
       findings,
       log: stderr.trim().slice(-4000),
