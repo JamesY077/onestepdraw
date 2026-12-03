@@ -24,6 +24,7 @@ import {
   normalizeCueFonts,
   reviewTimes,
   SUBTITLE_TOP_LIMIT,
+  summarizeBars,
 } from '../pipeline/core/visual.mjs'
 import { fallbackCues, normalizeStoryboard, splitWordsWithTiming } from '../pipeline/core/storyboard.mjs'
 import { findMidWordCuts, joinTokens, normalizeCjkPunctuation, parseAsrJson, splitLongCues } from '../pipeline/core/transcript.mjs'
@@ -287,6 +288,24 @@ check('视觉审查：抽样时间覆盖每条字幕中点', () => {
   assert.ok(times.includes(3))
   assert.ok(times.includes(7))
   assert.ok(times.every((time) => time >= 0 && time < 10))
+})
+
+check('视觉审查：深色片头标题带不会被误判成黑边', () => {
+  const zero = { top: 0, bottom: 0, left: 0, right: 0 }
+  const frames = Array.from({ length: 7 }, (_, index) => ({
+    bars: index === 1 ? { ...zero, top: 0.3 } : zero,
+  }))
+  const titleCard = summarizeBars(frames)
+  assert.equal(titleCard.letterbox, false)
+  assert.equal(titleCard.bars.top, 0)
+
+  const letterboxed = Array.from({ length: 7 }, () => ({
+    bars: { top: 0.12, bottom: 0.12, left: 0, right: 0 },
+  }))
+  const bars = summarizeBars(letterboxed)
+  assert.equal(bars.letterbox, true)
+  assert.equal(bars.vertical, true)
+  assert.ok(bars.bars.top > 0.1)
 })
 
 // ---------- 字幕文件 ----------

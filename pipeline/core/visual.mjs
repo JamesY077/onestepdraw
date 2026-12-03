@@ -243,6 +243,35 @@ export function reviewTimes(duration, cues, { samples = 6 } = {}) {
 }
 
 /**
+ * 汇总多帧的四边黑边比例。
+ *
+ * 关键：不能取「全片最大值」——深色片头标题带、某个暗场镜头都会被误判成黑边，
+ * 继而把整片裁坏。黑边是持续存在的，所以取中位数，并要求上下（或左右）成对出现，
+ * 且在至少一半的抽样帧里都在。
+ */
+export function summarizeBars(frames, limit = 0.02) {
+  const sides = ['top', 'bottom', 'left', 'right']
+  const bars = {}
+  const persistence = {}
+  for (const side of sides) {
+    const values = frames.map((frame) => Number(frame.bars?.[side]) || 0).sort((a, b) => a - b)
+    if (!values.length) {
+      bars[side] = 0
+      persistence[side] = 0
+      continue
+    }
+    const middle = Math.floor(values.length / 2)
+    bars[side] = values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2
+    persistence[side] = values.filter((value) => value > limit).length / values.length
+  }
+  const paired = (a, b) =>
+    bars[a] > limit && bars[b] > limit && persistence[a] >= 0.5 && persistence[b] >= 0.5
+  const vertical = paired('top', 'bottom')
+  const horizontal = paired('left', 'right')
+  return { bars, persistence, vertical, horizontal, letterbox: vertical || horizontal }
+}
+
+/**
  * 成片视觉审查主入口：返回可直接写进 report.json 的结论。
  * 任何一项失败都不抛错，避免把已完成渲染的成片判死。
  */
@@ -322,20 +351,28 @@ export async function reviewVisual(file, {
   }
 
   const withContent = frames.filter((frame) => frame.std > 4)
-  const negativeBars = ['top', 'bottom', 'left', 'right'].map((side) => ({
-    side,
-    fraction: frames.length ? Math.max(...frames.map((frame) => frame.bars[side])) : 0,
-  }))
-  const barLimit = 0.02
-  const barIssues = negativeBars.filter((item) => item.fraction > barLimit)
-  if (barIssues.length) {
-    issues.push(`画面出现黑边：${barIssues.map((item) => `${item.side} ${(item.fraction * 100).toFixed(1)}%`).join('、')}`)
+  const barSummary = summarizeBars(frames)
+  if (barSummary.vertical) {
+    issues.push(
+      `画面持续出现上下黑边（top ${(barSummary.bars.top * 100).toFixed(1)}% / bottom ${(barSummary.bars.bottom * 100).toFixed(
+        1,
+      )}%）`,
+    )
+  }
+  if (barSummary.horizontal) {
+    issues.push(
+      `画面持续出现左右黑边（left ${(barSummary.bars.left * 100).toFixed(1)}% / right ${(barSummary.bars.right * 100).toFixed(
+        1,
+      )}%）`,
+    )
   }
   push(
     'letterbox',
     '黑边',
-    barIssues.length ? 'fail' : 'pass',
-    negativeBars.map((item) => `${item.side} ${(item.fraction * 100).toFixed(1)}%`).join(' · '),
+    barSummary.letterbox ? 'fail' : 'pass',
+    ['top', 'bottom', 'left', 'right']
+      .map((side) => `${side} ${(barSummary.bars[side] * 100).toFixed(1)}%`)
+      .join(' · '),
   )
 
   const blank = frames.filter((frame) => frame.mean < 8 && frame.std < 6)
@@ -379,10 +416,10 @@ export async function reviewVisual(file, {
     frames: frames.length,
     sampleTimes: frames.map((frame) => frame.time),
     bars: {
-      top: negativeBars.find((item) => item.side === 'top')?.fraction || 0,
-      bottom: negativeBars.find((item) => item.side === 'bottom')?.fraction || 0,
-      left: negativeBars.find((item) => item.side === 'left')?.fraction || 0,
-      right: negativeBars.find((item) => item.side === 'right')?.fraction || 0,
+      top: barSummary.bars.top || 0,
+      bottom: barSummary.bars.bottom || 0,
+      left: barSummary.bars.left || 0,
+      right: barSummary.bars.right || 0,
     },
     checks,
     issues,
