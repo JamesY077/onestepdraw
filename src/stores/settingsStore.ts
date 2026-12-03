@@ -6,6 +6,7 @@ import {
   PREFERRED_DEFAULT_MODEL_IDS,
   type MediaType,
 } from '@/types/model'
+import { isRetiredImageModel } from '@/models/image'
 
 /** 配音页「翻译」默认使用的文本模型。 */
 export const DEFAULT_TRANSLATION_MODEL = 'DeepSeek-V4.1-Flash-1017'
@@ -72,7 +73,10 @@ export const useSettingsStore = defineStore('settings', () => {
     if (saved) {
       const settings = JSON.parse(saved)
       mediaType.value = settings.mediaType || 'image'
-      selectedModel.value = settings.selectedModel || null
+      // 旧版本会把已下线的图片模型写死在这里，必须迁移到当前默认模型。
+      selectedModel.value = isRetiredImageModel(settings.selectedModel)
+        ? PREFERRED_DEFAULT_MODEL_IDS.image[0]
+        : settings.selectedModel || null
       aspectRatio.value = settings.aspectRatio || (mediaType.value === 'video' ? '16:9' : '1:1')
       videoDuration.value = settings.videoDuration || getDefaultVideoDuration(selectedModel.value)
       const parsedBatchSize = Number(settings.batchSize)
