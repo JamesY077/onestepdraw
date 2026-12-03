@@ -92,6 +92,12 @@ export interface TimelineClip {
   motionId?: string
   /** 组 id：同一组的片段在时间轴上合并显示、整组移动，可右键解除。 */
   groupId?: string
+  /** AIGC 批量生成的批次；同一批素材完成后按故事顺序自动排好入轨。 */
+  batchId?: string
+  /** 故事顺序（S01=1、S02=2…），同批素材按它排列，不按完成先后。 */
+  storyOrder?: number
+  /** 对应生成卡片，重试或改稿时用来定位原片段。 */
+  generationId?: string
 }
 
 export interface EditTrack {
@@ -100,6 +106,8 @@ export interface EditTrack {
   name: string
   clips: TimelineClip[]
   muted?: boolean
+  /** 用户手动新增的轨道：即使暂时为空也保留，不随刷新被收起。 */
+  manual?: boolean
 }
 
 export interface EditProject {

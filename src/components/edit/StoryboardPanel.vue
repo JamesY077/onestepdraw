@@ -61,6 +61,11 @@
             />
           </label>
 
+          <div v-if="shot.narration" class="shot-field shot-narration">
+            <span>旁白</span>
+            <p>{{ shot.narration }}</p>
+          </div>
+
           <div class="shot-card-footer">
             <label class="shot-duration">
               <span>时长</span>
@@ -169,7 +174,7 @@ const emit = defineEmits<{
   (event: 'regenerate-shot', payload: { shotId: string; instruction: string }): void
 }>()
 
-type StoryboardPanelShot = AgentStoryboardDraftShot & Partial<Pick<AgentProduction['shots'][number], 'status' | 'timelineStart' | 'error'>>
+type StoryboardPanelShot = AgentStoryboardDraftShot & Partial<Pick<AgentProduction['shots'][number], 'status' | 'timelineStart' | 'error' | 'narration'>>
 const revisionNotes = reactive<Record<string, string>>({})
 const resumable = computed(() => ['failed', 'paused'].includes(props.production?.status || ''))
 const remainingCount = computed(() => props.production?.shots.filter((shot) => shot.status !== 'succeeded').length || 0)
@@ -258,6 +263,7 @@ function regenerate(shotId: string) {
 .shot-field textarea { min-height: 92px; padding: 8px; }
 .shot-field textarea:focus, .shot-revision textarea:focus { border-color: var(--sf-terra); }
 .shot-field textarea[readonly] { resize: none; }
+.shot-narration p { margin: 0; padding: 6px 8px; border-left: 2px solid var(--sf-terra); border-radius: 0 5px 5px 0; background: var(--sf-surface-2); color: var(--sf-ink-2); font-size: 10px; line-height: 1.65; }
 .shot-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .shot-duration { display: flex; align-items: center; gap: 5px; color: var(--sf-ink-3); font-size: 9px; }
 .shot-duration input { box-sizing: border-box; width: 45px; padding: 4px; border: 1px solid var(--sf-line-soft); border-radius: 5px; background: var(--sf-surface); color: var(--sf-ink-2); font-family: inherit; font-size: 10px; text-align: center; }

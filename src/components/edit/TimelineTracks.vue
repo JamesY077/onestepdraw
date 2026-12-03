@@ -61,6 +61,31 @@
           <span class="tl-action-label">发给 AI</span>
         </button>
         <span class="tl-divider" />
+        <div class="tl-addtrack">
+          <button
+            type="button"
+            class="tl-action"
+            title="手动新增一条轨道"
+            @click.stop="addTrackOpen = !addTrackOpen"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            <span class="tl-action-label">轨道</span>
+          </button>
+          <div v-if="addTrackOpen" class="tl-addtrack-menu" role="menu" @pointerdown.stop>
+            <button type="button" role="menuitem" @click="pickNewTrack('video')">
+              <span>新增画面轨道</span><small>可放视频 / 图片 / 动效</small>
+            </button>
+            <button type="button" role="menuitem" @click="pickNewTrack('overlay')">
+              <span>新增叠加轨道</span><small>用于字幕、贴片与叠加层</small>
+            </button>
+            <button type="button" role="menuitem" @click="pickNewTrack('audio')">
+              <span>新增音频轨道</span><small>旁白、音乐与音效</small>
+            </button>
+          </div>
+        </div>
+        <span class="tl-divider" />
         <button
           type="button"
           class="tl-icon"
@@ -332,6 +357,13 @@
       <button v-if="clipMenu.clipId" type="button" role="menuitem" class="danger" @click="runMenu('remove')">
         <span>删除片段</span><kbd>⌫</kbd>
       </button>
+      <button v-if="!clipMenu.clipId" type="button" role="menuitem" @click="runMenu('add-video-track')">
+        <span>在最下方新增画面轨道</span>
+      </button>
+      <button v-if="!clipMenu.clipId" type="button" role="menuitem" @click="runMenu('add-audio-track')">
+        <span>在最下方新增音频轨道</span>
+      </button>
+      <span v-if="!clipMenu.clipId" class="tl-menu-sep" />
       <button v-if="!clipMenu.clipId" type="button" role="menuitem" @click="runMenu('select-all')">
         <span>全选片段</span><kbd>⌘A</kbd>
       </button>
@@ -350,6 +382,7 @@ import {
   MIN_CLIP_SECONDS,
   type EditProject,
   type EditTrack,
+  type EditTrackKind,
   type TimelineClip,
 } from '@/types/edit'
 import { projectDuration } from '@/stores/editProjectStore'
@@ -384,6 +417,7 @@ const emit = defineEmits<{
   (event: 'move-clips', payload: { ids: string[]; delta: number }): void
   (event: 'trim-clip', payload: { clipId: string; start: number; duration: number }): void
   (event: 'toggle-mute', trackId: string): void
+  (event: 'add-track', kind: EditTrackKind): void
   (event: 'add-asset', payload: { assetId: string; at: number; trackId: string }): void
   (event: 'split'): void
   (event: 'duplicate'): void
@@ -408,6 +442,7 @@ const clipEls = new Map<string, HTMLElement>()
 const contentRef = ref<HTMLElement | null>(null)
 
 const dropTrackId = ref('')
+const addTrackOpen = ref(false)
 const activeDrag = ref<{ clipId: string; mode: DragMode } | null>(null)
 const scrollLeft = ref(0)
 const viewWidth = ref(600)
@@ -525,7 +560,9 @@ function runMenu(
     | 'select-all'
     | 'clear'
     | 'group'
-    | 'ungroup',
+    | 'ungroup'
+    | 'add-video-track'
+    | 'add-audio-track',
 ) {
   clipMenu.value = null
   if (action === 'ask-ai') emit('ask-ai')
@@ -535,6 +572,8 @@ function runMenu(
   else if (action === 'remove') emit('remove')
   else if (action === 'group') emit('group')
   else if (action === 'ungroup') emit('ungroup')
+  else if (action === 'add-video-track') emit('add-track', 'video')
+  else if (action === 'add-audio-track') emit('add-track', 'audio')
   else if (action === 'clear') emit('select', { ids: [], primary: '' })
   else if (action === 'select-all') {
     const ids = orderedClipIds()
@@ -542,19 +581,33 @@ function runMenu(
   }
 }
 
+function pickNewTrack(kind: EditTrackKind) {
+  addTrackOpen.value = false
+  emit('add-track', kind)
+}
+
 function closeClipMenu(event: PointerEvent) {
   const target = event.target as HTMLElement | null
-  if (target?.closest('.tl-menu')) return
+  if (target?.closest('.tl-menu') || target?.closest('.tl-addtrack')) return
   clipMenu.value = null
+  addTrackOpen.value = false
 }
 
 function closeClipMenuOnKey(event: KeyboardEvent) {
-  if (event.key === 'Escape') clipMenu.value = null
+  if (event.key === 'Escape') {
+    clipMenu.value = null
+    addTrackOpen.value = false
+  }
 }
 
 watch(clipMenu, (value) => {
   if (value) window.addEventListener('pointerdown', closeClipMenu, true)
-  else window.removeEventListener('pointerdown', closeClipMenu, true)
+  else if (!addTrackOpen.value) window.removeEventListener('pointerdown', closeClipMenu, true)
+})
+
+watch(addTrackOpen, (value) => {
+  if (value) window.addEventListener('pointerdown', closeClipMenu, true)
+  else if (!clipMenu.value) window.removeEventListener('pointerdown', closeClipMenu, true)
 })
 
 const marqueeStyle = computed(() => {
@@ -1985,6 +2038,52 @@ onBeforeUnmount(() => {
 .tl-menu button.tl-menu-ai:hover {
   background: #fdf4f0;
   color: var(--sf-terra-strong);
+}
+
+.tl-addtrack {
+  position: relative;
+}
+
+.tl-addtrack-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 42;
+  display: flex;
+  flex-direction: column;
+  min-width: 196px;
+  padding: 4px;
+  border: 1px solid #e9e4de;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 12px 30px rgba(38, 28, 22, 0.15);
+  backdrop-filter: blur(8px);
+}
+
+.tl-addtrack-menu button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--sf-ink-2);
+  font-family: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tl-addtrack-menu button:hover {
+  background: #f7f4f0;
+  color: var(--sf-ink);
+}
+
+.tl-addtrack-menu small {
+  color: var(--sf-ink-4);
+  font-size: 9.5px;
 }
 
 .tl-menu kbd {

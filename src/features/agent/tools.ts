@@ -470,6 +470,7 @@ export function buildAgentGeneration(call: AgentToolCall): AgentGeneration | nul
 
   const id = `gen_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   const createdAt = Date.now()
+  const sceneId = String(call.args.scene_id || call.args.shot_id || '').trim().slice(0, 12)
 
   if (call.name === 'generate_image') {
     return {
@@ -477,6 +478,7 @@ export function buildAgentGeneration(call: AgentToolCall): AgentGeneration | nul
       kind: 'image',
       status: 'running',
       prompt,
+      sceneId: sceneId || undefined,
       model: AGENT_IMAGE_MODEL,
       modelLabel: AGENT_IMAGE_MODEL_LABEL,
       aspectRatio: normalizeOption(call.args.aspect_ratio || call.args.ratio, AGENT_IMAGE_ASPECT_RATIOS, AGENT_IMAGE_DEFAULT_ASPECT),
@@ -498,6 +500,7 @@ export function buildAgentGeneration(call: AgentToolCall): AgentGeneration | nul
     kind: 'video',
     status: 'running',
     prompt,
+    sceneId: sceneId || undefined,
     model: AGENT_VIDEO_MODEL,
     modelLabel: AGENT_VIDEO_MODEL_LABEL,
     aspectRatio: normalizeOption(call.args.aspect_ratio || call.args.ratio, AGENT_VIDEO_ASPECT_RATIOS, AGENT_VIDEO_DEFAULT_ASPECT),

@@ -84,6 +84,113 @@ export function restoreLiveMotionClip(clip: TimelineClip): TimelineClip {
   }
 }
 
+/** 允许首尾相接，只有真正的时间交叠才算冲突。 */
+function rangesOverlap(aStart: number, aDuration: number, bStart: number, bDuration: number): boolean {
+  return aStart < bStart + bDuration - 0.001 && bStart < aStart + aDuration - 0.001
+}
+
+/**
+ * 同一轨道不允许两个片段叠在一起。
+ * 旧数据若已经重叠，加载时按起点顺序把后面的片段顺延，避免刷新后仍然叠放。
+ */
+function normalizeTrackOverlaps(tracks: EditTrack[]) {
+  for (const track of tracks) {
+    track.clips.sort((a, b) => a.start - b.start)
+    let cursor = 0
+    for (const clip of track.clips) {
+      if (clip.start < cursor - 0.001) clip.start = cursor
+      cursor = Math.max(cursor, clip.start + clip.duration)
+    }
+  }
+}
+
+/**
+ * 在轨道上找离目标位置最近的空档。
+ * 拖到已占用的位置时不会叠上去，而是吸附到左/右最近的空隙。
+ */
+function freeStartNear(
+  track: EditTrack,
+  duration: number,
+  desired: number,
+  ignoreClipId?: string,
+): number {
+  const others = track.clips
+    .filter((clip) => clip.id !== ignoreClipId)
+    .sort((a, b) => a.start - b.start)
+  const limit = Math.max(0, MAX_PROJECT_SECONDS - duration)
+  const target = Math.max(0, Math.min(limit, desired))
+  const fits = (start: number) =>
+    start >= -0.001 &&
+    start <= limit + 0.001 &&
+    others.every((clip) => !rangesOverlap(start, duration, clip.start, clip.duration))
+  if (fits(target)) return target
+  const candidates = [0]
+  for (const clip of others) {
+    candidates.push(clip.start + clip.duration)
+    candidates.push(Math.max(0, clip.start - duration))
+  }
+  if (others.length) {
+    const tail = others[others.length - 1]
+    candidates.push(tail.start + tail.duration)
+  }
+  const valid = candidates.filter((start) => fits(start))
+  if (valid.length) {
+    return valid.sort(
+      (a, b) => Math.abs(a - target) - Math.abs(b - target) || a - b,
+    )[0]
+  }
+  return Math.max(0, ...others.map((clip) => clip.start + clip.duration))
+}
+
+function clampClipChange(
+  track: EditTrack,
+  clip: TimelineClip,
+  desiredStart: number,
+  desiredDuration: number,
+): { start: number; duration: number } {
+  const oldStart = clip.start
+  const oldEnd = clip.start + clip.duration
+  const nextStart = Math.max(0, Math.min(MAX_PROJECT_SECONDS, desiredStart))
+  const nextDuration = Math.max(MIN_CLIP_SECONDS, Math.min(MAX_PROJECT_SECONDS, desiredDuration))
+  const nextEnd = nextStart + nextDuration
+  const endFixed = Math.abs(nextEnd - oldEnd) < 0.01
+  const startFixed = Math.abs(nextStart - oldStart) < 0.01
+  const others = track.clips.filter((item) => item.id !== clip.id)
+
+  // 左侧裁剪：结束点不动，起点只能停在上一段结尾之后。
+  if (endFixed && !startFixed) {
+    const floor = Math.max(
+      0,
+      ...others
+        .filter((item) => item.start + item.duration <= oldStart + 0.01)
+        .map((item) => item.start + item.duration),
+    )
+    const start = Math.max(floor, Math.min(nextStart, oldEnd - MIN_CLIP_SECONDS))
+    return { start, duration: Math.max(MIN_CLIP_SECONDS, oldEnd - start) }
+  }
+
+  // 右侧裁剪：起点不动，结束点只能停在下一段开始之前。
+  if (startFixed) {
+    const ceiling = Math.min(
+      MAX_PROJECT_SECONDS,
+      ...others
+        .filter((item) => item.start >= oldEnd - 0.01)
+        .map((item) => item.start),
+    )
+    const duration = Math.max(
+      MIN_CLIP_SECONDS,
+      Math.min(nextDuration, ceiling - oldStart),
+    )
+    return { start: oldStart, duration }
+  }
+
+  // 整段移动：放到最近空档，绝不允许和同轨片段叠放。
+  return {
+    start: freeStartNear(track, nextDuration, nextStart, clip.id),
+    duration: nextDuration,
+  }
+}
+
 function normalizeProject(value: EditProject): EditProject {
   const tracks = value.tracks
     .filter((track) => track && Array.isArray(track.clips))
@@ -109,9 +216,10 @@ function normalizeProject(value: EditProject): EditProject {
           return restored
         }),
     }))
-  // 轨道按需存在：空轨道（尤其是旧的「叠加 O1」）在加载时直接收起来。
-  const kept = tracks.filter((track) => track.clips.length > 0)
+  // 轨道按需存在：自动生成的空轨道在加载时收起，但用户手动新增的轨道要保留。
+  const kept = tracks.filter((track) => track.clips.length > 0 || track.manual)
   const list = kept.length ? kept : defaultTracks()
+  normalizeTrackOverlaps(list)
   list.forEach((track, index) => {
     track.name = `轨道 ${index + 1}`
   })
@@ -465,6 +573,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
       kind,
       name: nextTrackName(project),
       clips: [],
+      manual: true,
       ...(kind === 'audio' ? { muted: false } : {}),
     }
     insertTrack(project, track)
@@ -476,7 +585,14 @@ export const useEditProjectStore = defineStore('editProject', () => {
   function appendAsset(
     projectId: string,
     input: Omit<ProjectAsset, 'id' | 'createdAt'> & { id?: string; createdAt?: number },
-    options: { at?: number; trackId?: string; duration?: number } = {},
+    options: {
+      at?: number
+      trackId?: string
+      duration?: number
+      batchId?: string
+      storyOrder?: number
+      generationId?: string
+    } = {},
   ): TimelineClip | null {
     const project = getProject(projectId)
     if (!project) return null
@@ -525,6 +641,9 @@ export const useEditProjectStore = defineStore('editProject', () => {
       code: asset.code,
       codeLanguage: asset.codeLanguage,
       motionId: asset.motionId,
+      batchId: options.batchId,
+      storyOrder: options.storyOrder,
+      generationId: options.generationId,
     }
     track.clips.push(clip)
     touch(project)
@@ -581,12 +700,13 @@ export const useEditProjectStore = defineStore('editProject', () => {
     const found = findClip(project, clipId)
     if (!found) return
     recordHistory(project)
-    const { clip } = found
-    if (typeof patch.start === 'number') {
-      clip.start = Math.max(0, Math.min(MAX_PROJECT_SECONDS, patch.start))
-    }
-    if (typeof patch.duration === 'number') {
-      clip.duration = Math.max(MIN_CLIP_SECONDS, Math.min(MAX_PROJECT_SECONDS, patch.duration))
+    const { track, clip } = found
+    const nextStart = typeof patch.start === 'number' ? patch.start : clip.start
+    const nextDuration = typeof patch.duration === 'number' ? patch.duration : clip.duration
+    if (typeof patch.start === 'number' || typeof patch.duration === 'number') {
+      const bounded = clampClipChange(track, clip, nextStart, nextDuration)
+      clip.start = bounded.start
+      clip.duration = bounded.duration
     }
     if (typeof patch.trimStart === 'number') clip.trimStart = Math.max(0, patch.trimStart)
     if (typeof patch.volume === 'number') clip.volume = Math.max(0, Math.min(1, patch.volume))
@@ -912,7 +1032,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
 
   /** 删空的自动轨道顺手收掉；一条都不剩时留一条空轨道好继续加素材。 */
   function pruneEmptyTracks(project: EditProject) {
-    const kept = project.tracks.filter((track) => track.clips.length > 0)
+    const kept = project.tracks.filter((track) => track.clips.length > 0 || track.manual)
     project.tracks = kept.length ? kept : defaultTracks()
     renumberTracks(project)
   }
@@ -986,7 +1106,12 @@ export const useEditProjectStore = defineStore('editProject', () => {
     const copy: TimelineClip = {
       ...found.clip,
       id: makeId('clip'),
-      start: Math.min(MAX_PROJECT_SECONDS, found.clip.start + found.clip.duration),
+      start: freeStartNear(
+        found.track,
+        found.clip.duration,
+        found.clip.start + found.clip.duration,
+        found.clip.id,
+      ),
       groupId: undefined,
     }
     found.track.clips.push(copy)
@@ -1005,7 +1130,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
     const track = project?.tracks.find((item) => item.id === trackId)
     if (!project || !track || !kindFitsTrack(clip.kind, track)) return null
     recordHistory(project)
-    const start = Math.max(0, Math.min(MAX_PROJECT_SECONDS - clip.duration, at))
+    const start = freeStartNear(track, clip.duration, Math.max(0, at))
     const copy: TimelineClip = { ...clip, id: makeId('clip'), start, groupId: undefined }
     track.clips.push(copy)
     touch(project)
@@ -1022,11 +1147,17 @@ export const useEditProjectStore = defineStore('editProject', () => {
       : found.track
     if (!target || !kindFitsTrack(found.clip.kind, target)) return false
     recordHistory(project)
-    found.clip.start = Math.max(0, Math.min(MAX_PROJECT_SECONDS - found.clip.duration, start))
+    // 同一轨道禁止叠放：落到占用位置时吸附到最近空档。
+    found.clip.start = freeStartNear(
+      target,
+      found.clip.duration,
+      Math.max(0, Math.min(MAX_PROJECT_SECONDS - found.clip.duration, start)),
+      found.clip.id,
+    )
     if (target.id !== found.track.id) {
       found.track.clips = found.track.clips.filter((clip) => clip.id !== clipId)
       target.clips.push(found.clip)
-      const kept = project.tracks.filter((track) => track.clips.length > 0)
+      const kept = project.tracks.filter((track) => track.clips.length > 0 || track.manual)
       project.tracks = kept.length ? kept : defaultTracks()
       renumberTracks(project)
     }
@@ -1034,14 +1165,28 @@ export const useEditProjectStore = defineStore('editProject', () => {
     return true
   }
 
-  /** 整段平移，用于方向键微调。 */
+  /** 整段平移，用于方向键微调；同轨有邻居时最多贴到邻居边缘。 */
   function nudgeClip(projectId: string, clipId: string, delta: number) {
     const project = getProject(projectId)
     if (!project) return
     const found = findClip(project, clipId)
     if (!found || !Number.isFinite(delta) || !delta) return
     recordHistory(project)
-    found.clip.start = Math.max(0, Math.min(MAX_PROJECT_SECONDS, found.clip.start + delta))
+    const { track, clip } = found
+    const others = track.clips.filter((item) => item.id !== clip.id)
+    const floor = Math.max(
+      -clip.start,
+      ...others
+        .filter((item) => item.start + item.duration <= clip.start + 0.01)
+        .map((item) => item.start + item.duration - clip.start),
+    )
+    const ceiling = Math.min(
+      MAX_PROJECT_SECONDS - (clip.start + clip.duration),
+      ...others
+        .filter((item) => item.start >= clip.start + clip.duration - 0.01)
+        .map((item) => item.start - (clip.start + clip.duration)),
+    )
+    clip.start += Math.max(floor, Math.min(delta, ceiling))
     touch(project)
   }
 
@@ -1088,17 +1233,38 @@ export const useEditProjectStore = defineStore('editProject', () => {
     )
   }
 
-  /** 批量微调选中片段；只记一步撤销。 */
+  /** 批量微调选中片段；只记一步撤销，并保证同轨不叠放。 */
   function nudgeClips(projectId: string, clipIds: string[], delta: number) {
     const project = getProject(projectId)
     if (!project || !Number.isFinite(delta) || !delta) return
     const ids = new Set(clipIds)
-    const clips = project.tracks.flatMap((track) => track.clips.filter((clip) => ids.has(clip.id)))
-    if (!clips.length) return
-    recordHistory(project)
-    for (const clip of clips) {
-      clip.start = Math.max(0, Math.min(MAX_PROJECT_SECONDS, clip.start + delta))
+    const entries = project.tracks.flatMap((track) =>
+      track.clips.filter((clip) => ids.has(clip.id)).map((clip) => ({ track, clip })),
+    )
+    if (!entries.length) return
+    let minDelta = -Infinity
+    let maxDelta = Infinity
+    for (const { track, clip } of entries) {
+      const others = track.clips.filter((item) => !ids.has(item.id))
+      minDelta = Math.max(
+        minDelta,
+        -clip.start,
+        ...others
+          .filter((item) => item.start + item.duration <= clip.start + 0.01)
+          .map((item) => item.start + item.duration - clip.start),
+      )
+      maxDelta = Math.min(
+        maxDelta,
+        MAX_PROJECT_SECONDS - (clip.start + clip.duration),
+        ...others
+          .filter((item) => item.start >= clip.start + clip.duration - 0.01)
+          .map((item) => item.start - (clip.start + clip.duration)),
+      )
     }
+    const applied = Math.max(minDelta, Math.min(delta, maxDelta))
+    if (!applied) return
+    recordHistory(project)
+    for (const { clip } of entries) clip.start += applied
     touch(project)
   }
 
@@ -1114,18 +1280,83 @@ export const useEditProjectStore = defineStore('editProject', () => {
     const clips = project.tracks.flatMap((track) => track.clips.filter((clip) => ids.has(clip.id)))
     if (!clips.length) return
     recordHistory(project)
-    for (const clip of clips) {
-      if (typeof patch.start === 'number') {
-        clip.start = Math.max(0, Math.min(MAX_PROJECT_SECONDS, patch.start))
+    for (const track of project.tracks) {
+      for (const clip of track.clips) {
+        if (!ids.has(clip.id)) continue
+        if (typeof patch.start === 'number' || typeof patch.duration === 'number') {
+          const bounded = clampClipChange(
+            track,
+            clip,
+            typeof patch.start === 'number' ? patch.start : clip.start,
+            typeof patch.duration === 'number' ? patch.duration : clip.duration,
+          )
+          clip.start = bounded.start
+          clip.duration = bounded.duration
+        }
+        if (typeof patch.trimStart === 'number') clip.trimStart = Math.max(0, patch.trimStart)
+        if (typeof patch.volume === 'number') clip.volume = Math.max(0, Math.min(1, patch.volume))
+        if (typeof patch.opacity === 'number') clip.opacity = Math.max(0, Math.min(1, patch.opacity))
       }
-      if (typeof patch.duration === 'number') {
-        clip.duration = Math.max(MIN_CLIP_SECONDS, Math.min(MAX_PROJECT_SECONDS, patch.duration))
-      }
-      if (typeof patch.trimStart === 'number') clip.trimStart = Math.max(0, patch.trimStart)
-      if (typeof patch.volume === 'number') clip.volume = Math.max(0, Math.min(1, patch.volume))
-      if (typeof patch.opacity === 'number') clip.opacity = Math.max(0, Math.min(1, patch.opacity))
     }
     touch(project)
+  }
+
+  /**
+   * AIGC 批量生成完成后按故事顺序排好入轨。
+   * 同一批素材会收拢到同一条画面轨道，按 S01→S02→… 连续摆放，不允许叠放。
+   */
+  function arrangeBatchClips(
+    projectId: string,
+    batchId: string,
+  ): Array<{ id: string; name: string; storyOrder: number; start: number; duration: number }> {
+    const project = getProject(projectId)
+    if (!project || !batchId) return []
+    const entries = project.tracks.flatMap((track) =>
+      track.clips
+        .filter((clip) => clip.batchId === batchId)
+        .map((clip) => ({ track, clip })),
+    )
+    if (entries.length < 2) return []
+    const items = entries.map((entry) => entry.clip)
+    const ids = new Set(items.map((clip) => clip.id))
+    const sorted = [...items].sort(
+      (a, b) => (a.storyOrder ?? Number.MAX_SAFE_INTEGER) - (b.storyOrder ?? Number.MAX_SAFE_INTEGER) ||
+        a.start - b.start,
+    )
+    const startAt = Math.min(...items.map((clip) => clip.start))
+    const total = items.reduce((sum, clip) => sum + clip.duration, 0)
+    let target = (entries.find((entry) => entry.track.kind === 'video') || entries[0]).track
+    const hasForeign = target.clips.some(
+      (clip) => !ids.has(clip.id) && rangesOverlap(startAt, total, clip.start, clip.duration),
+    )
+    if (hasForeign) {
+      target = {
+        id: makeId('trk'),
+        kind: 'video',
+        name: nextTrackName(project),
+        clips: [],
+      }
+      insertTrack(project, target)
+    }
+    for (const track of project.tracks) {
+      track.clips = track.clips.filter((clip) => !ids.has(clip.id))
+    }
+    let cursor = startAt
+    for (const clip of sorted) {
+      clip.start = cursor
+      cursor += clip.duration
+      target.clips.push(clip)
+    }
+    target.clips.sort((a, b) => a.start - b.start)
+    pruneEmptyTracks(project)
+    touch(project)
+    return sorted.map((clip) => ({
+      id: clip.id,
+      name: clip.name,
+      storyOrder: clip.storyOrder ?? 0,
+      start: clip.start,
+      duration: clip.duration,
+    }))
   }
 
   function setTrackMuted(projectId: string, trackId: string, muted: boolean) {
@@ -1282,6 +1513,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
     ungroupClips,
     clipsInGroup,
     updateClips,
+    arrangeBatchClips,
     setTrackMuted,
     applyTimelineOps,
     projectSummary,

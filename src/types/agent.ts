@@ -194,6 +194,10 @@ export interface AgentGeneration {
   createdAt: number
   /** 素材是否已自动加入创作对话的剪辑项目。 */
   attachedToProject?: boolean
+  /** 同一轮批量生成的批次；同批素材按故事顺序排列，不按完成先后。 */
+  batchId?: string
+  /** 故事顺序（S01=1、S02=2…），用于批量生成后的自动排序入轨。 */
+  storyOrder?: number
   /** edit = 修改选中原素材；create = 生成并追加新素材。 */
   intent?: 'create' | 'edit'
   targetClipId?: string
@@ -285,6 +289,8 @@ export interface AgentStoryboardShot {
   clipId?: string
   clipUrl?: string
   generationId?: string
+  /** 本镜旁白：重新配音后写回制作单，画面时长与句读对齐。 */
+  narration?: string
   /** 动画逐镜制作单：每镜独立 HyperFrames 工程与上传素材路径。 */
   motionId?: string
   /** 本镜工程真实画幅；模板可能不是制作单画幅，写回时两者都允许。 */

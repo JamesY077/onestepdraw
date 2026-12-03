@@ -161,10 +161,11 @@ export function describeStoryboardPlan(plan?: AgentStoryboardPlan): string {
 export function describeProduction(production?: AgentProduction): string {
   if (!production) return ''
   const shots = production.shots.map((shot) =>
-    `${shot.id} [${shot.status}] ${shot.duration}s${shot.attempt ? ` · 第${shot.attempt}次尝试` : ''}${shot.error ? ` · ${shot.error}` : ''}\n${shot.prompt}`,
+    `${shot.id} [${shot.status}] ${shot.duration}s${shot.attempt ? ` · 第${shot.attempt}次尝试` : ''}${shot.error ? ` · ${shot.error}` : ''}${shot.narration ? `\n旁白：${shot.narration}` : ''}\n${shot.prompt}`,
   ).join('\n')
   return `片名：${production.title}
 状态：${production.status}；生成方式：${production.delivery}；并发上限：${accountGenerationLimit}；批次大小：${production.batchSize}
+入轨顺序：${production.shots.map((shot) => shot.id).join(' → ')}（按故事顺序，不按完成先后）
 完整需求：${production.brief}
 连续性锚点：${production.continuity}
 原始分镜：${production.storyboardText || '见下方逐镜提示词'}

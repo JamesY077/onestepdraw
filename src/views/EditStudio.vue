@@ -284,6 +284,7 @@
           @move-clips="moveClips"
           @trim-clip="trimClip"
           @toggle-mute="toggleMute"
+          @add-track="addTrack"
           @add-asset="handleAddAsset"
           @split="splitAtPlayhead"
           @duplicate="duplicateSelected"
@@ -787,6 +788,15 @@ function toggleMute(trackId: string) {
   const track = project.value.tracks.find((item) => item.id === trackId)
   if (!track) return
   projectStore.setTrackMuted(project.value.id, trackId, !track.muted)
+}
+
+/** 手动新增轨道：空轨也会保留，直到用户主动放入片段。 */
+function addTrack(kind: EditTrackKind) {
+  if (!project.value) return
+  const track = projectStore.createTrack(project.value.id, kind)
+  if (!track) return
+  const label = kind === 'audio' ? '音频轨道' : kind === 'overlay' ? '叠加轨道' : '画面轨道'
+  showToast(`已新增${label}「${track.name}」`)
 }
 
 function handleAddAsset(payload: { assetId: string; at: number; trackId: string }) {

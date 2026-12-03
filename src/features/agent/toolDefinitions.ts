@@ -85,6 +85,10 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
         properties: {
           prompt: { type: 'string', description: '完整、具体的中文画面描述。' },
           aspect_ratio: { type: 'string', enum: ['16:9', '4:3', '3:4', '1:1', '9:16'] },
+          scene_id: {
+            type: 'string',
+            description: '故事顺序镜号，如 S01、S02。批量生成多张时必填，宿主按它排序入轨并写入制作单。',
+          },
         },
       },
     },
@@ -103,6 +107,10 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
           aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1'] },
           resolution: { type: 'string', enum: ['768P', '1080P', '2K'] },
           duration: { type: 'integer', minimum: 4, maximum: 15 },
+          scene_id: {
+            type: 'string',
+            description: '故事顺序镜号，如 S01、S02。批量生成多条时必填，宿主按它排序入轨并写入制作单。',
+          },
         },
       },
     },

@@ -699,6 +699,9 @@ export const useAgentStore = defineStore('agent', () => {
     }, {
       at: options.at,
       duration: generation.kind === 'video' ? generation.duration : undefined,
+      batchId: generation.batchId,
+      storyOrder: generation.storyOrder,
+      generationId: generation.id,
     })
     if (clip) {
       generation.attachedToProject = true
@@ -1057,6 +1060,81 @@ export const useAgentStore = defineStore('agent', () => {
     }
   }
 
+  /** 从镜号或提示词里推断故事顺序；没有镜号时按同一批次里的发起先后。 */
+  function storyOrderFor(
+    generation: AgentGeneration,
+    message: AgentMessage,
+    batchId?: string,
+    conversation?: AgentConversation,
+  ): number {
+    if (typeof generation.storyOrder === 'number') return generation.storyOrder
+    const fromScene = /(?:^|\b)S(\d{1,2})(?:\b|$)/i.exec(generation.sceneId || '')
+    const fromPrompt = /(?:^|[\s【\[(,:：，。])(S\d{1,2})(?=[\s·:：\]】)）,，。]|$)/i.exec(generation.prompt || '')
+    const parsed = Number(fromScene?.[1] || fromPrompt?.[1])
+    if (Number.isFinite(parsed) && parsed > 0) return parsed
+    if (batchId && conversation) {
+      // 同一轮可能拆成多条消息返回：按批次累计，不按单条消息内的顺序。
+      let seen = 0
+      for (const item of conversation.messages) {
+        for (const existing of messageGenerations(item)) {
+          if (existing.id === generation.id) return seen + 1
+          if (existing.batchId === batchId) seen += 1
+        }
+      }
+      return seen + 1
+    }
+    const list = messageGenerations(message)
+    const index = list.findIndex((item) => item.id === generation.id)
+    return (index >= 0 ? index : list.length) + 1
+  }
+
+  /**
+   * 同一轮批量生成的 AIGC 素材按故事顺序收拢到一条轨道，
+   * 并把「入轨顺序」写进执行计划 / 制作单，避免完成先后打乱叙事。
+   */
+  function syncAigcBatchOrder(
+    conversation: AgentConversation,
+    message: AgentMessage,
+    batchId: string,
+  ) {
+    if (!conversation.projectId || !batchId) return
+    const generations = conversation.messages.flatMap((item) =>
+      messageGenerations(item).filter(
+        (generation) => generation.status === 'succeeded' &&
+          generation.attachedToProject &&
+          generation.batchId === batchId,
+      ),
+    )
+    if (generations.length < 2) return
+    const projects = useEditProjectStore()
+    const clips = projects.arrangeBatchClips(conversation.projectId, batchId)
+    if (!clips.length) return
+    const line = `入轨顺序：${clips.map((clip, index) => `${index + 1}. ${clip.name}`).join(' → ')}（按故事顺序自动排列）`
+    const current = message.content.split('\n').find((item) => item.startsWith('入轨顺序：'))
+    message.content = current
+      ? message.content.replace(current, line)
+      : `${message.content.trim()}\n\n${line}`.trim()
+    if (message.run) {
+      const existing = message.run.plan.find((item) => item.id === 'aigc_order')
+      if (existing) {
+        existing.content = line
+        existing.status = 'completed'
+      } else {
+        message.run.plan.push({ id: 'aigc_order', content: line, status: 'completed' })
+      }
+      touchRun(message)
+    }
+    if (conversation.production) {
+      const note = `入轨顺序：${clips.map((clip) => clip.name).join(' → ')}`
+      const base = (conversation.production.storyboardText || '')
+        .split('\n')
+        .filter((item) => item && !item.startsWith('入轨顺序：'))
+        .join('\n')
+      conversation.production.storyboardText = `${base}\n${note}`.trim()
+      conversation.production.updatedAt = Date.now()
+    }
+  }
+
   async function runGeneration(
     conversation: AgentConversation,
     message: AgentMessage,
@@ -1090,6 +1168,15 @@ export const useAgentStore = defineStore('agent', () => {
         built.targetClipName = built.targetClipName || reference.name
       }
     }
+    // AIGC 批量生成：同一条用户需求下的所有素材共享批次，
+    // 即使被拆成多条助手消息，也按故事顺序统一排队入轨。
+    const aigcBatch = conversation.mode === 'create' &&
+      (conversation.creativeEngine || 'aigc') === 'aigc'
+    const userTurnId = latestUserMessage(conversation.messages)?.id || message.id
+    if (aigcBatch && !built.batchId) built.batchId = userTurnId
+    if (aigcBatch && typeof built.storyOrder !== 'number') {
+      built.storyOrder = storyOrderFor(built, message, built.batchId, conversation)
+    }
     // 保留 reactive 代理：直接改原始对象不会触发结果卡片更新。
     const generation = reactive(built)
     setMessageGeneration(message, generation)
@@ -1102,6 +1189,7 @@ export const useAgentStore = defineStore('agent', () => {
         applyCompletedGeneration(conversation, generation)
       } else {
         attachGenerationToProject(conversation, generation)
+        if (aigcBatch) syncAigcBatchOrder(conversation, message, generation.batchId || userTurnId)
       }
     }
     conversation.updatedAt = Date.now()
@@ -1112,15 +1200,29 @@ export const useAgentStore = defineStore('agent', () => {
   function syncProductionPlan(message: AgentMessage, production: AgentProduction) {
     production.updatedAt = Date.now()
     if (message.run) {
-      message.run.plan = production.shots.map((shot) => ({
-        id: `shot_${shot.id}`,
-        content: `${shot.id} · ${shot.duration}s · ${shot.timelineStart ?? 0}s 起 · ${shot.prompt.slice(0, 48)}`,
-        status: shot.status === 'succeeded'
-          ? 'completed'
-          : shot.status === 'running'
-            ? 'in_progress'
-            : 'pending',
-      }))
+      // 制作单按镜号排序：完成先后只影响等待，不改变故事顺序。
+      production.shots.sort(
+        (a, b) =>
+          (Number(/(\d{1,2})/.exec(a.id)?.[1]) || 999) -
+          (Number(/(\d{1,2})/.exec(b.id)?.[1]) || 999),
+      )
+      const order = production.shots.map((shot) => shot.id).join(' → ')
+      message.run.plan = [
+        {
+          id: 'production_order',
+          content: `按故事顺序入轨：${order}`,
+          status: 'completed' as const,
+        },
+        ...production.shots.map((shot) => ({
+          id: `shot_${shot.id}`,
+          content: `${shot.id} · ${shot.duration}s · ${shot.timelineStart ?? 0}s 起 · ${shot.prompt.slice(0, 48)}`,
+          status: (shot.status === 'succeeded'
+            ? 'completed'
+            : shot.status === 'running'
+              ? 'in_progress'
+              : 'pending') as 'completed' | 'in_progress' | 'pending',
+        })),
+      ]
       touchRun(message)
     }
   }
@@ -1154,6 +1256,11 @@ export const useAgentStore = defineStore('agent', () => {
     if (activeProductionRuns.has(production.id)) return
     activeProductionRuns.add(production.id)
     try {
+      production.shots.sort(
+        (a, b) =>
+          (Number(/(\d{1,2})/.exec(a.id)?.[1]) || 999) -
+          (Number(/(\d{1,2})/.exec(b.id)?.[1]) || 999),
+      )
       const pending = productionPendingShots(production)
       // 并发按创作引擎切换：AIGC 模式最高 4 路，动画模式最多 2 路。
       const concurrency = setAccountGenerationLimit(
