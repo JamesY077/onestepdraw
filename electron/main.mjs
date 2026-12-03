@@ -15,6 +15,21 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 app.setName('Stepframe')
 
+/**
+ * 音频输出走同进程服务。
+ * 部分机器（尤其默认输出是 USB / 虚拟声卡时）Chromium 的分进程音频服务连不上设备：
+ * AudioContext 的 currentTime 停在 0、<audio> 一直缓冲，剪辑区有音轨却听不见。
+ * 改成同进程音频服务可以绕过这条失效路径，对正常机器没有副作用。
+ */
+const AUDIO_FEATURE = 'AudioServiceOutOfProcess'
+const disabledFeatures = app.commandLine.getSwitchValue('disable-features')
+if (!disabledFeatures.split(',').map((item) => item.trim()).includes(AUDIO_FEATURE)) {
+  app.commandLine.appendSwitch(
+    'disable-features',
+    disabledFeatures ? `${disabledFeatures},${AUDIO_FEATURE}` : AUDIO_FEATURE,
+  )
+}
+
 app.setAboutPanelOptions({
   applicationName: 'Stepframe',
   applicationVersion: app.getVersion(),
