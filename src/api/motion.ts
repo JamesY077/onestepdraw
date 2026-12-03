@@ -222,3 +222,30 @@ export async function getMotionRenderJob(jobId: string): Promise<MotionRenderJob
   )
   return payload.job
 }
+
+/**
+ * 把模板目录登记到本地服务：本机 CLI Agent（Codex / Claude Code 等）没有宿主工具，
+ * 需要 HTTP 接口才能在用户换风格时检索模板，而不是回答“没有模板检索工具”。
+ * 只发元数据与文件清单，资源仍在创建工程时按需缓存；浏览器直连开发模式失败时静默。
+ */
+export async function publishMotionTemplateCatalog(): Promise<void> {
+  try {
+    const [{ OPENMOTION_TEMPLATES }, { BUILTIN_TEMPLATES }] = await Promise.all([
+      import('@/features/template/openmotionCatalog'),
+      import('@/features/template/builtin'),
+    ])
+    await request('/local/motion/templates', {
+      openmotion: OPENMOTION_TEMPLATES,
+      builtin: BUILTIN_TEMPLATES.map((template) => ({
+        id: template.id,
+        code: template.code,
+        name: template.name,
+        category: template.category,
+        poster: template.poster,
+        guide: template.guide,
+      })),
+    })
+  } catch {
+    // 本地服务未启动或浏览器直连时跳过，不影响主流程。
+  }
+}

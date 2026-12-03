@@ -146,6 +146,49 @@ try {
 
   // 4. 本地动效服务：建工程、参数写回 HTML、路径与来源白名单。
   const service = createMotionService({ dataDir, rootDir, sendJson, sendFile })
+
+  // 4.1 模板目录：前端登记后，本机 CLI Agent 用 HTTP 就能检索模板，不依赖宿主工具。
+  const catalogPost = await request(service, '/local/motion/templates', {
+    openmotion: OPENMOTION_TEMPLATES.slice(0, 6).map((template) => ({
+      id: template.id,
+      name: template.name,
+      summary: template.summary,
+      style: template.style,
+      brand: template.brand,
+      useCase: template.useCase,
+      presentation: template.presentation,
+      colors: template.colors,
+      duration: template.duration,
+      width: template.width,
+      height: template.height,
+      editable: template.editable,
+      indexUrl: template.indexUrl,
+      motionDoc: template.motionDoc,
+      files: template.files,
+    })),
+    builtin: [
+      { id: 'ca-a1', code: 'A1', name: '字雨', category: 'motion', guide: '文字像雨一样落下，逐字高亮。' },
+      { id: 'ca-cartoon', code: 'C7', name: '美漫分镜', category: 'cartoon', guide: '粗描边、网点纸与拟声词，分镜格推进。' },
+    ],
+  })
+  assert.equal(catalogPost.status, 200)
+  assert.deepEqual(catalogPost.payload.totals, { openmotion: 6, builtin: 2 })
+  const searchBuiltin = await request(service, `/local/motion/templates?query=${encodeURIComponent('美漫')}`)
+  assert.equal(searchBuiltin.payload.builtin[0]?.id, 'builtin:ca-cartoon', '换风格时必须能搜到内置风格模板')
+  const searchTag = await request(service, '/local/motion/templates?tag=cartoon')
+  assert.ok(searchTag.payload.builtin.some((item) => item.id === 'builtin:ca-cartoon'))
+  const fullBuiltin = await request(service, '/local/motion/templates?id=builtin:C7')
+  assert.equal(fullBuiltin.payload.source, 'builtin')
+  assert.match(fullBuiltin.payload.template.guide, /网点纸/)
+  const fullOpenMotion = await request(service, `/local/motion/templates?id=${encodeURIComponent(OPENMOTION_TEMPLATES[0].id)}`)
+  assert.equal(fullOpenMotion.payload.source, 'openmotion')
+  assert.ok(Array.isArray(fullOpenMotion.payload.template.files), '完整条目必须带工程文件清单')
+  const missingTemplate = await request(service, '/local/motion/templates?id=builtin:missing')
+  assert.equal(missingTemplate.status, 404)
+  // 目录落盘：服务重启后 CLI 仍能检索，不必等前端重新登记。
+  const restarted = createMotionService({ dataDir, rootDir, sendJson, sendFile })
+  const afterRestart = await request(restarted, '/local/motion/templates?tag=cartoon')
+  assert.ok(afterRestart.payload.builtin.some((item) => item.id === 'builtin:ca-cartoon'), '模板目录必须持久化')
   const renderEnv = motionRenderEnvironment({ PATH: '/mock/bin', HYPERFRAMES_FFMPEG_PATH: '/mock/ffmpeg' })
   assert.equal(renderEnv.ELECTRON_RUN_AS_NODE, '1', 'Electron 启动 HyperFrames CLI 及 reaper 时必须强制使用 Node 模式')
   assert.equal(renderEnv.HYPERFRAMES_NO_TELEMETRY, '1')

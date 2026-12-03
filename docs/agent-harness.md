@@ -44,7 +44,7 @@ DSH 的核心价值不是“工具数量多”，而是以下运行时约束：
   → 无工具调用：解析提问卡片/旧时间轴格式，完成 Turn
 ```
 
-本机 Codex、DSH、Claude Code 等 CLI 选中后接管全部对话（普通与创作），其内部工具与权限由 CLI 自己管理；本期没有把 stdout 文本猜测成 Stepframe 已审批的结构化事件。普通模式的 CLI 提示词只提供文字任务与 `onestep-mode-handoff` 协议；创作模式按引擎追加上下文与协议：AIGC 注入 `onestep-timeline` 等回写块并优先使用生成脚本，动画模式则注入成片契约 `stepframe-motion/v1`、本机 `/local/motion/*` 接口清单与 `onestep-motion-clip` 入轨块。引擎只决定默认路径：用户本轮明确点名另一条路径时（动画模式要 AIGC 素材、AIGC 模式要代码动画），本机 Agent 也能直接调用，不再以开关 fail-closed 拒绝。DSH 聊天凭据改用单独的 `ONESTEP_CHAT_API_KEY`。内置 Stepframe Agent 仍走下面的受控 Harness；两条路径都遵守同一份引擎白名单与分镜确认规则。
+本机 Codex、DSH、Claude Code 等 CLI 选中后接管全部对话（普通与创作），其内部工具与权限由 CLI 自己管理；本期没有把 stdout 文本猜测成 Stepframe 已审批的结构化事件。普通模式的 CLI 提示词只提供文字任务与 `onestep-mode-handoff` 协议；创作模式按引擎追加上下文与协议：AIGC 注入 `onestep-timeline` 等回写块并优先使用生成脚本，动画模式则注入成片契约 `stepframe-motion/v1`、本机 `/local/motion/*` 接口清单与 `onestep-motion-clip` 入轨块。引擎只决定默认路径：用户本轮明确点名另一条路径时（动画模式要 AIGC 素材、AIGC 模式要代码动画），本机 Agent 也能直接调用，不再以开关 fail-closed 拒绝。两种创作模式都会注入真实的 `/local/motion/*` 端点（create/read/write/check/frames/render/templates）；前端启动后把 OpenMotion 与内置风格模板目录登记到本地服务，CLI Agent 用 `GET /local/motion/templates?query=` 检索，因此用户中途换风格时不会再回答“没有模板检索工具”。DSH 聊天凭据改用单独的 `ONESTEP_CHAT_API_KEY`。内置 Stepframe Agent 仍走下面的受控 Harness；两条路径都遵守同一份引擎白名单与分镜确认规则。
 
 ## 3. 模块职责
 

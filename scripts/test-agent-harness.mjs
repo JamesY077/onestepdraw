@@ -664,8 +664,12 @@ try {
   assert.match(animationLocalPrompt, /要不要直接生成旁白/, '旁白必须先问用户再生成')
   assert.match(animationLocalPrompt, /换风格.*list_motion_templates/, '换风格时必须检索模板，不能声称没有工具')
   assert.match(animationLocalPrompt, /node scripts\/onestep-generate\.mjs image/, '用户明确点名 AIGC 时动画模式也要能调用生成脚本')
-  assert.match(animationLocalPrompt, /明确点名要 AIGC/) 
+  assert.match(animationLocalPrompt, /明确点名要 AIGC/)
   assert.match(animationLocalPrompt, /不要主动发起付费生成/)
+  assert.match(animationLocalPrompt, /\/local\/motion\/create/, '本机动画 Agent 必须拿到真实动效接口')
+  assert.match(animationLocalPrompt, /\/local\/motion\/templates/, '换风格时必须能检索模板库')
+  assert.match(createLocalPrompt, /\/local\/motion\/templates/, 'AIGC 模式的 CLI 点名动效工程时也要能检索模板')
+  assert.match(createLocalPrompt, /不要声称只能切换动画模式/)
   const blockedLocalGeneration = spawnSync(process.execPath, ['scripts/onestep-generate.mjs', 'image', '--prompt', 'mock'], {
     cwd: process.cwd(),
     env: { ...process.env, ONESTEP_ALLOW_GENERATION: '0', AIPING_API_KEY: 'mock-only-key' },

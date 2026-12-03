@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { isZip, readZipEntries, findMotionDocument } from './zip.mjs'
 import { AESTHETIC_SPEC, analyzeFrameAesthetic, reviewAesthetic } from '../../pipeline/core/aesthetic.mjs'
 import { reviewSourceBounds } from '../../pipeline/core/bounds.mjs'
+import { filterMotionTemplates, findMotionTemplate, normalizeTemplateCatalog } from './motionTemplates.mjs'
 
 const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -503,6 +504,9 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
   const cacheRoot = path.join(dataDir, 'motion-cache')
   const exportRoot = path.join(dataDir, 'generated')
   const jobs = new Map()
+  // 模板目录由前端启动时登记；本机 CLI Agent 通过 HTTP 检索，不依赖宿主工具。
+  const catalogFile = path.join(cacheRoot, 'template-catalog.json')
+  let catalogCache = null
 
   fs.mkdirSync(projectRoot, { recursive: true })
   fs.mkdirSync(cacheRoot, { recursive: true })
@@ -510,6 +514,23 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
 
   const projectDir = (id) => path.join(projectRoot, safeId(id))
   const metaFile = (id) => path.join(projectDir(id), 'project.json')
+
+  function readTemplateCatalog() {
+    if (catalogCache) return catalogCache
+    try {
+      catalogCache = normalizeTemplateCatalog(JSON.parse(fs.readFileSync(catalogFile, 'utf8')))
+    } catch {
+      catalogCache = normalizeTemplateCatalog(null)
+    }
+    return catalogCache
+  }
+
+  function writeTemplateCatalog(input) {
+    const catalog = normalizeTemplateCatalog({ ...input, updatedAt: Date.now() })
+    fs.writeFileSync(catalogFile, JSON.stringify(catalog))
+    catalogCache = catalog
+    return catalog
+  }
 
   function readMeta(id) {
     const file = metaFile(id)
@@ -1401,6 +1422,40 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
 
       if (pathname === '/local/motion/list' && req.method === 'GET') {
         sendJson(res, 200, { ok: true, projects: listProjects() })
+        return
+      }
+
+      if (pathname === '/local/motion/templates' && req.method === 'POST') {
+        const catalog = writeTemplateCatalog(await readBody())
+        sendJson(res, 200, {
+          ok: true,
+          updatedAt: catalog.updatedAt,
+          totals: { openmotion: catalog.openmotion.length, builtin: catalog.builtin.length },
+        })
+        return
+      }
+
+      if (pathname === '/local/motion/templates' && req.method === 'GET') {
+        const catalog = readTemplateCatalog()
+        const id = url.searchParams.get('id') || ''
+        if (id) {
+          const found = findMotionTemplate(catalog, id)
+          if (!found) {
+            sendJson(res, 404, { ok: false, error: '模板目录里没有这个 id，请先 GET /local/motion/templates?query= 检索。' })
+            return
+          }
+          sendJson(res, 200, { ok: true, ...found })
+          return
+        }
+        sendJson(res, 200, {
+          ok: true,
+          updatedAt: catalog.updatedAt,
+          ...filterMotionTemplates(catalog, {
+            query: url.searchParams.get('query') || '',
+            tag: url.searchParams.get('tag') || '',
+            limit: url.searchParams.get('limit') || 8,
+          }),
+        })
         return
       }
 

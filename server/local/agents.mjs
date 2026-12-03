@@ -430,13 +430,26 @@ export function buildRunPrompt({
             : ['- 当前是默认模式：脚本和创意前提不清时也可以使用 grill-me 一次只问一个问题；普通对话只交付文字。']),
         ]
 
+  // 本机 CLI 没有宿主工具，跨模式动效能力必须把端点写进提示词，否则模型只会说“没有工具”。
+  const motionRuntimeLines = [
+    `- 新建工程：POST ${baseUrl}/local/motion/create  {"name":"S01 标题","width":1280,"height":720}`,
+    `- 读取工程：POST ${baseUrl}/local/motion/read    {"id":"motion_xxx"} → {"content":"完整 HTML"}`,
+    `- 写回工程：POST ${baseUrl}/local/motion/write   {"id":"motion_xxx","content":"完整 HTML"}`,
+    `- 复查工程：POST ${baseUrl}/local/motion/check   {"id":"motion_xxx","samples":5}`,
+    `- 抓取真帧：POST ${baseUrl}/local/motion/frames  {"id":"motion_xxx","count":5}`,
+    `- 渲染成片：POST ${baseUrl}/local/motion/render  {"id":"motion_xxx","end":6}，再用 GET /local/motion/render/status?jobId= 轮询`,
+    `- 模板检索：GET ${baseUrl}/local/motion/templates?query=美漫&limit=6，再用 ?id=builtin:xxx 或 ?id=motion-xxx 取完整条目；OpenMotion 条目可作 template 传给 /local/motion/create，内置模板按 guide 从空白工程实现。不要声称没有模板检索工具`,
+    '- 新建或改完后需要入轨时，在回复最后单独输出 ```onestep-motion-clip 块：{"motionId":"motion_xxx","name":"S01 标题","start":0,"duration":6}',
+  ]
+
   const generationBlock = mode === 'create' && creativeEngine === 'animation'
     ? [
         '动画能力：使用本机 HyperFrames 工程与 CLI；旁白语音合成可用。',
         '默认不要把 Logo 复刻或代码动画改写成 Seedream/MiniMax 生成；只有用户本轮明确要求 AIGC 出图/生成视频时，才运行下面的生成脚本，并在回复里说明这是按用户要求补的 AIGC 素材。',
         '旁白已获用户同意时：node scripts/onestep-generate.mjs voice --text "旁白全文" --tone narration（可选 commercial / gentle / bright / news），输出里的 Audio Path 作为 run_animation_pipeline 的 audio。',
-        '可通过本地 /local/motion/* 服务创建、读取、写入与渲染动效工程；上传资产必须复制进工程后再引用。',
         '- 用户明确要求 AIGC 素材时可直接运行：node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9 或 node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --resolution 768P --duration 5；生成的 /generated 链接会进入时间轴。',
+        '动效工程走本地服务；上传资产必须复制进工程 assets/ 后再引用：',
+        ...motionRuntimeLines,
       ]
     : mode === 'create'
     ? [
@@ -450,6 +463,8 @@ export function buildRunPrompt({
         '账号最多同时运行4个生成任务。多镜头完整成片必须保留所有镜号，最多4路并发逐镜执行；失败镜头要重试，全部完成前不得声称整片完成。',
         '本机 CLI 没有 generate_storyboard 工具；按完整分镜逐镜运行上述脚本，并在回复中记录每镜成功/失败与剩余镜号。',
         '旁白已获用户同意时：node scripts/onestep-generate.mjs voice --text "旁白全文" --tone narration，输出里的 /generated 链接直接放进回复即可入轨。',
+        '用户明确点名动效工程时，本机接口如下（默认不要主动使用）：',
+        ...motionRuntimeLines,
       ]
     : [
         '普通对话已禁用生成脚本：只能完成文字任务，需要实际生成时由用户在界面确认切换。',
@@ -521,7 +536,7 @@ export function buildRunPrompt({
       ? [
           '',
           '## 动画工程工作流',
-          '按上面的 OpenMotion / HyperFrames 工作流执行，不运行 AIGC 生成脚本。',
+          '按上面的 OpenMotion / HyperFrames 工作流执行；默认不运行 AIGC 生成脚本，只有用户本轮明确点名要 AIGC 素材时才作为补充。',
           '保留可编辑工程；用户确认出片后才渲染。',
         ]
       : []),
