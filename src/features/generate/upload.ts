@@ -26,15 +26,25 @@ import {
 
 const UPLOAD_SERVICE_URL = import.meta.env.VITE_UPLOAD_SERVICE_URL || ''
 const UPLOAD_SERVICE_TOKEN = import.meta.env.VITE_UPLOAD_SERVICE_TOKEN || ''
+/**
+ * 桌面版内置的 COS 上传端点：由本机服务签名后上传到 art-agent 存储桶，
+ * 返回带 public-read 的公网 URL。外部分署仍可通过 VITE_UPLOAD_SERVICE_URL 覆盖。
+ */
+const LOCAL_IMAGE_UPLOAD_URL = '/local/upload/image'
+
+function uploadEndpointFor(kind: UploadAssetKind): string {
+  if (UPLOAD_SERVICE_URL) return UPLOAD_SERVICE_URL
+  return kind === 'image' ? LOCAL_IMAGE_UPLOAD_URL : ''
+}
 
 /** 是否为 base64 dataURI（data:xxx;base64,...）。 */
 export function isDataUri(value: string): boolean {
   return /^data:[^;]+;base64,/.test(value)
 }
 
-/** 是否配置了上传服务。 */
-export function hasUploadService(): boolean {
-  return !!UPLOAD_SERVICE_URL
+/** 图片默认走本机 COS 端点；音视频只有显式配置外部服务时才可用。 */
+export function hasUploadService(kind: UploadAssetKind = 'image'): boolean {
+  return !!uploadEndpointFor(kind)
 }
 
 /** Seedance 2.0 参考图的官方尺寸/比例限制，用于在上传前提前拦截。 */
@@ -208,8 +218,9 @@ function resolveUploadServiceError(
 /** 把 base64 dataURI POST 到 COS 代理服务，返回公网 HTTPS URL。 */
 async function postAssetToUploadService(kind: UploadAssetKind, dataUri: string): Promise<string> {
   const label = UPLOAD_ASSET_LABEL[kind]
+  const endpoint = uploadEndpointFor(kind)
 
-  if (!UPLOAD_SERVICE_URL) {
+  if (!endpoint) {
     throw new AppError(`当前未配置${label}上传服务，无法把本地${label}转换为公网 URL。`, {
       code: 'UPLOAD_SERVICE_UNAVAILABLE',
     })
@@ -220,7 +231,7 @@ async function postAssetToUploadService(kind: UploadAssetKind, dataUri: string):
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
     if (UPLOAD_SERVICE_TOKEN) headers.Authorization = `Bearer ${UPLOAD_SERVICE_TOKEN}`
 
-    resp = await fetch(UPLOAD_SERVICE_URL, {
+    resp = await fetch(endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify({ [kind]: dataUri }),
@@ -379,7 +390,7 @@ async function tryUploadImageToPublicUrl(dataUri: string): Promise<string | null
  * 这个函数只给确实要求公网 URL 的调用方使用。
  */
 export async function uploadDataUriToPublicUrl(dataUri: string): Promise<string> {
-  if (!UPLOAD_SERVICE_URL) {
+  if (!hasUploadService('image')) {
     throw new AppError(
       '当前未配置文件上传服务，无法把本地图片转换成公网图片 URL。' +
         '请配置 VITE_UPLOAD_SERVICE_URL，或改用画布中已生成的图片作为参考。',
@@ -425,7 +436,7 @@ export async function ensureSeedanceImageForModel(value: string): Promise<string
     const preparedDataUri = await prepareSeedanceImageDataUri(value)
     await assertSeedanceImageValid(preparedDataUri)
 
-    if (!UPLOAD_SERVICE_URL) return preparedDataUri
+    if (!hasUploadService('image')) return preparedDataUri
 
     const publicUrl = await tryUploadImageToPublicUrl(preparedDataUri)
     if (publicUrl) return publicUrl
@@ -449,7 +460,7 @@ export async function ensureSeedreamImageForModel(value: string): Promise<string
     const preparedDataUri = await prepareSeedreamImageDataUri(value)
     await assertSeedreamImageValid(preparedDataUri)
 
-    if (!UPLOAD_SERVICE_URL) return preparedDataUri
+    if (!hasUploadService('image')) return preparedDataUri
 
     const publicUrl = await tryUploadImageToPublicUrl(preparedDataUri)
     if (publicUrl) return publicUrl
@@ -525,7 +536,7 @@ export async function ensurePublicImageUrlForModel(value: string): Promise<strin
 
   return withImageResultCache(value, async () => {
     const preparedDataUri = await prepareLocalImageDataUri(value)
-    if (!UPLOAD_SERVICE_URL) return preparedDataUri
+    if (!hasUploadService('image')) return preparedDataUri
 
     const publicUrl = await tryUploadImageToPublicUrl(preparedDataUri)
     if (publicUrl) return publicUrl
@@ -545,7 +556,7 @@ export async function ensureMinimaxH3ImageForModel(value: string): Promise<strin
 
   return withImageResultCache(value, async () => {
     const preparedDataUri = await prepareMinimaxH3ImageDataUri(value)
-    if (!UPLOAD_SERVICE_URL) return preparedDataUri
+    if (!hasUploadService('image')) return preparedDataUri
 
     const publicUrl = await tryUploadImageToPublicUrl(preparedDataUri)
     if (publicUrl) return publicUrl

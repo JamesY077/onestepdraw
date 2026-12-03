@@ -1235,7 +1235,7 @@ type ImageMode = ImageGenerationMode
 type VideoMode = VideoGenerationMode
 
 /** 当前模型不支持参考图时，扩图回退到 Seedream。 */
-const DEFAULT_EXPAND_MODEL_ID = 'Doubao-Seedream-5.0-lite'
+const DEFAULT_EXPAND_MODEL_ID = 'MiniMax-H3-Image'
 /** 快捷扩图弹窗当前选中的生成结果。 */
 const quickExpandResult = ref<GenerateResult | null>(null)
 

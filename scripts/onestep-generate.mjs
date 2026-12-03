@@ -26,7 +26,7 @@ const outputDir = path.join(projectRoot, 'generated')
 const API_BASE = (process.env.AIPING_BASE_URL || 'https://aiping.cn/api/v1').replace(/\/+$/, '')
 const API_KEY = process.env.AIPING_API_KEY || process.env.AIPING_KEY || ''
 
-const IMAGE_MODEL = process.env.ONESTEP_IMAGE_MODEL || 'Doubao-Seedream-5.0-lite'
+const IMAGE_MODEL = process.env.ONESTEP_IMAGE_MODEL || 'MiniMax-H3-Image'
 const VIDEO_MODEL = process.env.ONESTEP_VIDEO_MODEL || 'MiniMax-H3'
 const SPEECH_MODEL = process.env.ONESTEP_SPEECH_MODEL || 'MiniMax-Speech-2.8-hd'
 

@@ -15,7 +15,7 @@ export interface ExpandTargetSize {
 
 export function getExpandTargetSize(
   aspectRatio: string,
-  mode: ImageRequestMode = 'seedream-5-lite',
+  mode: ImageRequestMode = 'minimax-h3',
   imageResolution = '2K',
 ): ExpandTargetSize {
   const { width, height } = aspectRatioToDimensions(aspectRatio, mode, imageResolution)
@@ -33,7 +33,7 @@ export function getExpandTargetSize(
 export async function createExpandedUploadedFile(
   source: UploadedFile,
   aspectRatio: string,
-  mode: ImageRequestMode = 'seedream-5-lite',
+  mode: ImageRequestMode = 'minimax-h3',
   imageResolution = '2K',
 ): Promise<UploadedFile | null> {
   if (typeof document === 'undefined') return null

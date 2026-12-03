@@ -7,8 +7,8 @@ import type {
 } from '@/types/agent'
 
 /** 对话 Agent 默认使用的图片 / 视频模型。 */
-export const AGENT_IMAGE_MODEL = 'Doubao-Seedream-5.0-lite'
-export const AGENT_IMAGE_MODEL_LABEL = 'Seedream 5.0 Lite'
+export const AGENT_IMAGE_MODEL = 'MiniMax-H3-Image'
+export const AGENT_IMAGE_MODEL_LABEL = 'MiniMax H3 Image'
 export const AGENT_VIDEO_MODEL = 'MiniMax-H3'
 export const AGENT_VIDEO_MODEL_LABEL = 'MiniMax H3'
 

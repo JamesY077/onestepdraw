@@ -5,8 +5,22 @@ import type {
   AgentStoryboardShot,
 } from '@/types/agent'
 
-/** AIPing 账号默认并发：全片可以有很多镜，但同时执行的上游生成最多 4 个。 */
+/** AIGC 模式（整片由上游生成）允许的最高并发：全片可以有很多镜，但同时执行的上游生成最多 4 个。 */
 export const AGENT_GENERATION_CONCURRENCY = 4
+/**
+ * 动画模式默认并发：画面由本地动效工程实时渲染，上游生成只用于少量 AIGC 插图，
+ * 不应该为整片开 4 路付费并发。需要更多时由用户显式提高。
+ */
+export const AGENT_ANIMATION_GENERATION_CONCURRENCY = 2
+/** 未指定引擎时的保守默认值（旧会话或不带引擎的普通对话）。 */
+export const AGENT_GENERATION_CONCURRENCY_FALLBACK = 2
+
+/** 按创作引擎取并发上限：只有 AIGC 模式放行到 4 路。 */
+export function generationConcurrencyForEngine(engine?: 'animation' | 'aigc' | null): number {
+  if (engine === 'aigc') return AGENT_GENERATION_CONCURRENCY
+  if (engine === 'animation') return AGENT_ANIMATION_GENERATION_CONCURRENCY
+  return AGENT_GENERATION_CONCURRENCY_FALLBACK
+}
 /** 首次失败后再自动重试 2 次；不会无限扣费，最终失败仍保留手动续跑入口。 */
 export const AGENT_GENERATION_MAX_ATTEMPTS = 3
 const MAX_STORYBOARD_SHOTS = 32
@@ -78,10 +92,27 @@ export function normalizeStoryboardToolInput(value: unknown): StoryboardToolInpu
 
 let activeAccountGenerations = 0
 const accountGenerationWaiters: Array<() => void> = []
+/** 当前生效的账号级并发上限，随创作引擎切换；只允许 1–4。 */
+let accountGenerationLimit = AGENT_GENERATION_CONCURRENCY_FALLBACK
+
+export function accountGenerationConcurrency(): number {
+  return accountGenerationLimit
+}
+
+/** 切换创作引擎时同步并发上限：AIGC 最高 4，动画模式最多 2。 */
+export function setAccountGenerationLimit(limit: number): number {
+  const next = Math.max(1, Math.min(AGENT_GENERATION_CONCURRENCY, Math.floor(limit) || 1))
+  accountGenerationLimit = next
+  // 上限调高时叫醒排队中的任务；调低不需要额外处理，新任务会自然排队。
+  while (accountGenerationWaiters.length && activeAccountGenerations < accountGenerationLimit) {
+    accountGenerationWaiters.shift()?.()
+  }
+  return next
+}
 
 /** 所有 Agent 生成入口共享账号级并发槽位，不局限于单个制作单。 */
 export async function withAccountGenerationSlot<T>(worker: () => Promise<T>): Promise<T> {
-  if (activeAccountGenerations >= AGENT_GENERATION_CONCURRENCY) {
+  while (activeAccountGenerations >= accountGenerationLimit) {
     await new Promise<void>((resolve) => accountGenerationWaiters.push(resolve))
   }
   activeAccountGenerations += 1
@@ -89,15 +120,17 @@ export async function withAccountGenerationSlot<T>(worker: () => Promise<T>): Pr
     return await worker()
   } finally {
     activeAccountGenerations = Math.max(0, activeAccountGenerations - 1)
-    accountGenerationWaiters.shift()?.()
+    while (accountGenerationWaiters.length && activeAccountGenerations < accountGenerationLimit) {
+      accountGenerationWaiters.shift()?.()
+    }
   }
 }
 
-/** 同一批任务最多 4 路并发；任务自己在内部处理失败与重试，不让一个失败中断整片。 */
+/** 同一批任务按当前并发上限执行；任务自己在内部处理失败与重试，不让一个失败中断整片。 */
 export async function runGenerationQueue<T>(
   items: T[],
   worker: (item: T, index: number) => Promise<void>,
-  concurrency = AGENT_GENERATION_CONCURRENCY,
+  concurrency = accountGenerationLimit,
 ): Promise<void> {
   const limit = Math.max(1, Math.min(AGENT_GENERATION_CONCURRENCY, Math.floor(concurrency) || 1))
   let cursor = 0
@@ -131,7 +164,7 @@ export function describeProduction(production?: AgentProduction): string {
     `${shot.id} [${shot.status}] ${shot.duration}s${shot.attempt ? ` · 第${shot.attempt}次尝试` : ''}${shot.error ? ` · ${shot.error}` : ''}\n${shot.prompt}`,
   ).join('\n')
   return `片名：${production.title}
-状态：${production.status}；生成方式：${production.delivery}；并发上限：4；批次大小：${production.batchSize}
+状态：${production.status}；生成方式：${production.delivery}；并发上限：${accountGenerationLimit}；批次大小：${production.batchSize}
 完整需求：${production.brief}
 连续性锚点：${production.continuity}
 原始分镜：${production.storyboardText || '见下方逐镜提示词'}

@@ -4,6 +4,7 @@ import type { ImageGenerateRequest, VideoGenerateRequest } from '@/types/api'
 import { aspectRatioToDimensions, aspectRatioToImageSize } from '@/features/generate/aspectRatio'
 import { fileToBase64, toRawBase64 } from '@/features/generate/files'
 import { setVideoRatio, deleteVideoRatio } from '@/features/generate/video'
+import { imageRequestModeForModel } from '@/models/image'
 
 export type ImageRequestMode = NonNullable<ModelCapability['imageRequestMode']>
 export type UploadInput = UploadedFile | UploadedFile[] | null | undefined
@@ -31,6 +32,8 @@ export async function buildImageParams(
   )).filter((value): value is string => !!value)
   const imageInput = uploadValues[0]
   const isMultiImage = imageReferenceMode === 'multi'
+  // 调用方不传模式时按模型能力解析：换默认模型后不会继续沿用上一个模型的协议。
+  const requestMode = mode ?? imageRequestModeForModel(model)
 
   const imageParams: ImageGenerateRequest = {
     prompt,
@@ -41,28 +44,28 @@ export async function buildImageParams(
     size: aspectRatioToImageSize(aspectRatio),
   }
 
-  if (mode === 'moss') {
+  if (requestMode === 'moss') {
     // Moss 仅支持文生图：size 必须用 WxH，且不接受 image / width / height /
     // output_format / watermark，因此这里只保留提示词和尺寸。
     imageParams.size = aspectRatioToImageSize(aspectRatio, 'moss')
     delete imageParams.image
     delete imageParams.width
     delete imageParams.height
-  } else if (mode === 'minimax-h3') {
+  } else if (requestMode === 'minimax-h3') {
     // 文生图走 /images/generations；保留参考图时由适配器改走 /images/edits。
-    imageParams.size = aspectRatioToImageSize(aspectRatio, mode, 'x', imageResolution)
+    imageParams.size = aspectRatioToImageSize(aspectRatio, requestMode, 'x', imageResolution)
     imageParams.response_format = 'url'
     if (!uploadValues.length) delete imageParams.image
     delete imageParams.width
     delete imageParams.height
     delete imageParams.output_format
     delete imageParams.watermark
-  } else if (mode && mode !== 'default') {
-    const { width, height } = aspectRatioToDimensions(aspectRatio, mode)
+  } else if (requestMode && requestMode !== 'default') {
+    const { width, height } = aspectRatioToDimensions(aspectRatio, requestMode)
     imageParams.output_format = 'png'
     imageParams.watermark = false
-    if (mode === 'seedream-5-lite') {
-      imageParams.size = aspectRatioToImageSize(aspectRatio, mode, 'x')
+    if (requestMode === 'seedream-5-lite') {
+      imageParams.size = aspectRatioToImageSize(aspectRatio, requestMode, 'x')
       // Seedream 5 固定单图输出：批量生成由前端并发请求实现，
       // 避免上游按 prompt 意图额外输出组图（组图会明显拉长耗时）。
       imageParams.sequential_image_generation = 'disabled'

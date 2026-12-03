@@ -1984,7 +1984,20 @@ try {
   assert.match(planNote.content, /不要新建计划/, '必须明确告诉模型不要重建计划')
   assert.match(planNote.content, /不要整份重读/, '已完成的读取步骤不应重复执行')
 
-  console.log('✓ Agent Harness：SSE、多步回注、普通/创作切换、双引擎确认与持久化、取消、CLI 门禁、刷新恢复、六镜全片、4路并发、失败重试、定位入轨、改稿原位替换、轮询幂等、续跑跳镜、计划续跑与完全模式自动确认全部通过（全部为本地 mock）')
+  // 并发上限按创作引擎隔离：只有 AIGC 模式放行到 4 路，动画模式最多 2 路。
+  const { generationConcurrencyForEngine, setAccountGenerationLimit, accountGenerationConcurrency } =
+    await server.ssrLoadModule('/src/features/agent/production.ts')
+  assert.equal(generationConcurrencyForEngine('aigc'), 4)
+  assert.equal(generationConcurrencyForEngine('animation'), 2)
+  assert.equal(generationConcurrencyForEngine(undefined), 2)
+  assert.equal(setAccountGenerationLimit(9), 4)
+  assert.equal(accountGenerationConcurrency(), 4)
+  assert.equal(setAccountGenerationLimit(3), 3)
+  assert.equal(accountGenerationConcurrency(), 3)
+  assert.equal(setAccountGenerationLimit(0), 1)
+  assert.equal(setAccountGenerationLimit(4), 4)
+
+  console.log('✓ Agent Harness：SSE、多步回注、普通/创作切换、双引擎确认与持久化、取消、CLI 门禁、刷新恢复、六镜全片、按引擎分配并发（AIGC 4 / 动画 2）、失败重试、定位入轨、改稿原位替换、轮询幂等、续跑跳镜、计划续跑与完全模式自动确认全部通过（全部为本地 mock）')
 } finally {
   globalThis.fetch = originalFetch
   await server.close()

@@ -31,6 +31,7 @@ try {
     getMinimaxH3ImageEndpoint,
   } = await server.ssrLoadModule('/src/api/providers/image/minimaxH3Shared.ts')
   const { getExpandTargetSize } = await server.ssrLoadModule('/src/features/generate/expand.ts')
+  const { AGENT_IMAGE_MODEL } = await server.ssrLoadModule('/src/features/agent/tools.ts')
   const { getCloneDemoModel } = await server.ssrLoadModule('/src/features/voice/models.ts')
   const {
     BUILTIN_AGENT_NAME,
@@ -49,7 +50,9 @@ try {
     assert.equal(getCloneDemoModel(model), 'MiniMax-Speech-2.8-hd')
   }
 
-  assert.equal(PREFERRED_DEFAULT_MODEL_IDS.image[0], 'Doubao-Seedream-5.0-lite')
+  assert.equal(PREFERRED_DEFAULT_MODEL_IDS.image[0], 'MiniMax-H3-Image')
+  // 上游已下线 Seedream 5.0 Lite（404），默认必须落在 MiniMax-H3-Image。
+  assert.equal(AGENT_IMAGE_MODEL, 'MiniMax-H3-Image')
   for (const model of ['MiniMax-H3-Image', 'MiniMax-H3-Image-Highspeed']) {
     const capability = getModelCapability(model)
     assert.deepEqual(capability?.imageResolutions, ['1K', '2K', '4K'])
@@ -220,14 +223,23 @@ try {
     size: '5472x3072',
   })
   assert.deepEqual(getExpandTargetSize('16:9'), {
-    width: 2848,
-    height: 1600,
-    size: '2848x1600',
+    width: 2720,
+    height: 1536,
+    size: '2720x1536',
   })
 
-  // 图片档位只属于 MiniMax；默认 Seedream 的尺寸与参考图参数保持原样。
+  // 不传模式时按模型能力解析：默认模型走 MiniMax 协议，不能串到 Seedream。
+  const defaultModelParams = await buildImageParams(
+    '默认模型回归', PREFERRED_DEFAULT_MODEL_IDS.image[0], imageReference, '1:1', undefined, undefined, 'multi',
+  )
+  assert.equal(defaultModelParams.size, '2048x2048')
+  assert.equal(defaultModelParams.response_format, 'url')
+  assert.equal(defaultModelParams.output_format, undefined)
+  assert.deepEqual(defaultModelParams.image, [image.url])
+
+  // 显式指定 Seedream 时仍按它自己的协议构建（保留历史项目兼容）。
   const seedreamParams = await buildImageParams(
-    '默认模型回归', PREFERRED_DEFAULT_MODEL_IDS.image[0], imageReference, '1:1', 'seedream-5-lite', undefined, 'multi', '4K',
+    'Seedream 兼容回归', 'Doubao-Seedream-5.0-lite', imageReference, '1:1', 'seedream-5-lite', undefined, 'multi', '4K',
   )
   assert.equal(seedreamParams.size, '2048x2048')
   assert.deepEqual(seedreamParams.image, [image.url])

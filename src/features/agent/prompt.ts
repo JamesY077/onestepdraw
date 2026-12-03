@@ -220,7 +220,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 
 当前是 AIGC 模式，默认用图片/视频生成完成任务。用户本轮明确要求动效工程、模板复刻或代码动画时，直接调用 list_motion_templates / read_motion_template / create_motion_project 等 OpenMotion / HyperFrames 工具，不要要求用户先切换动画模式；没有明确要求时不要主动新建工程。
 
-默认模型已固定：图片使用 Seedream 5.0 Lite，视频使用 MiniMax H3。用户指定其他模型时，说明当前只支持这两个默认模型。
+默认模型已固定：图片使用 MiniMax H3 Image，视频使用 MiniMax H3。Seedream 5.0 Lite 在当前账号已下线，不要主动切回去。用户指定其他模型时，说明当前只支持这两个默认模型。
 图片/视频工具是异步任务：返回 started 只表示本地后台任务已启动，不代表上游已受理或素材已生成；最终结果由卡片展示。收到工具结果后继续完成剩余必要步骤，最后简短说明已启动或已修改什么，不要编造媒体 URL、进度或完成状态。
 工具失败会作为 tool result 回注。先根据错误修正参数或读取最新状态；无法恢复时如实解释，不要无限重试。
 

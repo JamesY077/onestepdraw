@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url'
 import { buildCustomAgent, buildRunPrompt, detectAgents, getInstalledAgent, runAgent } from './agents.mjs'
 import { createMotionService } from './motion.mjs'
 import { createPipelineService, transcribeAudioFile } from './pipeline.mjs'
+import { createPublicUploadService } from './publicUpload.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '../..')
@@ -506,6 +507,7 @@ if (pathname === '/local/workspace/list' && req.method === 'POST') {
 }
 
 const motionService = createMotionService({ dataDir, rootDir, sendJson, sendFile })
+const publicUploadService = createPublicUploadService({ dataDir, sendJson })
 const pipelineService = createPipelineService({
   dataDir,
   rootDir,
@@ -525,6 +527,13 @@ const server = http.createServer((req, res) => {
   if ((req.url || '').startsWith('/local/motion/')) {
     void motionService.handle(req, res).catch((error) => {
       sendJson(res, 400, { ok: false, error: String(error?.message || error) })
+    })
+    return
+  }
+
+  if ((req.url || '').startsWith('/local/upload/image')) {
+    void publicUploadService.handle(req, res).catch((error) => {
+      sendJson(res, 502, { error: String(error?.message || error) })
     })
     return
   }

@@ -87,7 +87,7 @@ function buildImageResultFromUrl(
   return {
     type: 'image',
     url,
-    model: response.model || model || 'Doubao-Seedream-5.0-lite',
+    model: response.model || model || 'MiniMax-H3-Image',
     provider: response.provider,
     cost: resolveRealCost(response) / Math.max(response.data.length, 1),
     aspectRatio,

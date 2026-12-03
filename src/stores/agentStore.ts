@@ -108,11 +108,14 @@ import {
 import {
   AGENT_GENERATION_CONCURRENCY,
   AGENT_GENERATION_MAX_ATTEMPTS,
+  accountGenerationConcurrency,
   describeProduction,
   describeStoryboardPlan,
+  generationConcurrencyForEngine,
   normalizeStoryboardToolInput,
   productionPendingShots,
   runGenerationQueue,
+  setAccountGenerationLimit,
   withAccountGenerationSlot,
 } from '@/features/agent/production'
 import {
@@ -923,7 +926,7 @@ export const useAgentStore = defineStore('agent', () => {
           generation.model,
           reference,
           generation.aspectRatio,
-          'seedream-5-lite',
+          undefined,
           undefined,
           reference ? 'multi' : undefined,
         )
@@ -1149,6 +1152,10 @@ export const useAgentStore = defineStore('agent', () => {
     activeProductionRuns.add(production.id)
     try {
       const pending = productionPendingShots(production)
+      // 并发按创作引擎切换：AIGC 模式最高 4 路，动画模式最多 2 路。
+      const concurrency = setAccountGenerationLimit(
+        generationConcurrencyForEngine(production.engine || conversation.creativeEngine),
+      )
       production.status = 'running'
       const work = pending.map((shot) => {
         const generation = buildAgentGeneration({
@@ -1212,7 +1219,7 @@ export const useAgentStore = defineStore('agent', () => {
           flushStoryboardAttachments(conversation, production)
           persistNow()
         }
-      }, AGENT_GENERATION_CONCURRENCY)
+      }, concurrency)
 
       flushStoryboardAttachments(conversation, production)
       const succeeded = production.shots.filter((shot) => shot.status === 'succeeded').length
@@ -1303,6 +1310,9 @@ export const useAgentStore = defineStore('agent', () => {
     // 逐镜参考图是后面所有镜头的风格种子，必须先把模板风格约束写进提示词。
     const styleContract = templateStyleContractFor(conversation)
     const pending = plan.shots.filter((shot) => shot.referenceStatus === 'pending')
+    const referenceConcurrency = setAccountGenerationLimit(
+      generationConcurrencyForEngine(plan.engine),
+    )
     await runGenerationQueue(pending, async (shot) => {
       shot.referenceStatus = 'running'
       shot.referenceError = undefined
@@ -1343,7 +1353,7 @@ export const useAgentStore = defineStore('agent', () => {
       shot.referenceError = image ? undefined : generation.error || '参考图生成失败。'
       plan.updatedAt = Date.now()
       persistNow()
-    }, AGENT_GENERATION_CONCURRENCY)
+    }, referenceConcurrency)
   }
 
   /** 两种引擎共用逐镜草案；动画画 SVG，AIGC 生成参考图，均不启动正式视频/工程。 */
@@ -2056,7 +2066,7 @@ export const useAgentStore = defineStore('agent', () => {
       totalShots: production.shots.length,
       queuedShotIds: pending.map((shot) => shot.id),
       completedShotIds: production.shots.filter((shot) => shot.status === 'succeeded').map((shot) => shot.id),
-      concurrency: AGENT_GENERATION_CONCURRENCY,
+      concurrency: accountGenerationConcurrency(),
       message: '完整制作单与所有镜号已持久化，本地队列已启动；每镜最多自动尝试3次，已成功镜头不会重复生成。最终状态以制作单和生成卡片为准。',
     }
   }

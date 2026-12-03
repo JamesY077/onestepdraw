@@ -115,7 +115,7 @@ function getApiErrorMessage(error: any, fallback = '请求失败，请稍后重�
   if (!message) return fallback
 
   if (message.includes('No provider is currently available') || message.includes('暂无可用服务商')) {
-    return '当前模型的上游供应商暂时不可用（已自动重试多次）。请稍后重试，或先切换到 Doubao-Seedream-5.0-lite 等其他图片模型。'
+    return '当前模型的上游供应商暂时不可用（已自动重试多次）。请稍后重试，或先切换到 MiniMax-H3-Image 等其他图片模型。'
   }
 
   const normalizedMessage = message.toLowerCase()
