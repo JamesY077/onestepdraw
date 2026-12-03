@@ -55,4 +55,8 @@ export interface FilmSpec {
   layoutAdjustments?: Array<{ text: string; from: number; to: number; lines: number; topRatio: number }>
   polish: PolishConfig
   theme: FilmTheme
+  /** 片头标题带；false 时直接从第一镜开始（成片里不需要二次片头）。 */
+  intro?: boolean
+  /** 逐字字幕；false 时整片不渲染字幕（时间轴仍可用于切点）。 */
+  captions?: boolean
 }

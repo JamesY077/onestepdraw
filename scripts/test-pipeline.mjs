@@ -27,6 +27,7 @@ import {
   summarizeBars,
 } from '../pipeline/core/visual.mjs'
 import { fallbackCues, normalizeStoryboard, splitWordsWithTiming } from '../pipeline/core/storyboard.mjs'
+import { reviewSourceBounds } from '../pipeline/core/bounds.mjs'
 import { findMidWordCuts, joinTokens, normalizeCjkPunctuation, parseAsrJson, splitLongCues } from '../pipeline/core/transcript.mjs'
 import { run } from '../pipeline/core/media.mjs'
 
@@ -306,6 +307,37 @@ check('视觉审查：深色片头标题带不会被误判成黑边', () => {
   assert.equal(bars.letterbox, true)
   assert.equal(bars.vertical, true)
   assert.ok(bars.bars.top > 0.1)
+})
+
+// ---------- 版面边界审查 ----------
+check('边界审查：文字超出画幅判为 error', () => {
+  const source = `<div data-width="1920" data-height="1080"><svg viewBox="0 0 1920 1080">
+    <rect width="1920" height="1080" fill="#fff5dd" />
+    <text x="1890" y="540" font-size="80">右边超出去的一句话</text>
+  </svg></div>`
+  const findings = reviewSourceBounds(source)
+  assert.equal(findings.length, 1)
+  assert.equal(findings[0].code, 'text-outside-canvas')
+  assert.equal(findings[0].severity, 'error')
+})
+
+check('边界审查：文字被自己的底色卡片裁切判为 warning', () => {
+  const source = `<div data-width="1920" data-height="1080"><svg viewBox="0 0 1920 1080">
+    <rect width="1920" height="1080" fill="#fff5dd" />
+    <rect x="600" y="292" width="300" height="120" rx="24" fill="#fff5dd" />
+    <text x="750" y="360" text-anchor="middle" font-size="52">安全检查项五个字</text>
+  </svg></div>`
+  const findings = reviewSourceBounds(source)
+  assert.ok(findings.some((item) => item.code === 'text-outside-card' && item.severity === 'warning'))
+})
+
+check('边界审查：文字在卡片内不误报', () => {
+  const source = `<div data-width="1920" data-height="1080"><svg viewBox="0 0 1920 1080">
+    <rect width="1920" height="1080" fill="#fff5dd" />
+    <rect x="1240" y="604" width="330" height="118" rx="26" fill="#ff476c" />
+    <text x="1405" y="678" text-anchor="middle" font-size="40">100+ 道题</text>
+  </svg></div>`
+  assert.deepEqual(reviewSourceBounds(source), [])
 })
 
 // ---------- 字幕文件 ----------

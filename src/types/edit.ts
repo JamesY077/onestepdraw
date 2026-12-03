@@ -90,6 +90,8 @@ export interface TimelineClip {
   codeLanguage?: AnimationSourceType
   /** 动效工程 id：预览按 iframe 播放，渲染后可用 MP4 原位替换。 */
   motionId?: string
+  /** 组 id：同一组的片段在时间轴上合并显示、整组移动，可右键解除。 */
+  groupId?: string
 }
 
 export interface EditTrack {

@@ -105,6 +105,8 @@ export interface AnimationPipelineShot {
   label?: string
   transition?: 'flash' | 'wipe' | 'none'
   prompt?: string
+  /** 动效工程 id：传了就按当前源码实时渲染这一镜，避免引用旧成片。 */
+  motionId?: string
 }
 
 export interface AnimationPipelineInput {
@@ -120,6 +122,10 @@ export interface AnimationPipelineInput {
   resolution?: '768P' | '1080P' | '2K'
   fps?: number
   asr?: boolean
+  /** 成片是否渲染逐字字幕；false 时保留时间轴但不画字幕。 */
+  captions?: boolean
+  /** 成片是否加片头标题带；false 时直接从第一镜开始。 */
+  intro?: boolean
   /** 成片视觉审查：autoFix 默认开启，发现问题时自动裁黑边或收紧字号重渲一次。 */
   review?: {
     autoFix?: boolean

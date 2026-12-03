@@ -289,6 +289,8 @@
           @remove="removeSelectedClip"
           @ask-ai="askAiForSelection"
           @inspector="inspectorOpen = true"
+          @group="groupSelectedClips"
+          @ungroup="ungroupSelectedClips"
           @undo="undo"
           @redo="redo"
           @fit="fitTimeline"
@@ -851,6 +853,20 @@ function removeSelectedClip() {
   const count = projectStore.removeClips(project.value.id, selectedClipIds.value)
   clearTimelineSelection()
   if (count > 1) showToast(`已删除 ${count} 个片段`)
+}
+
+/** 多选散片 → 绑定成一个组（时间轴上合并成一块，整组移动）。 */
+function groupSelectedClips() {
+  if (!project.value || selectedClipIds.value.length < 2) return
+  const groupId = projectStore.groupClips(project.value.id, selectedClipIds.value)
+  if (groupId) showToast(`已绑定 ${selectedClipIds.value.length} 段动画`)
+}
+
+/** 右键组内任意一段 → 解除绑定，回到一段段可单独编辑的状态。 */
+function ungroupSelectedClips() {
+  if (!project.value || !selectedClipId.value) return
+  const count = projectStore.ungroupClips(project.value.id, selectedClipId.value)
+  if (count) showToast(`已解除绑定，${count} 段动画恢复独立`)
 }
 
 function selectedClipRef(): { trackId: string; clip: TimelineClip } | null {

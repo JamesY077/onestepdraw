@@ -233,14 +233,20 @@
                   'is-selected': isClipSelected(clip.id),
                   'is-primary': clip.id === selectedClipId,
                   'is-dragging': activeDrag?.clipId === clip.id,
+                  'is-grouped': !!clip.groupId,
+                  'is-group-first': groupEdge(clip) === 'first' || groupEdge(clip) === 'only',
+                  'is-group-last': groupEdge(clip) === 'last' || groupEdge(clip) === 'only',
                 },
               ]"
               :style="{ left: `${clip.start * pxPerSec}px`, width: `${Math.max(10, clip.duration * pxPerSec)}px` }"
-              :title="`${clip.name} · ${clip.duration.toFixed(1)}s`"
+              :title="`${clip.name} · ${clip.duration.toFixed(1)}s${clip.groupId ? ' · 已绑定' : ''}`"
               @pointerdown="startClipDrag($event, clip, 'move')"
               @contextmenu.prevent.stop="openClipMenu($event, clip)"
               @dblclick.stop="$emit('seek', clip.start)"
             >
+              <span v-if="clip.groupId && groupEdge(clip) !== 'middle' && groupSize(clip) > 1" class="clip-group-flag" aria-hidden="true">
+                组 {{ groupSize(clip) }}
+              </span>
               <span v-if="clipImage(clip)" class="clip-visual" aria-hidden="true">
                 <img :src="clipImage(clip)" alt="" draggable="false" />
               </span>
@@ -306,6 +312,17 @@
         <span>查看属性</span>
       </button>
       <span v-if="clipMenu.clipId" class="tl-menu-sep" />
+      <button v-if="clipMenu.clipId && clipMenu.groupId" type="button" role="menuitem" @click="runMenu('ungroup')">
+        <span>解除绑定（{{ clipMenu.groupCount }} 段）</span>
+      </button>
+      <button
+        v-else-if="clipMenu.clipId && clipMenu.selectedCount > 1"
+        type="button"
+        role="menuitem"
+        @click="runMenu('group')"
+      >
+        <span>绑定为组（{{ clipMenu.selectedCount }} 段）</span>
+      </button>
       <button v-if="clipMenu.clipId" type="button" role="menuitem" @click="runMenu('duplicate')">
         <span>复制片段</span><kbd>⌘D</kbd>
       </button>
@@ -373,6 +390,8 @@ const emit = defineEmits<{
   (event: 'remove'): void
   (event: 'ask-ai'): void
   (event: 'inspector'): void
+  (event: 'group'): void
+  (event: 'ungroup'): void
   (event: 'undo'): void
   (event: 'redo'): void
   (event: 'fit'): void
@@ -457,18 +476,32 @@ interface ClipMenuState {
   x: number
   y: number
   clipId: string | null
+  groupId?: string
+  groupCount: number
+  selectedCount: number
 }
 
 const clipMenu = ref<ClipMenuState | null>(null)
 
 function openClipMenu(event: MouseEvent, clip: TimelineClip) {
-  if (!isClipSelected(clip.id)) {
+  if (clip.groupId) {
+    // 右键组内任意一段，选中整组：这样「解除绑定」「发给他 AI」都作用于整组。
+    const ids = groupIdsOf(clip.groupId)
+    if (!ids.length || !ids.every((id) => isClipSelected(id))) {
+      emit('select', { ids, primary: clip.id })
+    }
+  } else if (!isClipSelected(clip.id)) {
     emit('select', { ids: [clip.id], primary: clip.id })
   }
   clipMenu.value = {
-    x: Math.min(event.clientX, window.innerWidth - 196),
-    y: Math.min(event.clientY, window.innerHeight - 224),
+    x: Math.min(event.clientX, window.innerWidth - 210),
+    y: Math.min(event.clientY, window.innerHeight - 320),
     clipId: clip.id,
+    groupId: clip.groupId,
+    groupCount: clip.groupId ? groupIdsOf(clip.groupId).length : 0,
+    selectedCount: clip.groupId
+      ? groupIdsOf(clip.groupId).length
+      : Math.max(1, props.selectedClipIds.length),
   }
 }
 
@@ -477,16 +510,31 @@ function openEmptyMenu(event: MouseEvent) {
     x: Math.min(event.clientX, window.innerWidth - 196),
     y: Math.min(event.clientY, window.innerHeight - 120),
     clipId: null,
+    groupCount: 0,
+    selectedCount: 0,
   }
 }
 
-function runMenu(action: 'ask-ai' | 'inspector' | 'duplicate' | 'split' | 'remove' | 'select-all' | 'clear') {
+function runMenu(
+  action:
+    | 'ask-ai'
+    | 'inspector'
+    | 'duplicate'
+    | 'split'
+    | 'remove'
+    | 'select-all'
+    | 'clear'
+    | 'group'
+    | 'ungroup',
+) {
   clipMenu.value = null
   if (action === 'ask-ai') emit('ask-ai')
   else if (action === 'inspector') emit('inspector')
   else if (action === 'duplicate') emit('duplicate')
   else if (action === 'split') emit('split')
   else if (action === 'remove') emit('remove')
+  else if (action === 'group') emit('group')
+  else if (action === 'ungroup') emit('ungroup')
   else if (action === 'clear') emit('select', { ids: [], primary: '' })
   else if (action === 'select-all') {
     const ids = orderedClipIds()
@@ -730,6 +778,28 @@ function visibleClips(track: EditTrack): TimelineClip[] {
   })
 }
 
+function groupIdsOf(groupId: string): string[] {
+  return props.project.tracks
+    .flatMap((track) => track.clips.filter((clip) => clip.groupId === groupId))
+    .sort((a, b) => a.start - b.start)
+    .map((clip) => clip.id)
+}
+
+function groupSize(clip: TimelineClip): number {
+  if (!clip.groupId) return 1
+  return groupIdsOf(clip.groupId).length
+}
+
+/** 组的首/中/尾：首尾保留圆角，中间段拼在一起看起来是一个整体。 */
+function groupEdge(clip: TimelineClip): 'first' | 'middle' | 'last' | 'only' | '' {
+  if (!clip.groupId) return ''
+  const ids = groupIdsOf(clip.groupId)
+  if (ids.length <= 1) return 'only'
+  if (ids[0] === clip.id) return 'first'
+  if (ids[ids.length - 1] === clip.id) return 'last'
+  return 'middle'
+}
+
 function syncViewport() {
   const element = scrollRef.value
   if (!element) return
@@ -799,11 +869,15 @@ function startClipDrag(event: PointerEvent, clip: TimelineClip, mode: DragMode) 
     selectClipFromClick(event, clip)
     return
   }
-  if (!isClipSelected(clip.id)) {
+  if (clip.groupId) {
+    const ids = groupIdsOf(clip.groupId)
+    if (!ids.every((id) => isClipSelected(id))) emit('select', { ids, primary: clip.id })
+  } else if (!isClipSelected(clip.id)) {
     emit('select', { ids: [clip.id], primary: clip.id })
   }
-  const groupIds =
-    props.selectedClipIds.length > 1 && isClipSelected(clip.id)
+  const groupIds = clip.groupId
+    ? groupIdsOf(clip.groupId)
+    : props.selectedClipIds.length > 1 && isClipSelected(clip.id)
       ? props.selectedClipIds
       : [clip.id]
   const group = mode === 'move' && groupIds.length > 1
@@ -1745,6 +1819,50 @@ onBeforeUnmount(() => {
 .tl-clip.is-selected {
   border-color: var(--sf-ink);
   box-shadow: 0 0 0 1px var(--sf-ink);
+}
+
+/* 组：首尾保留圆角，中间段贴合成一整块，顶部有一条贯穿的组线。 */
+.tl-clip.is-grouped {
+  border-radius: 0;
+  border-left-width: 0;
+}
+.tl-clip.is-grouped.is-group-first {
+  border-left-width: 1px;
+  border-top-left-radius: 6px;
+  border-bottom-left-radius: 6px;
+}
+.tl-clip.is-grouped.is-group-last {
+  border-top-right-radius: 6px;
+  border-bottom-right-radius: 6px;
+}
+.tl-clip.is-grouped::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--sf-terra);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.tl-clip.is-grouped.is-selected::before {
+  opacity: 0.9;
+}
+
+.clip-group-flag {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  z-index: 2;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--sf-terra);
+  color: #fff;
+  font-size: 9px;
+  line-height: 14px;
+  letter-spacing: 0.02em;
+  pointer-events: none;
 }
 
 .tl-clip.is-primary.is-selected {

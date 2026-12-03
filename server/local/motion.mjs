@@ -14,6 +14,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { isZip, readZipEntries, findMotionDocument } from './zip.mjs'
 import { AESTHETIC_SPEC, analyzeFrameAesthetic, reviewAesthetic } from '../../pipeline/core/aesthetic.mjs'
+import { reviewSourceBounds } from '../../pipeline/core/bounds.mjs'
 
 const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -1109,6 +1110,18 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       height: Number(meta.height) || 1080,
     })
     findings.push(...sourceAesthetic.findings)
+    // 边界审查：文字超出画幅、文字被自己的底色卡片裁切。
+    const html = readProjectSources(id).find((file) => /(^|\/)index\.html?$/i.test(file.path))
+    if (html) {
+      const metaBounds = readMeta(id) || {}
+      findings.push(
+        ...reviewSourceBounds(html.content, {
+          shotId: String(metaBounds.shotId || '').trim(),
+          width: Number(metaBounds.width) || 1920,
+          height: Number(metaBounds.height) || 1080,
+        }),
+      )
+    }
     return {
       // 传输成功固定为 ok:true；是否通过复查用 passed，避免前端把“有 error”误判成接口失败。
       ok: true,

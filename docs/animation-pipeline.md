@@ -84,6 +84,7 @@ video-shotcraft 的分层默认值（可覆盖）：
 - **画幅与像素比**：`ffprobe` 读 `sample_aspect_ratio`，SAR ≠ 1 说明播放时会被单方向拉伸，直接判失败。
 - **黑边 / 空帧 / 扭曲**：抽 4–12 帧 + 每条字幕中点，用 ffmpeg 输出原始 RGB，在 Node 里算行/列亮度与方差（黑边）、亮度均值/标准差（纯黑/纯色帧）、横纵梯度比（单方向拉伸）。
 - **字幕时间轴**：任何字幕结束时间超出成片时长即失败。
+- **版面边界（源码层）**：`pipeline/core/bounds.mjs` 直接量动效工程里的 SVG——文字超出画幅判 error，文字超出自己的底色卡片判 warning。成片抽帧只能看到整体指标，这种局部被卡片裁掉的问题必须回到源码量。
 - **自动修正（只做一次）**：黑边 → 按检测比例裁掉再放回目标画幅；字幕版面仍不合格 → 字号再乘 0.82 重渲一次。修正结果写进 `report.autoFix`。
 
 复审不重渲：`POST /local/pipeline/review {"id":"pipe_xxx"}`。
@@ -101,7 +102,19 @@ AIGC 不单独开一条后期链：
 
 ### 模型工具
 
-`run_animation_pipeline`（仅动画模式可见）。参数见 `src/features/agent/toolDefinitions.ts`；执行器在 `src/features/agent/pipelineTools.ts`，完成后可自动把 `final.mp4` 加到当前剪辑项目。
+`run_animation_pipeline`（仅动画模式可见）。参数见 `src/features/agent/toolDefinitions.ts`；执行器在 `src/features/agent/pipelineTools.ts`。
+
+三个容易踩的开关：
+
+- `shots[].motionId`：镜头来自动效工程时传工程 id，流水线会按**当前源码**实时渲染这一镜。不要同时传历史成片路径——旧 mp4 会把上一版的排版问题原样带回来。
+- `captions: false`：不渲染逐字字幕（转写与切点仍照常跑）。
+- `intro: false`：不加片头标题带，成片直接从第一镜开始。
+
+`attach` 只在时间轴没有这条流水线的分镜时才追加整片；已经有分镜片段时跳过，避免整片和分镜完全重叠、同时出声。
+
+### 时间轴分组
+
+剪辑台里多选散片段右键「绑定为组」会写入同一个 `groupId`：时间轴上合并成一整块、整组选中与移动；右键组内任意一段「解除绑定」拆回独立片段。分割/复制不会继承 `groupId`，组内段数不会被意外改掉。
 
 ### HTTP
 

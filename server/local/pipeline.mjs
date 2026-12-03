@@ -355,6 +355,8 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       stages: PIPELINE_STAGES.map((stage) => ({ ...stage, status: 'pending', detail: '' })),
       warnings: [],
       outputs: {},
+      captionsEnabled: body?.captions !== false,
+      introEnabled: body?.intro !== false,
       createdAt: Date.now(),
       updatedAt: Date.now(),
       request: {
@@ -367,6 +369,41 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     return job
   }
 
+  async function renderMotionClip(job, motionId, seconds) {
+    const id = String(motionId || '').trim()
+    if (!/^motion_[a-z0-9]+$/i.test(id)) return ''
+    const base = getServerUrl ? String(getServerUrl()).replace(/\/$/, '') : ''
+    if (!base) return ''
+    const started = await fetch(`${base}/local/motion/render`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, end: Math.max(1, Number(seconds) || 0) }),
+      signal: AbortSignal.timeout(60_000),
+    }).then((response) => response.json())
+    if (!started?.ok || !started.jobId) throw new Error(started?.error || '动效渲染未启动')
+    const deadline = Date.now() + 20 * 60 * 1000
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2500))
+      const state = await fetch(`${base}/local/motion/render/status?jobId=${encodeURIComponent(started.jobId)}`, {
+        signal: AbortSignal.timeout(30_000),
+      })
+        .then((response) => response.json())
+        .catch(() => null)
+      const status = state?.job
+      if (!status) continue
+      if (status.status === 'failed') throw new Error(status.error || '动效渲染失败')
+      if (status.status !== 'succeeded') continue
+      const name = path.basename(String(status.url || ''))
+      const file = name ? path.join(dataDir, 'generated', name) : ''
+      if (file && fs.existsSync(file) && fs.statSync(file).size > 0) {
+        job.warnings.push(`${id} 已按当前源码重新渲染（${Math.round(Number(status.duration) || seconds)}s）`)
+        return file
+      }
+      throw new Error('动效渲染成功但产物不存在')
+    }
+    throw new Error('动效渲染超时（20 分钟）')
+  }
+
   async function stageStoryboard(job, body) {
     const done = beginStage(job, 'storyboard')
     const storyboard = normalizeStoryboard(body)
@@ -374,11 +411,22 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
 
     const shots = []
     for (const shot of storyboard.shots) {
-      if (!shot.source) {
-        shots.push({ ...shot, sourceKind: 'none' })
+      let source = shot.source
+      if (shot.motionId) {
+        // 动效工程必须以「此刻的源码」出片：旧成片和当前 index.html 可能已经不是同一版，
+        // 直接引用历史 mp4 会把上一轮的排版问题带进新成片。
+        try {
+          const fresh = await renderMotionClip(job, shot.motionId, shot.duration)
+          if (fresh) source = fresh
+        } catch (error) {
+          job.warnings.push(`${shot.id} 动效实时渲染失败，改用给定素材：${error?.message || error}`)
+        }
+      }
+      if (!source) {
+        shots.push({ ...shot, source: '', sourceKind: 'none' })
         continue
       }
-      const file = await materializeSource(job, shot.source)
+      const file = await materializeSource(job, source)
       const ext = path.extname(file).toLowerCase()
       const info = await probeMedia(file, { ffprobe: ffprobeBin() }).catch(() => null)
       if (!info && VIDEO_EXT.has(ext)) {
@@ -765,7 +813,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     const fallback = path.join(jobDir(job.id), `${name}.mp4`)
     if (!job.rough || !fs.existsSync(job.rough)) return ''
     const srt = path.join(jobDir(job.id), job.outputs.subtitles || 'subtitles.srt')
-    if (fs.existsSync(srt) && (job.cues || []).length) {
+    if (job.captionsEnabled !== false && fs.existsSync(srt) && (job.cues || []).length) {
       const { burnSubtitles } = await import('../../pipeline/core/media.mjs')
       await burnSubtitles(job.rough, srt, fallback, { ffmpeg: ffmpegBin() }).catch(() => {
         fs.copyFileSync(job.rough, fallback)
@@ -785,6 +833,8 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       polish: { ...BASE_POLISH },
       title: body.title,
       subtitle: body.subtitle,
+      captions: job.captionsEnabled !== false,
+      intro: job.introEnabled !== false,
     })
     try {
       const result = await renderRemotionWithRetry(job, spec, 'remotion-base', { crf: 22 })
@@ -825,6 +875,8 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       polish,
       title: body.title,
       subtitle: body.subtitle,
+      captions: job.captionsEnabled !== false,
+      intro: job.introEnabled !== false,
     })
 
     if (!remotionRuntime().installed) {
@@ -849,7 +901,9 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       const result = await renderRemotionWithRetry(job, spec, 'final', { crf: 19 })
       job.outputs.final = 'final.mp4'
       job.finalSpec = result.spec
-      job.outputs.subtitles = job.outputs.subtitles || writeSrt(job, job.cues || [])
+      if (job.captionsEnabled !== false) {
+        job.outputs.subtitles = job.outputs.subtitles || writeSrt(job, job.cues || [])
+      }
       const report = await finalizeReport(job)
       done({
         status: 'done',
@@ -890,7 +944,11 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       return
     }
     const options = body.review || {}
-    const cues = job.finalSpec?.cues?.length ? job.finalSpec.cues : job.cues || []
+    const cues = job.captionsEnabled === false
+      ? []
+      : job.finalSpec?.cues?.length
+        ? job.finalSpec.cues
+        : job.cues || []
     const reviewOptions = {
       ffmpeg: ffmpegBin(),
       ffprobe: ffprobeBin(),
@@ -934,6 +992,8 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       if (!autoFixed && checkStatus('subtitle-layout') === 'fail' && remotionRuntime().ready) {
         try {
           const spec = buildFilmSpec(job.storyboard, job.cues || [], {
+            captions: job.captionsEnabled !== false,
+            intro: job.introEnabled !== false,
             video: job.rough ? JOB_VIDEO : undefined,
             polish: job.finalSpec?.polish || SHOTCRAFT_POLISH,
             title: job.request?.title,
@@ -997,7 +1057,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       issues.push(`成片音轨仍是静音（峰值 ${audioLevel.max} dB），旁白没有真正混入`)
     }
     if (motion.static) issues.push(`成片接近静止（最大帧差 ${motion.maxDelta}）`)
-    if (!cues.length) issues.push('没有任何字幕')
+    if (job.captionsEnabled !== false && !cues.length) issues.push('没有任何字幕')
     const report = {
       file: path.basename(file),
       duration: Number(info.duration.toFixed(2)),
@@ -1006,7 +1066,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       fps: info.fps,
       hasAudio: info.hasAudio,
       audioLevel,
-      cueCount: cues.length,
+      cueCount: job.captionsEnabled === false ? 0 : cues.length,
       wordCount: cues.reduce((sum, cue) => sum + (cue.words?.length || 0), 0),
       motion,
       grade: job.grades || {},
@@ -1135,7 +1195,11 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         sendJson(res, 400, { ok: false, error: '这条任务还没有成片' })
         return
       }
-      const cues = job.finalSpec?.cues?.length ? job.finalSpec.cues : job.cues || []
+      const cues = job.captionsEnabled === false
+      ? []
+      : job.finalSpec?.cues?.length
+        ? job.finalSpec.cues
+        : job.cues || []
       const result = await reviewVisual(file, {
         ffmpeg: ffmpegBin(),
         ffprobe: ffprobeBin(),

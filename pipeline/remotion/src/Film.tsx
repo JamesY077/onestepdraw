@@ -238,21 +238,6 @@ function GradeLayer({ frame, fps, spec }: { frame: number; fps: number; spec: Fi
           <rect width="100%" height="100%" filter="url(#stepframe-grain)" />
         </svg>
       ) : null}
-      <div
-        style={{
-          position: 'absolute',
-          right: '5.5%',
-          bottom: '5.5%',
-          fontSize: 18,
-          letterSpacing: '0.18em',
-          textTransform: 'uppercase',
-          color: theme.foreground,
-          opacity: 0.42,
-          fontFamily: theme.fontFamily,
-        }}
-      >
-        Stepframe
-      </div>
     </AbsoluteFill>
   )
 }
@@ -286,9 +271,9 @@ export const Film: React.FC<FilmSpec> = (props) => {
         )}
       </AbsoluteFill>
 
-      <IntroCard spec={spec} frame={frame} fps={fps} />
+      {spec.intro !== false ? <IntroCard spec={spec} frame={frame} fps={fps} /> : null}
       {shot ? <TransitionSweep shot={shot} frame={frame} fps={fps} spec={spec} /> : null}
-      {cue ? <Caption cue={cue} time={time} theme={spec.theme} /> : null}
+      {cue && spec.captions !== false ? <Caption cue={cue} time={time} theme={spec.theme} /> : null}
 
       <div
         style={{

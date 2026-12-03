@@ -26,8 +26,9 @@ export const SHOTCRAFT_POLISH = {
   flashCuts: true,
 }
 
-export function buildFilmSpec(storyboard, cues, { video, polish, title, subtitle, fontScale = 1 } = {}) {
-  const resolvedCues = cues?.length ? cues : fallbackCues(storyboard)
+export function buildFilmSpec(storyboard, cues, { video, polish, title, subtitle, fontScale = 1, captions = true, intro = true } = {}) {
+  // captions:false 表示整片不要字幕：时间轴仍保留（转写/切点要用），只是不渲染。
+  const resolvedCues = captions === false ? [] : cues?.length ? cues : fallbackCues(storyboard)
   // 以字面排版规则预先收紧字号：最多两行、不进入画面中部。
   // 这样「文字错位」在渲染前就被消掉，而不是渲染完再靠人眼发现。
   const normalized = normalizeCueFonts(resolvedCues, {
@@ -61,6 +62,8 @@ export function buildFilmSpec(storyboard, cues, { video, polish, title, subtitle
     layoutAdjustments: normalized.adjustments,
     polish: { ...BASE_POLISH, ...(polish || {}) },
     theme: storyboard.theme,
+    intro: intro !== false,
+    captions: captions !== false,
   }
 }
 

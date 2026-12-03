@@ -346,7 +346,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'run_animation_pipeline',
-      description: '把已确认分镜送进动画成片流水线：分镜规划（HyperFrames）→ 语音转写（本机语音模型）→ 自动粗剪与调色（video-use）→ 字幕与基础动画（Remotion）→ 动效优化（video-shotcraft）→ 成片视觉审查（文字错位/图像扭曲/黑边/空帧）。一次提交全部镜头与素材路径，宿主顺序执行并返回 final.mp4、逐字稿、EDL、自检与视觉审查报告；不要再用单镜渲染冒充整片交付。',
+      description: '把已确认分镜送进动画成片流水线：分镜规划（HyperFrames）→ 语音转写（本机语音模型）→ 自动粗剪与调色（video-use）→ 字幕与基础动画（Remotion）→ 动效优化（video-shotcraft）→ 成片视觉审查（文字错位/图像扭曲/黑边/空帧）。逐镜若来自动效工程，传 motionId 让流水线按当前源码重新渲染，别引用旧成片；captions:false 关闭字幕，intro:false 去掉片头标题带。一次提交全部镜头，宿主顺序执行并返回 final.mp4、逐字稿、EDL、自检与视觉审查报告；不要再用单镜渲染冒充整片交付。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -371,6 +371,10 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
                 caption: { type: 'string', description: '该镜字幕文案；没有音轨时作为兜底字幕。' },
                 label: { type: 'string', description: '镜头标签，显示在左上角，如「开场」「落点」。' },
                 transition: { type: 'string', enum: ['flash', 'wipe', 'none'], description: '与上一镜的转场，默认 flash。' },
+                motionId: {
+                  type: 'string',
+                  description: '该镜来自哪个动效工程（如 motion_abc123）。传了它，流水线会按当前源码实时渲染这一镜；不要同时传旧的成片 mp4 路径。',
+                },
               },
             },
           },
@@ -382,6 +386,8 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
           resolution: { type: 'string', enum: ['768P', '1080P', '2K'] },
           fps: { type: 'number', description: '帧率，默认 30。' },
           asr: { type: 'boolean', description: '是否转写；没有旁白或明确不要字幕时传 false。' },
+          captions: { type: 'boolean', description: '成片是否渲染逐字字幕，默认 true；用户说「关掉字幕」时传 false（时间轴仍保留）。' },
+          intro: { type: 'boolean', description: '成片是否加片头标题带，默认 true；成片已有自己的开场时传 false。' },
           review: {
             type: 'object',
             additionalProperties: false,

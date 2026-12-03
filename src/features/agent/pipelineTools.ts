@@ -34,6 +34,7 @@ function normalizeShots(value: unknown) {
     label: raw?.label ? String(raw.label).slice(0, 40) : undefined,
     transition: ['flash', 'wipe', 'none'].includes(raw?.transition) ? raw.transition : undefined,
     prompt: raw?.prompt ? String(raw.prompt).slice(0, 1200) : undefined,
+    motionId: /^motion_[a-z0-9]+$/i.test(String(raw?.motionId || '')) ? String(raw.motionId) : undefined,
   }))
 }
 
@@ -60,6 +61,8 @@ export function pipelineInputFromArgs(args: Record<string, unknown>): AnimationP
       : '1080P',
     fps: Number(args.fps) || 30,
     asr: args.asr !== false,
+    captions: args.captions !== false,
+    intro: args.intro !== false,
     review: {
       autoFix: review?.autoFix !== false,
       samples: Number.isFinite(Number(review?.samples)) ? Number(review.samples) : undefined,
@@ -128,14 +131,24 @@ export async function executePipelineTool(
   let attached = false
   if (call.args.attach !== false && finalUrl && conversation.projectId) {
     const projects = useEditProjectStore()
-    const clip = projects.appendAsset(conversation.projectId, {
-      name: `${input.title} · 成片`.slice(0, 40),
-      kind: 'video',
-      url: finalUrl,
-      duration: job.report?.duration || undefined,
-      source: 'chat',
-    }, { duration: job.report?.duration || undefined })
-    attached = !!clip
+    // 时间轴上已经有这条流水线的分镜片段时，不再叠一条整片：两者范围完全重合，
+    // 播放会同时出声（成片自带旁白 + 独立旁白轨），预览也看不出是哪一层在响。
+    const project = projects.getProject(conversation.projectId)
+    const shotClips = project?.tracks
+      .flatMap((track) => track.clips)
+      .filter((clip) => clip.kind === 'motion' || (clip.kind === 'video' && /^S\d+/.test(clip.name.trim())))
+    if ((shotClips?.length || 0) >= 2) {
+      attached = false
+    } else {
+      const clip = projects.appendAsset(conversation.projectId, {
+        name: `${input.title} · 成片`.slice(0, 40),
+        kind: 'video',
+        url: finalUrl,
+        duration: job.report?.duration || undefined,
+        source: 'chat',
+      }, { duration: job.report?.duration || undefined })
+      attached = !!clip
+    }
   }
 
   const degraded = job.stages.filter((stage) => stage.status === 'degraded' || stage.status === 'skipped')

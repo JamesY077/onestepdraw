@@ -965,6 +965,8 @@ export const useEditProjectStore = defineStore('editProject', () => {
       start: atTime,
       duration: end - atTime,
       trimStart: (clip.trimStart || 0) + (atTime - clip.start),
+      // 分割出来的半段不自动进组，否则组内段数会被分割悄悄改掉。
+      groupId: undefined,
     }
     clip.duration = atTime - clip.start
     track.clips.push(right)
@@ -983,6 +985,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
       ...found.clip,
       id: makeId('clip'),
       start: Math.min(MAX_PROJECT_SECONDS, found.clip.start + found.clip.duration),
+      groupId: undefined,
     }
     found.track.clips.push(copy)
     touch(project)
@@ -1001,7 +1004,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
     if (!project || !track || !kindFitsTrack(clip.kind, track)) return null
     recordHistory(project)
     const start = Math.max(0, Math.min(MAX_PROJECT_SECONDS - clip.duration, at))
-    const copy: TimelineClip = { ...clip, id: makeId('clip'), start }
+    const copy: TimelineClip = { ...clip, id: makeId('clip'), start, groupId: undefined }
     track.clips.push(copy)
     touch(project)
     return copy.id
@@ -1043,6 +1046,44 @@ export const useEditProjectStore = defineStore('editProject', () => {
   /** 多选拖动：所有片段一起平移，只记一步撤销。 */
   function moveClips(projectId: string, clipIds: string[], delta: number) {
     nudgeClips(projectId, clipIds, delta)
+  }
+
+  /** 把选中的片段绑成一个组：同组片段合并显示、整组移动。 */
+  function groupClips(projectId: string, clipIds: string[]): string | null {
+    const project = getProject(projectId)
+    if (!project || clipIds.length < 2) return null
+    const ids = new Set(clipIds)
+    const clips = project.tracks.flatMap((track) => track.clips.filter((clip) => ids.has(clip.id)))
+    if (clips.length < 2) return null
+    recordHistory(project)
+    const groupId = makeId('grp')
+    for (const clip of clips) clip.groupId = groupId
+    touch(project)
+    return groupId
+  }
+
+  /** 解除一个片段所在的组；返回一起解绑的片段数。 */
+  function ungroupClips(projectId: string, clipId: string): number {
+    const project = getProject(projectId)
+    const found = project ? findClip(project, clipId) : null
+    if (!project || !found?.clip.groupId) return 0
+    const groupId = found.clip.groupId
+    const members = project.tracks.flatMap((track) => track.clips.filter((clip) => clip.groupId === groupId))
+    recordHistory(project)
+    for (const clip of members) delete clip.groupId
+    touch(project)
+    return members.length
+  }
+
+  /** 找出与某片段同组的全部片段 id（含自己）。 */
+  function clipsInGroup(projectId: string, clipId: string): string[] {
+    const project = getProject(projectId)
+    const found = project ? findClip(project, clipId) : null
+    if (!project || !found?.clip.groupId) return found ? [clipId] : []
+    const groupId = found.clip.groupId
+    return project.tracks.flatMap((track) =>
+      track.clips.filter((clip) => clip.groupId === groupId).map((clip) => clip.id),
+    )
   }
 
   /** 批量微调选中片段；只记一步撤销。 */
@@ -1235,6 +1276,9 @@ export const useEditProjectStore = defineStore('editProject', () => {
     nudgeClips,
     moveClip,
     moveClips,
+    groupClips,
+    ungroupClips,
+    clipsInGroup,
     updateClips,
     setTrackMuted,
     applyTimelineOps,
