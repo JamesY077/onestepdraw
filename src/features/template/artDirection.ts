@@ -1,26 +1,124 @@
 /**
- * 内置风格模板的艺术方向（Art Direction）。
+ * 通用审美约束 + 可选风格方向。
  *
- * 356 条内置模板只有一段母题提示词，容易落到「照着关键词画」的平均水平。
- * 这里把可商用的开源设计系统（Adobe Spectrum / GitHub Primer / Material 3 的
- * 通用做法）压成一组可执行的视觉配方：有限色板、字体分工、材质层、运动曲线。
+ * 这里刻意分成两层，避免「给 300 多条模板随机套一个风格」把模板本身做变形：
  *
- * 只做「配方」，不复制任何品牌资产或字体文件：
- * - 色板是本项目自定的中性色 + 强调色，不引用品牌色值；
- * - 字体只用系统字体栈（离线可用），不下载新字体；
- * - 纹理与动效优先用 CSS / Canvas / GSAP 就能实现的规则。
+ * 1. UNIVERSAL_AESTHETIC（默认、必带）
+ *    与具体风格无关的通用审美规则：层级、安全区、对齐、信息密度、字体、对比度、
+ *    色彩面积、缓动、错峰、克制的质感。它只提高完成度，不替换模板的配色与字体。
  *
- * 参考（均为可商用许可）：
- * - Adobe Spectrum（Apache-2.0）：语义色角色与可访问对比度
- * - GitHub Primer（MIT）：中性色阶与前景/背景配对
- * - Material Design 3（Apache-2.0）：tonal palette 与层级
- * - OpenMotion（Apache-2.0）/ HyperFrames：动效节奏与镜头契约
+ * 2. STYLE_DIRECTIONS（可选、只在用户明确点名时使用）
+ *    12 套完整视觉方向（美漫、杂志、青橙……）。默认不参与模板读取；
+ *    只有用户明确说「做成美漫 / 孔版印刷」时才由调用方显式传入。
+ *
+ * 所有配方只用系统字体栈与自定中性色，不复制品牌资产，也不下载字体。
+ *
+ * 通用规则的参考来源（均为可商用许可）：
+ * - Adobe Spectrum（Apache-2.0）：语义色角色、对比度与字号阶梯
+ * - GitHub Primer（MIT）：中性色阶、前景/背景配对
+ * - Material Design 3（Apache-2.0）：tonal palette、层级与运动时长
+ * - WCAG 2.2：正文 4.5:1、大字 3:1 对比度
  */
 
-export interface ArtDirection {
+export interface AestheticRule {
   id: string
   name: string
-  /** 命中这些词（名称/提示词里出现）时优先选它。 */
+  rule: string
+}
+
+export interface UniversalAesthetic {
+  id: string
+  name: string
+  rules: AestheticRule[]
+}
+
+/**
+ * 默认审美底座：只约束「怎么排、怎么动、怎么克制」，不规定用哪种画风。
+ * 任何模板、任何风格都适用。
+ */
+export const UNIVERSAL_AESTHETIC: UniversalAesthetic = {
+  id: 'stepframe-aesthetic-v1',
+  name: '通用审美约束',
+  rules: [
+    {
+      id: 'hierarchy',
+      name: '视觉层级',
+      rule: '一屏只允许一个视觉焦点；标题/正文/标注字号比至少 1.8 : 1 : 0.72，主标题不超过 3 行。',
+    },
+    {
+      id: 'safe-area',
+      name: '安全区',
+      rule: '四周留 6% 安全边距；底部 12% 留给成片字幕，主体与落版文字不要进入。',
+    },
+    {
+      id: 'grid',
+      name: '对齐',
+      rule: '用 12 列或 8pt 网格；同一屏最多两种对齐方式，不要居中与左对齐混排。',
+    },
+    {
+      id: 'density',
+      name: '信息密度',
+      rule: '单屏同时存在的文字块不超过 3 个；每镜主动画元素不超过 2 个，其余保持静止。',
+    },
+    {
+      id: 'fonts',
+      name: '字体',
+      rule: '最多 2 个字体族（标题 + 正文），只用系统字体栈；正文行高 1.35–1.6，字距 0–0.02em。',
+    },
+    {
+      id: 'contrast',
+      name: '对比度',
+      rule: '正文与背景对比度 ≥ 4.5:1，大标题 ≥ 3:1；不要用纯黑 #000 或纯白 #fff 大面积铺底。',
+    },
+    {
+      id: 'palette',
+      name: '色彩',
+      rule: '以模板/主题既有色板为准，强调色面积 ≤ 15%；不要新增无关色相或全屏渐变。',
+    },
+    {
+      id: 'easing',
+      name: '缓动',
+      rule: '全片最多 2 条缓动曲线；入场 0.35–0.6s、退场 0.25–0.4s，elastic/bounce 最多用 1 次。',
+    },
+    {
+      id: 'stagger',
+      name: '错峰',
+      rule: '多元素入场按 60–90ms 错峰，同一时刻最多 2 个元素在运动；切镜用硬切或 2–4 帧闪切。',
+    },
+    {
+      id: 'quiet',
+      name: '克制',
+      rule: '暗角 ≤ 25%、颗粒 ≤ 8%，发光/模糊只用于焦点；不要全屏发光或把字幕做成发光体。',
+    },
+    {
+      id: 'readability',
+      name: '可读性',
+      rule: '字幕最多 2 行，单行不超过约 24 个中文字；文字永远在最后一个视觉层，不被任何元素遮挡。',
+    },
+    {
+      id: 'coherence',
+      name: '一致性',
+      rule: '同一支片只保留一套色板、一套字体、一套缓动；换风格要整片换，不要逐镜换。',
+    },
+  ],
+}
+
+/** 压成一段可拼进提示词的通用审美约束。 */
+export function universalAestheticBrief(): string {
+  return [
+    `【通用审美约束 · ${UNIVERSAL_AESTHETIC.id}】`,
+    '以下规则只提高完成度，不改变模板自身的画风、配色与字体。模板已经明确指定的，以模板为准。',
+    ...UNIVERSAL_AESTHETIC.rules.map((item) => `- ${item.name}：${item.rule}`),
+  ].join('\n')
+}
+
+// ---------------------------------------------------------------------------
+// 以下是「可选」风格方向：只在用户明确点名时使用，默认不注入任何模板。
+// ---------------------------------------------------------------------------
+
+export interface StyleDirection {
+  id: string
+  name: string
   keywords: string[]
   palette: {
     background: string
@@ -39,9 +137,11 @@ export interface ArtDirection {
     entrance: string
     transition: string
   }
-  /** 直接写进提示词的硬规则，避免模型自由发挥成「AI 味」。 */
   rules: string[]
 }
+
+/** 兼容旧命名：这些是可选风格，不是默认艺术方向。 */
+export type ArtDirection = StyleDirection
 
 /** 通用离线字体栈：不依赖任何下载字体。 */
 const SANS = '"PingFang SC", "Hiragino Sans GB", "Heiti SC", "Microsoft YaHei", system-ui, sans-serif'
@@ -49,11 +149,11 @@ const SERIF = '"Songti SC", "STSong", "Noto Serif CJK SC", Georgia, "Times New R
 const MONO = '"SF Mono", Menlo, Consolas, "JetBrains Mono", monospace'
 const HAND = '"Comic Sans MS", "Marker Felt", "Chalkboard SE", "PingFang SC", sans-serif'
 
-export const ART_DIRECTIONS: ArtDirection[] = [
+export const STYLE_DIRECTIONS: StyleDirection[] = [
   {
     id: 'comic-ink',
     name: '美漫手绘',
-    keywords: ['美漫', '漫画', '手绘', 'comic', 'ink', 'halftone', '网店', '网点', '分镜'],
+    keywords: ['美漫', '漫画', '手绘', 'comic', 'ink', 'halftone', '网点', '分镜'],
     palette: { background: '#fff5dd', foreground: '#1b1010', accent: '#ff476c', support: '#2f6df6' },
     fonts: { display: HAND, body: SANS },
     texture: ['粗黑描边 3–5px', '45° 网点/半调', '纸张纤维噪点 4%', '套色错位 1–2px'],
@@ -221,32 +321,29 @@ export const ART_DIRECTIONS: ArtDirection[] = [
   },
 ]
 
-const DEFAULT_DIRECTION = ART_DIRECTIONS[0]
+/** 兼容旧命名。 */
+export const ART_DIRECTIONS: StyleDirection[] = STYLE_DIRECTIONS
 
-/** 按名称 + 提示词命中关键词，命中最多者优先；同分按数组顺序。 */
-export function resolveArtDirection(input: { name?: string; category?: string; guide?: string } = {}): ArtDirection {
-  const haystack = [input.name, input.category, input.guide].filter(Boolean).join(' ').toLowerCase()
-  if (!haystack) return DEFAULT_DIRECTION
-  let best = DEFAULT_DIRECTION
-  let bestScore = 0
-  for (const direction of ART_DIRECTIONS) {
-    let score = 0
-    for (const keyword of direction.keywords) {
-      if (haystack.includes(keyword.toLowerCase())) score += keyword.length > 2 ? 2 : 1
-    }
-    if (score > bestScore) {
-      best = direction
-      bestScore = score
-    }
-  }
-  return best
+/**
+ * 显式查找某个风格方向。**只在用户明确点名时调用**；
+ * 找不到就返回 null，绝不回退到「随便挑一个」。
+ */
+export function findStyleDirection(value: unknown): StyleDirection | null {
+  const key = String(value || '').trim().toLowerCase()
+  if (!key) return null
+  return (
+    STYLE_DIRECTIONS.find((item) => item.id === key) ||
+    STYLE_DIRECTIONS.find((item) => item.name.toLowerCase() === key) ||
+    STYLE_DIRECTIONS.find((item) => item.keywords.some((keyword) => keyword.toLowerCase() === key)) ||
+    null
+  )
 }
 
-/** 压成一段可拼进 guide 的硬约束，控制长度，避免撑爆上下文。 */
-export function artDirectionBrief(direction: ArtDirection): string {
+/** 显式风格方向的提示词片段；调用方必须先确认用户点名了它。 */
+export function styleDirectionBrief(direction: StyleDirection): string {
   const { palette, fonts, texture, motion, rules } = direction
   return [
-    `【艺术方向 · ${direction.name}】`,
+    `【用户指定的视觉方向 · ${direction.name}】`,
     `色板：背景 ${palette.background} / 前景 ${palette.foreground} / 主张 ${palette.accent} / 辅助 ${palette.support}；只用这 4 色及其明度变化。`,
     `字体：标题 ${fonts.display}；正文 ${fonts.body}${fonts.mono ? `；标注 ${fonts.mono}` : ''}。不引用远程字体。`,
     `材质：${texture.join('、')}。`,
@@ -254,3 +351,6 @@ export function artDirectionBrief(direction: ArtDirection): string {
     ...rules.map((rule) => `- ${rule}`),
   ].join('\n')
 }
+
+/** 兼容旧命名。 */
+export const artDirectionBrief = styleDirectionBrief

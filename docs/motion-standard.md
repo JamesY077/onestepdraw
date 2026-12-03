@@ -118,7 +118,7 @@
 
 - **没有声音设计**：OpenMotion 把声画关系当交付项，我们目前是静音片。
 - **内置 356 条模板已接入检索**：`list_motion_templates` 在 OpenMotion 之外同时返回 `builtinTemplates`（`builtin:` 前缀 id），`read_motion_template` 会返回该模板的 style guide，按提示词从空白工程实现。
-- **艺术方向已结构化**：内置模板读取时会追加 `src/features/template/artDirection.ts` 里的 12 套配方（色板 / 字体栈 / 材质 / 缓动 / 硬规则），把「只有母题提示词」补成可执行的视觉约束；配方只用离线字体与自定色板，不复制品牌资产。
+- **通用审美约束与风格方向分两层**：内置模板读取时默认只追加与画风无关的 `UNIVERSAL_AESTHETIC`（层级 / 安全区 / 字体 / 对比度 / 动效克制 / 一致性），不改变模板自身的配色与字体；12 套 `STYLE_DIRECTIONS` 只在用户明确点名时通过 `read_motion_template` 的 `styleDirection` 传入，匹配不到不会随机兜底。
 - **成片视觉审查已接入**：流水线第 6 阶段检查字幕版面、SAR、黑边、空帧与单方向拉伸，详见 `docs/visual-review-research.md`。
-- **跨镜没有共享设计规范文档**：目前靠风格约束文本 + 契约 + 艺术方向对齐，还没有把 artDirection 落成 project 级 design tokens。
+- **跨镜没有共享设计规范文档**：目前靠风格约束文本 + 契约 + 通用审美对齐，还没有把审美规则落成 project 级 design tokens。
 - **剪辑台手动导出暂未接帧级门禁**：手动导出走 `exportProjectVideo`，与 Agent 出片路径不同；如需强制，可复用 `captureMotionFrames` 做预检。

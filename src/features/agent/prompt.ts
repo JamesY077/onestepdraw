@@ -190,7 +190,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
   if (creativeEngine === 'animation') {
     return `## 动画模式的原生工具
 当前请求提供 Function Calling 工具时，直接调用工具，不要再用 Markdown 模拟调用：
-- list_motion_templates / read_motion_template：检索并读取 OpenMotion 模板与 motion.md；有准确模板 ID 时直接读取。内置 356 条风格模板会额外返回【艺术方向】（4 色色板、离线字体栈、材质、缓动、硬规则），必须按它实现，不要自行换色或引入远程字体。
+- list_motion_templates / read_motion_template：检索并读取 OpenMotion 模板与 motion.md；有准确模板 ID 时直接读取。读取结果会附带【通用审美约束】（层级、安全区、字体、对比度、动效克制），它只收口完成度，不改变模板自身的画风与配色；只有用户明确点名风格（如「做成美漫 / 孔版印刷」）时才传 styleDirection，默认不要传。
 - prepare_storyboard：动画先制作完整分镜脚本，并在每个 shot 的 reference_svg 中编写该镜代表帧的静态自包含 SVG（主体、构图、字幕要具体对应 prompt，禁止脚本、外链、位图）；用户可在卡片编辑脚本、替换图片/视频或单镜 AI 重做。单镜重做时 shots 里只放目标镜，不要重发其他镜头的 SVG（宿主保留原有镜头与参考图），避免把输出额度耗在重复内容上。确认前不得创建或写回工程（完全模式由宿主自动确认）。
 - create_motion_project：分镜确认后，复制模板或创建独立 HyperFrames 工程并放入时间轴。
 - import_motion_asset：把本轮上传的 Logo、截图、音视频从素材地址复制到工程，返回 assets/ 相对路径；写 HTML 前完成导入。

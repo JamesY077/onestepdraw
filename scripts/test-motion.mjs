@@ -451,22 +451,38 @@ try {
   const comicDetail = await executeMotionTool({ name: 'read_motion_template', args: { templateId: comicTemplate.id } }, {}, {})
   assert.equal(comicDetail.source, 'builtin')
   assert.match(comicDetail.motionDocument, /美漫网点/)
-  assert.match(comicDetail.motionDocument, /【艺术方向/, '内置模板读取必须附带可执行的艺术方向')
-  assert.match(comicDetail.motionDocument, /不引用远程字体/, '艺术方向必须约束离线字体')
-  assert.equal(comicTemplate.artDirection?.palette?.accent, '#ff476c', '美漫模板应命中美漫色板')
+  assert.match(comicDetail.motionDocument, /【通用审美约束/, '读取模板必须附带通用审美约束')
+  assert.match(comicDetail.motionDocument, /stepframe-aesthetic-v1/)
+  assert.match(comicDetail.motionDocument, /不改变模板自身的画风/, '通用约束不能覆盖模板画风')
+  assert.doesNotMatch(comicDetail.motionDocument, /【用户指定的视觉方向/, '默认不得自动套风格方向')
+  assert.equal(comicTemplate.aesthetic, 'stepframe-aesthetic-v1')
+  assert.equal(comicTemplate.artDirection, undefined, '不得再给模板随机挂艺术方向')
 
-  // 5.0.1 艺术方向：关键词命中、色板完整、说明可拼接。
-  const { ART_DIRECTIONS, artDirectionBrief, resolveArtDirection } = await vite.ssrLoadModule(
-    '/src/features/template/artDirection.ts',
+  // 5.0.1 通用审美与可选风格方向：默认只给通用约束，方向必须显式点名。
+  const {
+    STYLE_DIRECTIONS,
+    findStyleDirection,
+    styleDirectionBrief,
+    universalAestheticBrief,
+  } = await vite.ssrLoadModule('/src/features/template/artDirection.ts')
+  assert.ok(STYLE_DIRECTIONS.length >= 10)
+  assert.ok(STYLE_DIRECTIONS.every((item) => item.palette.background && item.palette.accent && item.rules.length >= 3))
+  assert.equal(findStyleDirection('comic-ink')?.name, '美漫手绘')
+  assert.equal(findStyleDirection('美漫手绘')?.id, 'comic-ink')
+  assert.equal(findStyleDirection('美漫网点'), null, '模板名不能触发自动方向匹配')
+  assert.equal(findStyleDirection('不存在的方向'), null)
+  const aesthetic = universalAestheticBrief()
+  assert.match(aesthetic, /视觉层级/)
+  assert.match(aesthetic, /不改变模板自身的画风/)
+  assert.match(styleDirectionBrief(findStyleDirection('comic-ink')), /#ff476c/)
+
+  const explicitDirection = await executeMotionTool(
+    { name: 'read_motion_template', args: { templateId: comicTemplate.id, styleDirection: 'comic-ink' } },
+    {},
+    {},
   )
-  assert.ok(ART_DIRECTIONS.length >= 10)
-  assert.ok(ART_DIRECTIONS.every((item) => item.palette.background && item.palette.accent && item.rules.length >= 3))
-  assert.equal(resolveArtDirection({ name: '美漫手绘' }).id, 'comic-ink')
-  assert.equal(resolveArtDirection({ guide: '青橙色调的电影预告，纪录片旁白' }).id, 'cinematic-teal')
-  assert.equal(resolveArtDirection({ guide: '瑞士网格极简展览' }).id, 'swiss-brutalist')
-  const brief = artDirectionBrief(resolveArtDirection({ name: '木刻版画' }))
-  assert.match(brief, /#efe3cd/)
-  assert.match(brief, /缓动/)
+  assert.match(explicitDirection.motionDocument, /【用户指定的视觉方向 · 美漫手绘】/)
+  assert.match(explicitDirection.motionDocument, /#ff476c/)
   await assert.rejects(
     () => executeMotionTool({ name: 'create_motion_project', args: { name: 'x' } }, {}, {}),
     /没有关联剪辑项目/,

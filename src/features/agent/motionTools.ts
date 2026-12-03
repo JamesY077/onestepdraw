@@ -1,6 +1,6 @@
 import { OPENMOTION_TEMPLATES } from '@/features/template/openmotionCatalog'
 import { BUILTIN_TEMPLATES } from '@/features/template/builtin'
-import { artDirectionBrief, resolveArtDirection } from '@/features/template/artDirection'
+import { findStyleDirection, styleDirectionBrief, universalAestheticBrief } from '@/features/template/artDirection'
 import type { BuiltinTemplate } from '@/features/template/types'
 import { openMotionTags, type OpenMotionTemplate } from '@/features/template/openmotionTypes'
 import { fetchMotionText, motionAssetUrl, checkMotionProject, captureMotionFrames } from '@/api/motion'
@@ -174,7 +174,6 @@ function findBuiltinTemplate(id: unknown): BuiltinTemplate | null {
 }
 
 function summarizeBuiltinTemplate(template: BuiltinTemplate) {
-  const art = resolveArtDirection(template)
   return {
     id: `builtin:${template.id}`,
     source: 'builtin' as const,
@@ -183,12 +182,8 @@ function summarizeBuiltinTemplate(template: BuiltinTemplate) {
     category: template.category,
     poster: template.poster,
     guide: template.guide.replace(/\s+/g, ' ').slice(0, 320),
-    artDirection: {
-      id: art.id,
-      name: art.name,
-      palette: art.palette,
-      fonts: art.fonts,
-    },
+    /** 模板自己的画风由 guide 决定；这里只标出通用审美底座，不预设风格方向。 */
+    aesthetic: 'stepframe-aesthetic-v1',
   }
 }
 
@@ -257,16 +252,22 @@ export async function executeMotionTool(
   }
 
   if (call.name === 'read_motion_template') {
+    // 只有用户明确点名的风格才注入；默认只给通用审美约束，绝不随机套方向。
+    const requestedDirection = findStyleDirection(call.args.styleDirection)
+    const directionBlock = requestedDirection
+      ? `\n\n${styleDirectionBrief(requestedDirection)}`
+      : ''
+    const aestheticBlock = `\n\n${universalAestheticBrief()}`
     const builtinTemplate = findBuiltinTemplate(call.args.templateId)
     if (builtinTemplate) {
-      const art = resolveArtDirection(builtinTemplate)
       return {
         ok: true,
         source: 'builtin',
         template: summarizeBuiltinTemplate(builtinTemplate),
-        motionDocument: `${builtinTemplate.guide}\n\n${artDirectionBrief(art)}`,
-        message:
-          '内置风格模板是提示词而非工程副本：按 guide 与艺术方向（色板/字体/材质/运动）从空白工程实现（create_motion_project 不传 templateId），再用 write_motion_project 写入。',
+        motionDocument: `${builtinTemplate.guide}${aestheticBlock}${directionBlock}`,
+        message: requestedDirection
+          ? `内置风格模板是提示词而非工程副本：以模板 guide 的画风为主，同时按用户指定的「${requestedDirection.name}」与本文件里的通用审美约束实现，再用 write_motion_project 写入。`
+          : '内置风格模板是提示词而非工程副本：按 guide 自带的画风实现，并遵守附带的通用审美约束（层级/安全区/字体/对比度/动效克制）；不要自己替换配色或字体。',
       }
     }
     const template = findTemplate(call.args.templateId)
@@ -292,11 +293,11 @@ export async function executeMotionTool(
         cover: motionAssetUrl(template.cover),
         files: template.files.map((file) => file.path),
       },
-      motionDocument: document,
+      motionDocument: `${document}${aestheticBlock}${directionBlock}`,
       documentError,
       message: template.editable
-        ? '这条模板有可编辑工程，create_motion_project 会按文件清单复制成独立副本。'
-        : '这条模板只有参考视频与动效说明：按镜头顺序、停留点与动效语言重建，不要承诺精确复刻。',
+        ? '这条模板有可编辑工程，create_motion_project 会按文件清单复制成独立副本；风格以模板工程为准，通用审美约束只用于收口。'
+        : '这条模板只有参考视频与动效说明：按镜头顺序、停留点与动效语言重建，并遵守通用审美约束，不要承诺精确复刻。',
     }
   }
 
