@@ -716,10 +716,10 @@ try {
   assert.ok(animationPrompt.includes('字幕对时'), '成片后改稿要能用本机语音模型重新对齐字幕')
   assert.ok(animationPrompt.includes('list_motion_templates'), '换风格必须保留模板检索能力')
   assert.ok(animationPrompt.includes('不要声称“没有模板检索工具”'), '提示词必须禁止谎称没有模板工具')
-  assert.ok(
-    !buildAgentSystemPrompt({ mode: 'create', creativeEngine: 'aigc' }).includes('首帧已成立'),
-    'AIGC 模式不应带动效契约',
-  )
+  const aigcPrompt = buildAgentSystemPrompt({ mode: 'create', creativeEngine: 'aigc' })
+  assert.ok(!aigcPrompt.includes('首帧已成立'), 'AIGC 模式不应带动效契约')
+  assert.ok(aigcPrompt.includes('create_motion_project'), 'AIGC 模式下用户点名动效工程时必须能调用代码动画工具')
+  assert.ok(aigcPrompt.includes('不要要求用户先切换动画模式'), 'AIGC 模式不能把动效请求推回模式切换')
 
   // 出片门禁：error 级成片问题必须能拦下渲染，并给出可执行改法。
   assert.ok(MOTION_FRAME_BLOCK_CODES.has('blank_opening') && MOTION_FRAME_BLOCK_CODES.has('static_shot'), '首帧空白与整镜静止必须是拦截项')
