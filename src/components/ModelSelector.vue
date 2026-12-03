@@ -116,6 +116,7 @@ function filterModels() {
   const builtInModels = BUILT_IN_MODELS
     .filter((model) => model.mediaType === props.mediaType)
     .filter((model) => !existingIds.has(model.id.toLowerCase()))
+    .filter((model) => !isRetiredImageModel(model.id))
     .map((model) => toModel(model.id))
 
   models.value = [...filtered, ...builtInModels].sort((a, b) => a.id.localeCompare(b.id, 'zh-CN'))
