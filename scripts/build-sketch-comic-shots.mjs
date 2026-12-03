@@ -531,7 +531,6 @@ const s08 = page({
 const s10 = page({
   title: 'S10 合上本子 · 定版',
   duration: 6,
-  pageTag: 'THE END · 10',
   art: `
     <g id="rays" stroke="${OCHRE}" stroke-width="6" stroke-linecap="round" opacity="0.8">
       <path d="M960 132 V86"/><path d="M1214 196 L1252 158"/><path d="M1352 402 H1398"/>

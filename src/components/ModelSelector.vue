@@ -42,6 +42,7 @@ import { ref, watch, onMounted, computed } from 'vue'
 import { getModels } from '@/api/aiping'
 import type { Model } from '@/types/api'
 import type { MediaType } from '@/types/model'
+import { isRetiredImageModel } from '@/models/image'
 import {
   BUILT_IN_MODELS,
   getModelsByMediaType,
@@ -106,7 +107,8 @@ function toModel(id: string): Model {
 
 function filterModels() {
   const allowedIds = new Set(getModelsByMediaType(props.mediaType, allModels.value.map((m) => m.id)))
-  const filtered = allModels.value.filter((m) => allowedIds.has(m.id))
+  // 上游路由里仍有已下线图片模型，选中它只会得到 404，直接从可选列表里剔除。
+  const filtered = allModels.value.filter((m) => allowedIds.has(m.id) && !isRetiredImageModel(m.id))
 
   // 内置模型始终补进列表：既覆盖白名单专属的 Seedance 2，
   // 也避免新接入模型尚未出现在 /models 响应时无法选择。
@@ -123,6 +125,7 @@ function filterModels() {
 function buildFallbackModels(): Model[] {
   return BUILT_IN_MODELS
     .filter((model) => model.mediaType === props.mediaType)
+    .filter((model) => !isRetiredImageModel(model.id))
     .map((model): Model => ({
       id: model.id,
       object: 'model',
