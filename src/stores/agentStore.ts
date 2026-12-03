@@ -611,6 +611,9 @@ export const useAgentStore = defineStore('agent', () => {
         protocols.push(`[成片规范]\n${MOTION_CRAFT_CONTRACT}\n\n${MOTION_CRAFT_SELF_CHECK}`)
         protocols.push(`[成片流水线]\n${ANIMATION_PIPELINE_SOP}`)
         if (clipRoute !== 'animation') protocols.push(`[本机运行环境]\n${buildLocalMotionRuntimePrompt()}`)
+      } else if (conversation.mode === 'create') {
+        // AIGC 模式默认走生成；用户本轮明确点名动效工程时，本机 Agent 也需要端点才能动手。
+        protocols.push(`[跨模式动效能力]\n用户本轮明确要求动效工程、模板复刻或代码动画时，可用以下本地接口，默认不要主动使用：\n${buildLocalMotionRuntimePrompt()}`)
       }
       return {
         role: message.role,
@@ -1055,12 +1058,6 @@ export const useAgentStore = defineStore('agent', () => {
     existing?: AgentGeneration,
     deferProjectAttach = false,
   ): Promise<AgentGeneration | undefined> {
-    if ((conversation.creativeEngine || 'aigc') === 'animation') {
-      message.status = 'error'
-      message.error = '动画模式禁止调用图片/视频付费生成；请使用分镜确认后的 HyperFrames 工程工具。'
-      persistNow()
-      return undefined
-    }
     const built = existing || buildAgentGeneration(call)
     if (!built) return undefined
     // 本轮引用了模板，或这是模板分镜里的某一镜：生成时强制对齐风格，而不是只靠模型记忆。
@@ -1252,15 +1249,15 @@ export const useAgentStore = defineStore('agent', () => {
   }
 
   function assertVideoStoryboardConfirmed(conversation: AgentConversation) {
-    if ((conversation.creativeEngine || 'aigc') === 'animation') {
-      throw new Error('动画模式禁止视频生成，请使用 HyperFrames 工程工具。')
-    }
     const plan = conversation.storyboard
-    const confirmed = plan?.engine === 'aigc' && plan.status === 'confirmed'
+    // AIGC 模式仍要求 AIGC 分镜确认；动画模式用户点名 AIGC 补充镜头时，
+    // 已确认的动画分镜也能作为上游依据，不再因为引擎不同被硬拒。
+    const confirmed = !!plan && plan.status === 'confirmed' &&
+      (plan.engine === 'aigc' || conversation.creativeEngine === 'animation')
     // 没有草案的旧制作单仍可续跑；新视频任务必须先经过剪辑台确认。
     const legacyProduction = !plan && !!conversation.production
     if (!confirmed && !legacyProduction) {
-      throw new Error('请先 prepare_storyboard 制作分镜，并在剪辑台点击「确认分镜并执行」；本次未发起视频生成。')
+      throw new Error('请先 prepare_storyboard 制作分镜，并在剪辑台确认；本次未发起视频生成。')
     }
   }
 
@@ -2159,7 +2156,7 @@ export const useAgentStore = defineStore('agent', () => {
       : null
     const target = {
       aspectRatio: project?.aspectRatio || '16:9',
-      resolution: project?.resolution || ('768P' as const),
+      resolution: project?.resolution || ('2K' as const),
     }
     const prompt = latestUserMessage(conversation.messages)?.content.trim() || ''
     const generations = attachments.map((attachment) => reactive(
@@ -2373,11 +2370,6 @@ export const useAgentStore = defineStore('agent', () => {
     if (!toolCalls.length) return null
 
     const call = toolCalls[0]
-    if ((conversation.creativeEngine || 'aigc') === 'animation' && buildAgentGeneration(call)) {
-      message.status = 'error'
-      message.error = '动画模式已阻止本机 Agent 返回的图片/视频生成工具，本次未发起任何付费请求。'
-      return null
-    }
     if (call.name === 'generate_video' && conversation.mode === 'create') {
       try {
         assertVideoStoryboardConfirmed(conversation)
@@ -2526,17 +2518,6 @@ export const useAgentStore = defineStore('agent', () => {
         }
       }
       throw new Error('普通对话不执行素材生成、剪辑或工作台跳转；请改用 suggest_create_mode 请求用户确认。')
-    }
-    if (mode === 'create') {
-      const creativeEngine = conversation.creativeEngine || 'aigc'
-      const allowed = new Set(agentToolsForMode(mode, creativeEngine).map((tool) => tool.function.name))
-      if (!allowed.has(call.name)) {
-        throw new Error(
-          creativeEngine === 'animation'
-            ? '动画模式只使用 OpenMotion / HyperFrames 与通用剪辑工具，已阻止 AIGC 图片/视频生成。'
-            : 'AIGC 模式不执行动效工程工具；请先切换到动画模式。',
-        )
-      }
     }
     if (timeline.allowedToolNames && !timeline.allowedToolNames.has(call.name)) {
       throw new Error(`本轮未开放工具 ${call.name}，已阻止越权调用。`)

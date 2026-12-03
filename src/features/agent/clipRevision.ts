@@ -71,7 +71,8 @@ export function createMediaRevisionGeneration(
     model: image ? AGENT_IMAGE_MODEL : AGENT_VIDEO_MODEL,
     modelLabel: image ? AGENT_IMAGE_MODEL_LABEL : AGENT_VIDEO_MODEL_LABEL,
     aspectRatio: target.aspectRatio,
-    resolution: image ? undefined : target.resolution,
+    // 生成模型最高 2K；4K 只用于成片导出，这里降到 2K 再请求。
+    resolution: image ? undefined : target.resolution === '4K' ? '2K' : target.resolution,
     duration: image ? undefined : Math.min(15, Math.max(4, Math.round(clip.duration || 5))),
     targetClipId: clip.id,
     targetClipName: clip.name,
@@ -263,7 +264,7 @@ export function buildLocalMotionRuntimePrompt(): string {
 
 整片交付走本地六阶段流水线，不要再把逐镜渲染当成成片：
 - 启动：POST ${base}/local/pipeline/start
-  {"title":"片名","subtitle":"副标题","shots":[{"id":"S01","duration":6,"source":"/绝对路径或 http 地址","caption":"字幕文案","label":"开场","transition":"flash"}],"grade":"auto","aspect_ratio":"16:9","resolution":"1080P"}
+  {"title":"片名","subtitle":"副标题","shots":[{"id":"S01","duration":6,"source":"/绝对路径或 http 地址","caption":"字幕文案","label":"开场","transition":"flash"}],"grade":"auto","aspect_ratio":"16:9","resolution":"2K"}
 - 查询：GET ${base}/local/pipeline/status?id=pipe_xxx（排队/执行/完成/失败与逐阶段 detail）
 - 取片：GET ${base}/local/pipeline/file?id=pipe_xxx&path=final.mp4；另有 transcript.json、edl.json、subtitles.srt、report.json
 - 复审：POST ${base}/local/pipeline/review {"id":"pipe_xxx"}，只重跑视觉审查、不重渲

@@ -56,9 +56,9 @@ export function pipelineInputFromArgs(args: Record<string, unknown>): AnimationP
     aspect_ratio: ['16:9', '9:16', '1:1'].includes(String(args.aspect_ratio))
       ? (args.aspect_ratio as AnimationPipelineInput['aspect_ratio'])
       : '16:9',
-    resolution: ['768P', '1080P', '2K'].includes(String(args.resolution).toUpperCase())
+    resolution: ['768P', '1080P', '2K', '4K'].includes(String(args.resolution).toUpperCase())
       ? (String(args.resolution).toUpperCase() as AnimationPipelineInput['resolution'])
-      : '1080P',
+      : '2K',
     fps: Number(args.fps) || 30,
     asr: args.asr !== false,
     captions: args.captions !== false,

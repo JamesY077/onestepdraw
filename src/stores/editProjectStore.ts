@@ -13,7 +13,6 @@ import {
   MAX_PROJECT_SECONDS,
   MIN_CLIP_SECONDS,
   VIDEO_CLIP_SECONDS,
-  aspectSize,
   trackKindForAsset,
   type EditProject,
   type EditTrack,
@@ -120,7 +119,10 @@ function normalizeProject(value: EditProject): EditProject {
     ...value,
     fps: Number(value.fps) || 30,
     aspectRatio: value.aspectRatio || '16:9',
-    resolution: value.resolution === '2K' ? '2K' : value.resolution === '1080P' ? '1080P' : '768P',
+    resolution:
+      value.resolution === '4K' || value.resolution === '2K' || value.resolution === '1080P'
+        ? value.resolution
+        : '768P',
     tracks: list,
     assets: value.assets
       .filter((asset) => asset && typeof asset.url === 'string')
@@ -308,7 +310,6 @@ export const useEditProjectStore = defineStore('editProject', () => {
 
   function createProject(name = '未命名项目', conversationId?: string): EditProject {
     const now = Date.now()
-    const size = aspectSize('16:9')
     const project: EditProject = {
       id: makeId('prj'),
       name: name.trim().slice(0, 60) || '未命名项目',
@@ -316,8 +317,9 @@ export const useEditProjectStore = defineStore('editProject', () => {
       // 新项目与当前工作区关联，项目列表按工作区分组。
       workspaceId: useWorkspaceStore().activeId || undefined,
       aspectRatio: '16:9',
-      resolution: size.height > 800 ? '2K' : '768P',
-      fps: 30,
+      // 默认导出 2K / 60fps：短视频平台与本地回看都够用，需要更高画质可在顶栏切到 4K。
+      resolution: '2K',
+      fps: 60,
       createdAt: now,
       updatedAt: now,
       tracks: defaultTracks(),

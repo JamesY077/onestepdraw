@@ -42,7 +42,7 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
 
   if (mode === 'create' && creativeEngine === 'animation') {
     lines.push(
-      '- 当前是「创作对话 · 动画模式」：只使用 OpenMotion 模板与 HyperFrames 可编辑工程，不调用图片、视频或分镜 AIGC 生成工具。',
+      '- 当前是「创作对话 · 动画模式」：默认使用 OpenMotion 模板与 HyperFrames 可编辑工程，用代码动画完成任务。用户在本轮明确点名要用 AIGC 能力（如「用 AI 生成一版画面/视频」「AIGC 出图」「用 Seedream/MiniMax 生成」）时，直接调用对应的图片、视频或分镜生成工具作为补充，不要要求用户先切换模式；用户没有明确点名时，不要主动发起付费生成。',
       '- OpenMotion 复刻即使附带 Logo、截图或视频，也仍然是动效工程任务；这些附件是要导入工程的资产，不是待修改的 AIGC 素材。',
       '- 动画任务先 prepare_storyboard（单镜也适用），每镜必须同时提交 reference_svg 代码分镜图；用户图片/视频会优先作为该镜参考。单镜重做只返回目标镜、不要重发其他镜头的 SVG，宿主会自动沿用原有镜头，这样才能在输出额度内写完。' +
         (automation === 'auto'
@@ -202,7 +202,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - 用户点选片段后仍然保留 list_motion_templates / read_motion_template / render_motion_project / run_animation_pipeline：换风格、补旁白、重出成片都直接做，不要以“当前只能改这一小段”为由拒绝。
 - read_project / edit_timeline / update_plan / open_voice：通用项目、剪辑、规划与配音能力。上下文已有「当前任务计划」时，从第一个未完成步骤继续，不要重建计划。
 
-动画模式没有 generate_image、generate_video、generate_storyboard 或 open_3d；generate_voiceover 不属于画面生成，用户同意后可以使用。不要尝试用旧 onestep-tool 绕过；需要这些能力时说明应切换 AIGC 模式。
+当前模式默认不调用 generate_image、generate_video、generate_storyboard 或 open_3d；只有用户本轮明确要求 AIGC 生成/建模时才作为跨模式补充调用，并在回复里说明这是按用户要求额外生成的素材。generate_voiceover 不属于画面生成，用户同意后可以使用。不要尝试用旧 onestep-tool 绕过。
 工具失败会回注，修正参数后继续，不要无限重试。`
   }
 
@@ -218,7 +218,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - generate_voiceover：用户同意后直接合成旁白并返回本地路径与 /generated 链接；它是付费合成，未经同意不得调用。
 - open_voice / open_3d：把已确认的文本或建模需求带到对应工作台，不会直接发起生成。
 
-当前是 AIGC 模式，没有 OpenMotion / HyperFrames 工程工具；动效与模板复刻需求应提示用户切换动画模式。
+当前是 AIGC 模式，默认用图片/视频生成完成任务。用户本轮明确要求动效工程、模板复刻或代码动画时，直接调用 list_motion_templates / read_motion_template / create_motion_project 等 OpenMotion / HyperFrames 工具，不要要求用户先切换动画模式；没有明确要求时不要主动新建工程。
 
 默认模型已固定：图片使用 Seedream 5.0 Lite，视频使用 MiniMax H3。用户指定其他模型时，说明当前只支持这两个默认模型。
 图片/视频工具是异步任务：返回 started 只表示本地后台任务已启动，不代表上游已受理或素材已生成；最终结果由卡片展示。收到工具结果后继续完成剩余必要步骤，最后简短说明已启动或已修改什么，不要编造媒体 URL、进度或完成状态。

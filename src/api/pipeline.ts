@@ -119,7 +119,7 @@ export interface AnimationPipelineInput {
   language?: string
   grade?: 'auto' | 'subtle' | 'neutral_punch' | 'warm_cinematic' | 'none'
   aspect_ratio?: '16:9' | '9:16' | '1:1'
-  resolution?: '768P' | '1080P' | '2K'
+  resolution?: '768P' | '1080P' | '2K' | '4K'
   fps?: number
   asr?: boolean
   /** 成片是否渲染逐字字幕；false 时保留时间轴但不画字幕。 */

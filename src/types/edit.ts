@@ -22,12 +22,12 @@ export interface CaptionCue {
   duration: number
 }
 
-/** 项目画布/导出分辨率档位：768P（1366×768）、1080P（1920×1080）、2K（2560×1440）。 */
-export type ProjectResolution = '768P' | '1080P' | '2K'
+/** 项目画布/导出分辨率档位：768P（1366×768）、1080P（1920×1080）、2K（2560×1440）、4K（3840×2160）。 */
+export type ProjectResolution = '768P' | '1080P' | '2K' | '4K'
 
 /** 短边像素：用于按比例换算导出尺寸。 */
 export function resolutionShortSide(resolution: ProjectResolution): number {
-  return resolution === '2K' ? 1440 : resolution === '1080P' ? 1080 : 768
+  return resolution === '4K' ? 2160 : resolution === '2K' ? 1440 : resolution === '1080P' ? 1080 : 768
 }
 
 export interface ProjectVersionSnapshot {

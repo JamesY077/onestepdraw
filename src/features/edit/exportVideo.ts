@@ -489,7 +489,7 @@ export async function exportProjectVideo(
   const bitrate = Math.round(width * height * fps * 0.14)
   const videoSource = new CanvasSource(canvas, {
     codec: 'avc',
-    bitrate: Math.max(2_000_000, Math.min(24_000_000, bitrate)),
+    bitrate: Math.max(2_000_000, Math.min(64_000_000, bitrate)),
     keyFrameInterval: 1,
   })
   output.addVideoTrack(videoSource)

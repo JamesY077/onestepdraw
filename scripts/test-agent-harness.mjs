@@ -103,19 +103,28 @@ try {
   assert.equal('execute' in requestBody.tools[0].function, false)
   const animationTools = agentToolsForMode('create', 'animation').map((tool) => tool.function.name)
   const aigcTools = agentToolsForMode('create', 'aigc').map((tool) => tool.function.name)
-  assert.equal(animationTools.length, 15)
+  // 两种引擎都拿到完整工具集：模式只决定默认路径，用户明确点名时允许跨模式调用。
+  assert.equal(animationTools.length, 19)
+  assert.equal(aigcTools.length, 19)
   assert.ok(animationTools.includes('create_motion_project'))
   assert.ok(animationTools.includes('prepare_storyboard'))
   assert.ok(animationTools.includes('import_motion_asset'))
-  assert.ok(animationTools.every((name) => !['generate_image', 'generate_video', 'generate_storyboard', 'open_3d'].includes(name)))
-  assert.ok(animationTools.includes('review_motion_project'), '动画模式必须提供复查校验工具')
+  assert.ok(animationTools.includes('generate_image'), '动画模式下用户点名 AIGC 时必须能调用图片生成')
+  assert.ok(animationTools.includes('generate_video'))
   assert.ok(animationTools.includes('run_animation_pipeline'), '动画模式必须提供五阶段成片流水线')
   assert.ok(animationTools.includes('generate_voiceover'), '用户同意后必须能直接生成旁白')
+  assert.ok(
+    animationTools.indexOf('create_motion_project') < animationTools.indexOf('generate_image'),
+    '动画模式应把代码动画工具排在 AIGC 生成前面',
+  )
   assert.ok(!agentToolsForMode('chat', 'animation').some((tool) => tool.function.name === 'generate_voiceover'), '普通对话不能直接合成旁白')
-  assert.equal(aigcTools.length, 10)
   assert.ok(aigcTools.includes('generate_image'))
   assert.ok(aigcTools.includes('prepare_storyboard'))
-  assert.ok(aigcTools.every((name) => !name.includes('motion_')))
+  assert.ok(aigcTools.includes('create_motion_project'), 'AIGC 模式下用户点名动效工程时必须能调用')
+  assert.ok(
+    aigcTools.indexOf('generate_image') < aigcTools.indexOf('create_motion_project'),
+    'AIGC 模式应把生成工具排在代码动画前',
+  )
   assert.equal(agentToolsForMode('chat', 'animation').length, 2)
   assert.equal(normalizeAgentCreativeHandoff({
     target: 'create', engine: 'animation', reason: '复刻动效', prompt: '用 OpenMotion 复刻并替换 Logo',
@@ -654,8 +663,9 @@ try {
   assert.match(animationLocalPrompt, /onestep-generate\.mjs voice/, '本机 Agent 也要能生成旁白')
   assert.match(animationLocalPrompt, /要不要直接生成旁白/, '旁白必须先问用户再生成')
   assert.match(animationLocalPrompt, /换风格.*list_motion_templates/, '换风格时必须检索模板，不能声称没有工具')
-  assert.equal(animationLocalPrompt.includes('node scripts/onestep-generate.mjs image'), false)
-  assert.match(animationLocalPrompt, /ONESTEP_ALLOW_GENERATION=0/)
+  assert.match(animationLocalPrompt, /node scripts\/onestep-generate\.mjs image/, '用户明确点名 AIGC 时动画模式也要能调用生成脚本')
+  assert.match(animationLocalPrompt, /明确点名要 AIGC/) 
+  assert.match(animationLocalPrompt, /不要主动发起付费生成/)
   const blockedLocalGeneration = spawnSync(process.execPath, ['scripts/onestep-generate.mjs', 'image', '--prompt', 'mock'], {
     cwd: process.cwd(),
     env: { ...process.env, ONESTEP_ALLOW_GENERATION: '0', AIPING_API_KEY: 'mock-only-key' },
@@ -695,8 +705,8 @@ try {
   }
   assert.deepEqual(await inspectLocalEnvironment(false), { generation: '0', voice: '', api: '', chat: 'mock-only-key' })
   assert.deepEqual(await inspectLocalEnvironment(true), { generation: '1', voice: '', api: 'mock-only-key', chat: 'mock-only-key' })
-  // 动画模式：图片/视频仍禁用，但旁白合成拿到 key 和单独开关。
-  assert.deepEqual(await inspectLocalEnvironment(false, true), { generation: '0', voice: '1', api: 'mock-only-key', chat: 'mock-only-key' })
+  // 动画模式同样放行生成开关，但提示词要求只在用户明确点名时调用。
+  assert.deepEqual(await inspectLocalEnvironment(true, true), { generation: '1', voice: '1', api: 'mock-only-key', chat: 'mock-only-key' })
 
   // 超长历史必须在拼提示词时裁剪，避免 macOS argv 上限触发 spawn E2BIG。
   const hugePrompt = buildRunPrompt({
@@ -1095,7 +1105,7 @@ try {
   assert.ok(store.activeConversation.messages.length > originalMessageCount)
   assert.equal(generationRequests.length, 0)
   assert.equal(modelRequests.length, 6)
-  assert.equal(modelRequests[5].tools.length, 10)
+  assert.equal(modelRequests[5].tools.length, 19, 'AIGC 模式也拿到完整工具集，只是排序不同')
   assert.ok(modelRequests[5].messages.some((message) => message.role === 'user' && message.content === '接下来生成具体视频素材'))
   assert.match(modelRequests[5].messages.filter((message) => message.role === 'user').at(-1).content, /请按上述要求生成具体视频素材/)
 
@@ -1118,16 +1128,16 @@ try {
   assert.ok(store.activeConversation.messages.at(-1).run.activities.some((item) => item.name === 'read_motion_template'))
   const animationRequest = modelRequests[animationRequestStart]
   assert.ok(animationRequest.tools.some((tool) => tool.function.name === 'import_motion_asset'))
-  assert.ok(animationRequest.tools.every((tool) => !['generate_image', 'generate_video', 'generate_storyboard'].includes(tool.function.name)))
+  assert.ok(animationRequest.tools.some((tool) => tool.function.name === 'generate_image'), 'AIGC 工具必须对模型可见')
 
-  // 即使模型返回跨引擎工具，宿主也 fail-closed，且不会启动付费任务。
+  // 用户明确点名 AIGC 时不再按引擎拦截；没有确认分镜时只受分镜门禁约束。
   queuedResponses.push(
-    { name: 'generate_video', args: { prompt: '动画模式不应执行', duration: 5 } },
-    { content: '已阻止跨引擎工具。', toolCalls: [] },
+    { name: 'generate_video', args: { prompt: '按用户要求补一版 AIGC 镜头', duration: 5 } },
+    { content: '需要先确认分镜才能生成视频。', toolCalls: [] },
   )
-  await store.sendMessage('尝试错误的视频生成工具')
+  await store.sendMessage('这一段用 AIGC 生成一版视频作为补充')
   assert.equal(generationRequests.length, 0)
-  assert.match(store.activeConversation.messages.at(-1).run.activities.at(-1).summary, /动画模式只使用/)
+  assert.match(store.activeConversation.messages.at(-1).run.activities.at(-1).summary, /请先 prepare_storyboard/)
 
   // 动画同样先出分镜：草案内偷跑 create 会被拦截，确认后四镜各自建工程；失败只续跑缺镜。
   const animationStoryboardArgs = {
@@ -1667,7 +1677,10 @@ try {
   assert.equal(store.activeConversation.creativeEngine, 'animation')
   assert.ok(store.activeConversation.projectId)
   assert.ok(modelRequests.at(-1).tools.some((tool) => tool.function.name === 'create_motion_project'))
-  assert.ok(modelRequests.at(-1).tools.every((tool) => !['generate_image', 'generate_video', 'generate_storyboard'].includes(tool.function.name)))
+  // 动画模式仍能看到 AIGC 工具（用户点名时可用），但代码动画工具必须排在前面。
+  const handoffTools = modelRequests.at(-1).tools.map((tool) => tool.function.name)
+  assert.ok(handoffTools.includes('generate_image'))
+  assert.ok(handoffTools.indexOf('create_motion_project') < handoffTools.indexOf('generate_image'))
   const persistedConversations = JSON.parse(localStorage.getItem('onestep_agent_conversations_v1') || '[]')
   assert.equal(persistedConversations.find((item) => item.id === animationConversationId)?.creativeEngine, 'animation')
 
@@ -1699,7 +1712,7 @@ try {
   )
   await store.sendMessage('本机 Agent 尝试旧协议生成视频')
   assert.equal(generationRequests.length, generationsBeforeBuiltinAnimation)
-  assert.match(store.activeConversation.messages.at(-1).run.activities.at(-1).summary, /动画模式只使用/)
+  assert.match(store.activeConversation.messages.at(-1).run.activities.at(-1).summary, /请先 prepare_storyboard/)
   assert.equal(store.activeConversation.messages.at(-1).model, 'DeepSeek-V4.1-Flash-1017')
 
   // 选中本机 Agent 后，创作/剪辑对话必须交给这个 Agent 自己的模型，不能再回落到 AIPing。

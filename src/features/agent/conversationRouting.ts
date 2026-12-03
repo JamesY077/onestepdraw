@@ -73,7 +73,7 @@ export function createAttachmentMediaGeneration(
     model: image ? AGENT_IMAGE_MODEL : AGENT_VIDEO_MODEL,
     modelLabel: image ? AGENT_IMAGE_MODEL_LABEL : AGENT_VIDEO_MODEL_LABEL,
     aspectRatio: target.aspectRatio,
-    resolution: image ? undefined : target.resolution,
+    resolution: image ? undefined : target.resolution === '4K' ? '2K' : target.resolution,
     duration: image ? undefined : Math.min(15, Math.max(4, Math.round(attachment.duration || 5))),
     targetClipName: attachment.name,
     targetSourceUrl: attachment.url,

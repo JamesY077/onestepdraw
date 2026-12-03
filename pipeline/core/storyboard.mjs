@@ -24,14 +24,15 @@ export function normalizeStoryboard(input = {}) {
   const aspectRatio = ['16:9', '9:16', '1:1'].includes(input.aspect_ratio)
     ? input.aspect_ratio
     : '16:9'
-  const resolution = ['768P', '1080P', '2K'].includes(String(input.resolution || '').toUpperCase())
+  const resolution = ['768P', '1080P', '2K', '4K'].includes(String(input.resolution || '').toUpperCase())
     ? String(input.resolution).toUpperCase()
-    : '1080P'
+    : '2K'
 
-  const longEdge = resolution === '2K' ? 2560 : resolution === '768P' ? 1280 : 1920
+  // resolution 按长边计：16:9 的 2K = 2560×1440，9:16 的 2K = 1440×2560。
+  const longEdge = resolution === '4K' ? 3840 : resolution === '2K' ? 2560 : resolution === '768P' ? 1280 : 1920
   const ratio = aspectRatio === '9:16' ? [9, 16] : aspectRatio === '1:1' ? [1, 1] : [16, 9]
-  const height = ratio[0] === ratio[1] ? longEdge : Math.round(longEdge * (ratio[1] / ratio[0]))
-  const width = ratio[0] === ratio[1] ? longEdge : longEdge
+  const width = ratio[0] >= ratio[1] ? longEdge : Math.round(longEdge * (ratio[0] / ratio[1]))
+  const height = ratio[0] >= ratio[1] ? Math.round(longEdge * (ratio[1] / ratio[0])) : longEdge
   const fps = clamp(Math.round(toNumber(input.fps, 30)), 12, 60)
 
   const seen = new Set()

@@ -49,7 +49,13 @@ export function applyMotionEdits(source: string, edits: MotionSourceEdit[]) {
 
 export function motionDimensions(production: Pick<AgentProduction, 'aspectRatio' | 'resolution'>) {
   const base = aspectSize(production.aspectRatio)
-  const scale = production.resolution === '2K' ? 2 : production.resolution === '1080P' ? 1.5 : 1
+  const scale = production.resolution === '4K'
+    ? 3
+    : production.resolution === '2K'
+      ? 2
+      : production.resolution === '1080P'
+        ? 1.5
+        : 1
   return { width: Math.round(base.width * scale), height: Math.round(base.height * scale) }
 }
 

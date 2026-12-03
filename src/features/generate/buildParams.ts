@@ -385,7 +385,7 @@ export async function buildVideoParams(
       }
 
       videoParams.duration = duration || 5
-      videoParams.resolution = videoResolution === '2K' ? '2K' : '768P'
+      videoParams.resolution = videoResolution === '2K' || videoResolution === '4K' ? '2K' : '768P'
       delete videoParams.seconds
       delete videoParams.size
       delete videoParams.image

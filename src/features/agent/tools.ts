@@ -486,7 +486,8 @@ export function buildAgentGeneration(call: AgentToolCall): AgentGeneration | nul
 
   const duration = normalizeDuration(call.args.duration)
   const requestedResolution = String(call.args.resolution || '').toUpperCase()
-  const resolution = requestedResolution === '2K'
+  // 生成模型最高 2K：4K 只用于成片导出，AIGC 单镜生成时降到当前最高档。
+  const resolution = requestedResolution === '2K' || requestedResolution === '4K'
     ? '2K'
     : requestedResolution === '1080P'
       ? '1080P'

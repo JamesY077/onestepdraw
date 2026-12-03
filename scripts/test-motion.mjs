@@ -80,6 +80,11 @@ try {
   assert.deepEqual(exportOutputSize({ aspectRatio: '9:16', resolution: '1080P' }), { width: 1080, height: 1920 })
   assert.deepEqual(exportOutputSize({ aspectRatio: '16:9', resolution: '768P' }), { width: 1366, height: 768 })
   assert.deepEqual(motionDimensions({ aspectRatio: '9:16', resolution: '2K' }), { width: 1440, height: 2560 })
+  assert.deepEqual(motionDimensions({ aspectRatio: '16:9', resolution: '4K' }), { width: 3840, height: 2160 })
+  assert.deepEqual(motionDimensions({ aspectRatio: '9:16', resolution: '4K' }), { width: 2160, height: 3840 })
+  assert.deepEqual(exportOutputSize({ aspectRatio: '16:9', resolution: '2K' }), { width: 2560, height: 1440 })
+  assert.deepEqual(exportOutputSize({ aspectRatio: '16:9', resolution: '4K' }), { width: 3840, height: 2160 })
+  assert.deepEqual(exportOutputSize({ aspectRatio: '9:16', resolution: '4K' }), { width: 2160, height: 3840 })
   assert.ok(motionSourceHasAsset('<!-- <img src="assets/uploads/fake.svg"> --><script>const fake="assets/uploads/fake.svg"</script><img src="assets/uploads/brand%20logo.svg">', 'assets/uploads/brand logo.svg'))
   assert.ok(!motionSourceHasAsset('<!-- <img src="assets/uploads/fake.svg"> --><script>const fake="assets/uploads/fake.svg"</script>', 'assets/uploads/fake.svg'))
   const { routeConversationRequest } = await vite.ssrLoadModule('/src/features/agent/conversationRouting.ts')
@@ -556,6 +561,8 @@ try {
   // 5.1 逐镜创建：shotId 必须下传；模板副本返回 sourceReady 时，只 create 不 write 也算可用。
   const editProjects = useEditProjectStore()
   const toolProject = editProjects.createProject('动效工具回归')
+  assert.equal(toolProject.resolution, '2K', '新项目默认导出 2K')
+  assert.equal(toolProject.fps, 60, '新项目默认 60fps')
   const salsa = OPENMOTION_TEMPLATES.find((item) => item.id === 'motion-5eb6929e-d9f3-4a49-a69e-0363e45884dc')
   const toolShot = {
     id: 'S01', prompt: '竖屏模板', duration: 4, timelineStart: 0, status: 'running',

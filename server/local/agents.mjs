@@ -382,7 +382,7 @@ export function buildRunPrompt({
       ? [
           '',
           '## 当前模式：创作对话 · 动画模式',
-          '- 只使用 OpenMotion / HyperFrames 可编辑工程，禁止运行图片/视频生成脚本或调用付费生成接口。',
+          '- 默认使用 OpenMotion / HyperFrames 可编辑工程，用代码动画完成任务。用户本轮明确点名要 AIGC 能力（如「用 AI 生成一版画面/视频」「AIGC 出图」）时，直接运行下面的图片/视频生成脚本作为补充，不要要求用户切换模式；没有明确点名时不要主动发起付费生成。',
           '- OpenMotion 模板和 Logo/截图附件属于工程复刻；把素材复制到工程 assets/ 后在 HTML 中用相对路径引用。',
           '- 保留模板参数、源码、字幕、关键帧与版本；使用 paused GSAP 时间轴并注册 window.__timelines，不自动 play()。时间轴 key 必须等于根合成的 data-composition-id（通常是 main），不要再注册镜号别名。',
           '- 只有用户确认出片时才运行本机 hyperframes CLI 渲染，原工程保持可编辑。',
@@ -432,14 +432,16 @@ export function buildRunPrompt({
 
   const generationBlock = mode === 'create' && creativeEngine === 'animation'
     ? [
-        '动画能力：使用本机 HyperFrames 工程与 CLI；图片/视频生成被禁用，但旁白语音合成可用。',
-        'ONESTEP_ALLOW_GENERATION=0 是硬限制：不要尝试图片/视频生成，也不要把 Logo 复刻改写成 Seedream/MiniMax 生成。',
+        '动画能力：使用本机 HyperFrames 工程与 CLI；旁白语音合成可用。',
+        '默认不要把 Logo 复刻或代码动画改写成 Seedream/MiniMax 生成；只有用户本轮明确要求 AIGC 出图/生成视频时，才运行下面的生成脚本，并在回复里说明这是按用户要求补的 AIGC 素材。',
         '旁白已获用户同意时：node scripts/onestep-generate.mjs voice --text "旁白全文" --tone narration（可选 commercial / gentle / bright / news），输出里的 Audio Path 作为 run_animation_pipeline 的 audio。',
         '可通过本地 /local/motion/* 服务创建、读取、写入与渲染动效工程；上传资产必须复制进工程后再引用。',
+        '- 用户明确要求 AIGC 素材时可直接运行：node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9 或 node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --resolution 768P --duration 5；生成的 /generated 链接会进入时间轴。',
       ]
     : mode === 'create'
     ? [
         '生成能力（已注入 AIPING_API_KEY 与 AIPING_BASE_URL 环境变量，直接运行即可）：',
+        '默认用图片/视频生成完成任务；用户本轮明确要求动效工程、模板复刻或代码动画时，直接用本机 /local/motion/* 服务创建、读取、写入与渲染 OpenMotion / HyperFrames 工程，不要声称只能切换动画模式。',
         '- 生成图片：node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9',
         '- 生成视频：node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --resolution 768P --duration 5',
         '图片可选比例：21:9 / 16:9 / 3:2 / 4:3 / 1:1 / 3:4 / 2:3 / 9:16，默认 16:9。',
@@ -461,7 +463,7 @@ export function buildRunPrompt({
         '- 动画任务同样按 grill-me 澄清会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案），一次只问一个，默认模式最多 2 问；能自己决定的不问，用户说「直接做 / 按推荐 / 你决定」就立刻按推荐值执行，不走 AIGC 分镜生成流程。',
         '- 旁白文本已经存在且片中没有旁白音频时：默认模式先问一次要不要直接生成旁白，同意后用上面的 voice 命令，把 Audio Path 作为流水线 audio；用户不要就只留字幕，不要强行转写。',
         '- 成片后改稿涉及字幕对时、换旁白或补录：有音频用本机语音模型重新转写对齐，没有音频先生成旁白再重跑流水线；不要凭感觉改字幕时间。',
-        '- 不使用 generate_image / generate_video / generate_storyboard，不声称工程已经渲染，只有真实 CLI 成功后才报告 MP4 完成。',
+        '- 默认不运行 generate_image / generate_video / generate_storyboard，只有用户明确要求 AIGC 素材时才作为跨模式补充；不声称工程已经渲染，只有真实 CLI 成功后才报告 MP4 完成。',
       ]
     : mode === 'create'
     ? [

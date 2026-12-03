@@ -44,7 +44,7 @@ DSH 的核心价值不是“工具数量多”，而是以下运行时约束：
   → 无工具调用：解析提问卡片/旧时间轴格式，完成 Turn
 ```
 
-本机 Codex、DSH、Claude Code 等 CLI 选中后接管全部对话（普通与创作），其内部工具与权限由 CLI 自己管理；本期没有把 stdout 文本猜测成 Stepframe 已审批的结构化事件。普通模式的 CLI 提示词只提供文字任务与 `onestep-mode-handoff` 协议；创作模式按引擎追加上下文与协议：AIGC 注入 `onestep-timeline` 等回写块并允许生成脚本，动画模式则注入成片契约 `stepframe-motion/v1`、本机 `/local/motion/*` 接口清单与 `onestep-motion-clip` 入轨块，并以 `ONESTEP_ALLOW_GENERATION=0` 让 `scripts/onestep-generate.mjs` fail-closed，禁止用付费生成替代动效工程。DSH 聊天凭据改用单独的 `ONESTEP_CHAT_API_KEY`。内置 Stepframe Agent 仍走下面的受控 Harness；两条路径都遵守同一份引擎白名单与分镜确认规则。
+本机 Codex、DSH、Claude Code 等 CLI 选中后接管全部对话（普通与创作），其内部工具与权限由 CLI 自己管理；本期没有把 stdout 文本猜测成 Stepframe 已审批的结构化事件。普通模式的 CLI 提示词只提供文字任务与 `onestep-mode-handoff` 协议；创作模式按引擎追加上下文与协议：AIGC 注入 `onestep-timeline` 等回写块并优先使用生成脚本，动画模式则注入成片契约 `stepframe-motion/v1`、本机 `/local/motion/*` 接口清单与 `onestep-motion-clip` 入轨块。引擎只决定默认路径：用户本轮明确点名另一条路径时（动画模式要 AIGC 素材、AIGC 模式要代码动画），本机 Agent 也能直接调用，不再以开关 fail-closed 拒绝。DSH 聊天凭据改用单独的 `ONESTEP_CHAT_API_KEY`。内置 Stepframe Agent 仍走下面的受控 Harness；两条路径都遵守同一份引擎白名单与分镜确认规则。
 
 ## 3. 模块职责
 
@@ -99,7 +99,7 @@ src/components/agent/AgentRunTrace.vue
 
 ## 5. 工具契约与副作用
 
-普通对话只开放上表中的 2 个工具；创作对话按引擎过滤工具，并在宿主执行层再次校验：
+普通对话只开放上表中的 2 个工具；创作对话让模型看到完整工具集，只按引擎调整排序（本模式工具在前），由提示词约束「默认走本模式路径，用户明确点名才跨模式」。宿主执行层不再按引擎拦截，但仍校验分镜确认、选中片段范围和项目版本：
 
 - `update_plan`：复杂任务最多 6 个阶段；简单任务不制造计划。
 - `read_project`：读取最新项目摘要和片段 ID。

@@ -35,6 +35,7 @@
               <option value="768P">768P</option>
               <option value="1080P">1080P</option>
               <option value="2K">2K</option>
+              <option value="4K">4K</option>
             </select>
           </label>
           <label class="top-field">
@@ -684,7 +685,8 @@ function setAspect(event: Event) {
 function setResolution(event: Event) {
   if (!project.value) return
   const raw = (event.target as HTMLSelectElement).value
-  const value: ProjectResolution = raw === '2K' ? '2K' : raw === '1080P' ? '1080P' : '768P'
+  const value: ProjectResolution =
+    raw === '4K' || raw === '2K' || raw === '1080P' ? raw : '768P'
   projectStore.updateProject(project.value.id, { resolution: value })
 }
 

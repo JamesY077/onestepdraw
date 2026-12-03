@@ -61,8 +61,28 @@ check('分镜：9:16 与 768P 得到竖屏尺寸', () => {
     resolution: '768P',
     shots: [{ id: 'S01', duration: 3 }],
   })
-  assert.equal(board.width, 1280)
-  assert.equal(board.height, 2276)
+  // resolution 是长边：竖屏 768P = 720×1280，和剪辑台导出、动效工程保持同一套尺寸。
+  assert.equal(board.width, 720)
+  assert.equal(board.height, 1280)
+  assert.equal(board.resolution, '768P')
+})
+
+check('分镜：默认 2K，且支持 4K 横竖屏', () => {
+  const hd = normalizeStoryboard({ shots: [{ id: 'S01', duration: 3 }] })
+  assert.equal(hd.resolution, '2K')
+  assert.deepEqual([hd.width, hd.height], [2560, 1440])
+  const uhd = normalizeStoryboard({
+    aspect_ratio: '16:9',
+    resolution: '4K',
+    shots: [{ id: 'S01', duration: 3 }],
+  })
+  assert.deepEqual([uhd.width, uhd.height], [3840, 2160])
+  const vertical = normalizeStoryboard({
+    aspect_ratio: '9:16',
+    resolution: '4K',
+    shots: [{ id: 'S01', duration: 3 }],
+  })
+  assert.deepEqual([vertical.width, vertical.height], [2160, 3840])
 })
 
 check('分镜：重复镜号与空分镜直接报错', () => {

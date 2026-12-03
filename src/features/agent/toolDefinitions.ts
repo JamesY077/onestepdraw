@@ -122,7 +122,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
           continuity: { type: 'string', description: '跨镜统一的角色/产品外观、场景、光线、色彩、镜头语言与首尾状态锚点。' },
           storyboard_text: { type: 'string', description: '完整原始分镜文本，包含全部镜号，不能用“同上”省略。' },
           aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1'] },
-          resolution: { type: 'string', enum: ['768P', '1080P', '2K'] },
+          resolution: { type: 'string', enum: ['768P', '1080P', '2K', '4K'], description: '动画工程画幅；AIGC 视频生成最高 2K，4K 会在生成时降到 2K。' },
           delivery: { type: 'string', enum: ['full', 'preview', 'batch'], description: '用户确认后希望的执行范围。' },
           shots: {
             type: 'array',
@@ -160,7 +160,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
           continuity: { type: 'string', description: '跨镜统一的角色/产品外观、场景、光线、色彩、镜头语言与首尾状态锚点。' },
           storyboard_text: { type: 'string', description: '用户确认的完整原始分镜文本，包含全部镜号，不能用“同上”省略。' },
           aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1'] },
-          resolution: { type: 'string', enum: ['768P', '1080P', '2K'] },
+          resolution: { type: 'string', enum: ['768P', '1080P', '2K', '4K'] },
           delivery: {
             type: 'string',
             enum: ['full', 'preview', 'batch'],
@@ -383,7 +383,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
           language: { type: 'string', description: '语音识别语言代码，如 zh、en；默认 auto。' },
           grade: { type: 'string', enum: ['auto', 'subtle', 'neutral_punch', 'warm_cinematic', 'none'], description: '调色预设，默认 auto（±8% 校正）。' },
           aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1'] },
-          resolution: { type: 'string', enum: ['768P', '1080P', '2K'] },
+          resolution: { type: 'string', enum: ['768P', '1080P', '2K', '4K'] },
           fps: { type: 'number', description: '帧率，默认 30。' },
           asr: { type: 'boolean', description: '是否转写；没有旁白或明确不要字幕时传 false。' },
           captions: { type: 'boolean', description: '成片是否渲染逐字字幕，默认 true；用户说「关掉字幕」时传 false（时间轴仍保留）。' },
@@ -498,16 +498,25 @@ const MOTION_TOOL_NAMES = new Set([
 ])
 const AIGC_TOOL_NAMES = new Set(['generate_image', 'generate_video', 'generate_storyboard'])
 
-/** 模式同时约束模型可见工具；宿主执行层还会再做一次同样的校验。 */
+/**
+ * 创作模式的工具集：两种引擎都能看到完整能力。
+ *
+ * 模式不是硬权限，而是默认路径：动画模式优先代码工程，AIGC 模式优先生成；
+ * 用户本轮明确点名另一条路径时（例如动画模式里要求 AIGC 出图），宿主不再拦截。
+ * 这里只调整顺序，让本模式的原生工具排在前面，降低误用概率。
+ */
 export function agentToolsForMode(
   mode: ConversationMode,
   creativeEngine: CreativeEngineMode = 'aigc',
 ): AgentToolDefinition[] {
   if (mode === 'chat') return AGENT_CHAT_NATIVE_TOOLS
-  return AGENT_NATIVE_TOOLS.filter((tool) => {
-    const name = tool.function.name
-    if (creativeEngine === 'animation') return !AIGC_TOOL_NAMES.has(name) && name !== 'open_3d'
-    return !MOTION_TOOL_NAMES.has(name)
+  const preferred = creativeEngine === 'animation'
+    ? (name: string) => !AIGC_TOOL_NAMES.has(name) && name !== 'open_3d'
+    : (name: string) => !MOTION_TOOL_NAMES.has(name)
+  return [...AGENT_NATIVE_TOOLS].sort((a, b) => {
+    const left = preferred(a.function.name) ? 0 : 1
+    const right = preferred(b.function.name) ? 0 : 1
+    return left - right
   })
 }
 
