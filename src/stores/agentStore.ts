@@ -54,8 +54,11 @@ import {
   stripAgentAnimationBlocks,
 } from '@/features/agent/clipRevision'
 import { buildTemplateStyleContract, STYLE_CONTRACT_MARK } from '@/features/template/styleContract'
+import { isRetiredImageModel } from '@/models/image'
 import { ANIMATION_PIPELINE_SOP, MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_FRAME_BLOCK_CODES, motionFrameFixPrompt } from '@/features/agent/motionCraft'
 import {
+  AGENT_IMAGE_MODEL,
+  AGENT_IMAGE_MODEL_LABEL,
   buildAgentGeneration,
   describeAgentGeneration,
   extractAgentAsk,
@@ -2332,11 +2335,23 @@ export const useAgentStore = defineStore('agent', () => {
       shot.error = undefined
       if (production) production.status = 'running'
     }
+    // 旧卡片可能记着已经下线的图片模型；原样重试只会再拿一次 404，必须回到当前默认模型。
+    const retryModel = generation.kind === 'image' && isRetiredImageModel(generation.model)
+      ? { model: AGENT_IMAGE_MODEL, modelLabel: AGENT_IMAGE_MODEL_LABEL }
+      : {}
     void runGeneration(
       conversation,
       message,
       call,
-      { ...generation, status: 'running', error: undefined, replacementError: undefined, attempt: 0, autoRetryCount: 0 },
+      {
+        ...generation,
+        ...retryModel,
+        status: 'running',
+        error: undefined,
+        replacementError: undefined,
+        attempt: 0,
+        autoRetryCount: 0,
+      },
       Boolean(shot),
     ).then((result) => {
       if (!shot || !production || !result) return
