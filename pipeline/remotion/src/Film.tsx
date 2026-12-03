@@ -34,14 +34,16 @@ function activeCue(cues: FilmCue[], time: number): FilmCue | null {
   return cues.find((cue) => time >= cue.start - 0.12 && time <= cue.end + 0.28) || null
 }
 
-/** 镜头内的缓慢推拉：不同镜头交替方向，避免整片像一张静止图。 */
+/** 镜头内的缓慢推拉：不同镜头交替方向，避免整片像一张静止图。
+ *  推拉必须在镜头内回到起点。旧版是一条单向到底的推轨，镜头末尾会把贴边内容顶出画幅
+ *  （左侧标题被切、右侧卡片没有边框）；这里改成 0→峰值→0 的正弦呼吸，横向只做几像素漂移。 */
 function cameraStyle(shot: FilmShot | null, local: number, strength: number): React.CSSProperties {
   if (!shot) return {}
-  const eased = Easing.inOut(Easing.ease)(clamp(local))
+  const wave = Math.sin(Math.PI * clamp(local))
   const direction = Number(shot.id.replace(/\D/g, '')) % 2 === 0 ? -1 : 1
-  const scale = 1 + strength * (0.02 + eased * 0.9)
-  const x = direction * strength * 620 * eased
-  const y = strength * 190 * (1 - eased)
+  const scale = 1 + strength * 0.55 * wave
+  const x = direction * strength * 70 * wave
+  const y = strength * 24 * wave
   return { transform: `scale(${scale.toFixed(4)}) translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)` }
 }
 

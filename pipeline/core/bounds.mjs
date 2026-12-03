@@ -52,9 +52,20 @@ function num(value, fallback = 0) {
 /** 把 `<rect ...>` / `<text ...>内容</text>` 按文档顺序抽出来。 */
 export function collectShapes(source) {
   const shapes = []
+  const text = String(source || '')
+  // <defs> 里的 rect 是 clipPath / pattern / mask 的几何，不是画面上的卡片。
+  // 拿它当底色卡片会把「刚好落在遮罩矩形范围内」的正文误判成越界。
+  const defsRanges = []
+  const defsRe = /<defs\b[^>]*>([\s\S]*?)<\/defs>/g
+  let defsMatch
+  while ((defsMatch = defsRe.exec(text))) {
+    defsRanges.push([defsMatch.index, defsMatch.index + defsMatch[0].length])
+  }
+  const inDefs = (index) => defsRanges.some(([start, end]) => index >= start && index < end)
   const re = /<rect\b([^>]*?)\/?>|<text\b([^>]*)>([\s\S]*?)<\/text>/g
   let match
-  while ((match = re.exec(String(source || '')))) {
+  while ((match = re.exec(text))) {
+    if (inDefs(match.index)) continue
     if (match[1] !== undefined) {
       const attrs = parseAttrs(match[1])
       if (!attrs.width || !attrs.height) continue

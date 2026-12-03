@@ -223,6 +223,10 @@ export function analyzeCompositionAesthetic(files = [], { width = 1920, height =
   const colorRoles = new Set()
   const easings = new Map()
   const remotes = new Map()
+  // SVG 组同时用 CSS transform-box: fill-box 和 GSAP 缩放/旋转时，原点会被叠加两次，
+  // 离画布原点越远偏得越多：贴右边缘的卡片整块被裁、居中的问号顶到气泡上沿。
+  const originHazards = new Map()
+  const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
   const note = (map, key, file) => {
     if (!key) return
@@ -286,6 +290,35 @@ export function analyzeCompositionAesthetic(files = [], { width = 1920, height =
     for (const match of collectMatches(content, /@import\s+(?:url\()?\s*['"]?https?:\/\/[^;'")\s]+/gi)) {
       note(remotes, match[0].slice(0, 120), filePath)
     }
+
+    for (const match of collectMatches(content, /([#.\w][^{}<>;]*)\{[^{}]*transform-box\s*:\s*fill-box[^{}]*\}/gi)) {
+      for (const raw of String(match[1] || '').split(',')) {
+        const selector = raw.trim()
+        if (!selector || selector.startsWith('@') || !/[#.\w\[]/.test(selector)) continue
+        const usage = new RegExp(`['"\`]${escapeRegExp(selector)}['"\`]`, 'g')
+        let hit
+        while ((hit = usage.exec(content))) {
+          // 同一个选择器出现在 GSAP 补间里，且补间参数带缩放/旋转。
+          const around = content.slice(hit.index, hit.index + 280)
+          if (/(?:^|[^\w])(?:scale|rotate|scaleX|scaleY|rotation)(?:[^\w]|$)/.test(around)) {
+            if (!originHazards.has(selector)) originHazards.set(selector, filePath)
+            break
+          }
+        }
+      }
+    }
+  }
+
+  if (originHazards.size) {
+    findings.push({
+      stage: 'aesthetic',
+      severity: 'error',
+      code: 'svg_transform_origin_double',
+      message: `${originHazards.size} 个 SVG 组同时用 CSS transform-box: fill-box 和 GSAP 缩放/旋转（${[...originHazards.keys()].slice(0, 3).join('、')}）：原点会被叠加两次，元素按坐标比例飞出画幅。删掉 CSS 的 transform-box/transform-origin，原点交给 GSAP，或改用 svgOrigin。`,
+      selector: [...originHazards.keys()][0],
+      sourceFile: [...originHazards.values()][0],
+      time: 0,
+    })
   }
 
   if (remotes.size) {

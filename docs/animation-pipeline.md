@@ -68,13 +68,15 @@ video-shotcraft 的分层默认值（可覆盖）：
   "recipes": ["depth-layer-moves", "karaoke-fill-sync", "flash-cut", "grain-vignette"],
   "grain": 0.05,
   "vignette": 0.22,
-  "camera": 0.09,
+  "camera": 0.06,
   "lightSweep": true,
   "flashCuts": true
 }
 ```
 
 第 4 步和第 5 步用同一份 FilmSpec，只换 `polish`，所以 A/B 对比只差动效层级。
+
+`camera` 是「镜头内推拉」的幅度：实现为 0→峰值→0 的正弦呼吸，横向只做几像素漂移。不要改成单向推轨——镜头末尾会把贴边标题/卡片顶出画幅。
 
 ### 6. 成片视觉审查
 

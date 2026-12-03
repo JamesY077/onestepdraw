@@ -11,7 +11,7 @@ export const BASE_POLISH = {
   recipes: ['remotion-base'],
   grain: 0,
   vignette: 0.08,
-  camera: 0.05,
+  camera: 0.04,
   lightSweep: false,
   flashCuts: false,
 }
@@ -21,7 +21,7 @@ export const SHOTCRAFT_POLISH = {
   recipes: ['depth-layer-moves', 'karaoke-fill-sync', 'flash-cut', 'grain-vignette'],
   grain: 0.05,
   vignette: 0.22,
-  camera: 0.09,
+  camera: 0.06,
   lightSweep: true,
   flashCuts: true,
 }

@@ -483,6 +483,24 @@ try {
   assert.equal(cleanSource.findings.length, 0)
   assert.equal(cleanSource.score, 100)
 
+  // transform-box: fill-box 与 GSAP 缩放同时出现时，原点会叠加两次；必须报 error。
+  const originClash = reviewAesthetic({
+    files: [
+      {
+        path: 'index.html',
+        content:
+          '<style>#card{transform-box:fill-box;transform-origin:50% 50%}</style>' +
+          '<script>tl.fromTo("#card", { scale: 0.82 }, { scale: 1 })</script>',
+      },
+    ],
+    width: 1920,
+    height: 1080,
+  })
+  assert.ok(
+    originClash.findings.some((item) => item.code === 'svg_transform_origin_double' && item.severity === 'error'),
+    'fill-box 与 GSAP scale 同时出现必须报 error',
+  )
+
   const messySource = reviewAesthetic({
     files: [
       {

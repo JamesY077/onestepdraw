@@ -60,6 +60,8 @@
 9. **字体必须可离线解析**：只用本机已装字体，并在 `<style>` 里用 `local()` 写 `@font-face`；不要引用 Google Fonts、cdn.jsdelivr、unpkg 等远程字体/脚本，离线机器会掉字形或直接不渲染。中文优先 `Hiragino Sans GB` / `Heiti SC`，漫画风拉丁用 `Comic Sans MS` / `Marker Felt`，不要用 PingFang（打包机不一定装）。
 10. **长标题按字数收字号**：标题超过 10 个字降到 78px 以下，超过 16 个字降到 66px 以下，并给标题框留足宽度；不要用固定 86–92px 把标题顶出遮罩或画幅。
 11. **没有音频就保持安静**：不要伪造音效或「叮」的字幕提示。
+12. **`fromTo` 要显式 `immediateRender: false`**：GSAP 的 `fromTo` 默认在时间轴创建时就把 `from` 值写上去。入场元素（爆点、光晕、闪光）若在 2 秒后才出场，第 0 秒就会先挂上一份半透明的残影——典型表现是标题后面飘着几道还没出现的爆线。在 `tl.fromTo(..., { immediateRender: false }, position)` 里关掉它。
+13. **缩放/旋转只让 GSAP 管原点**：不要给 GSAP 动的 SVG 组写 `transform-box: fill-box` + `transform-origin: 50% 50%`。GSAP 自己按 bbox 算原点，CSS 再声明一次会把原点叠加两遍，元素按「离画布原点越远偏得越多」的比例飞出去——贴着右边缘的结果卡片会整块被裁掉，居中放大的问号会顶到气泡上沿。原点需要指定时用 `svgOrigin: '1520 332'`（用户坐标），不要用 CSS 百分比。
 
 ### 3.3 自查与真实帧验证（交付前）
 
