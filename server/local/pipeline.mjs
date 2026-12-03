@@ -643,7 +643,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     return env
   }
 
-  async function renderRemotion(job, spec, name, { crf = 20 } = {}) {
+  async function renderRemotion(job, spec, name, { crf = 20, concurrency = 2, timeoutInMilliseconds = 240_000 } = {}) {
     const runtime = remotionRuntime()
     if (!runtime.installed) {
       throw new StageSkip('Remotion 渲染器未安装：开发环境运行 npm run bundle:film，打包时由 prepare:pipeline 生成')
@@ -678,10 +678,10 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         crf,
         outputLocation: outFile,
         browserExecutable: runtime.browser,
-        concurrency: 2,
+        concurrency,
         // 首次渲染要冷启动 Chromium 与媒体代理：默认 30s 在长片上会误判超时，
         // 触发「字幕与基础动画整体丢失」的降级。
-        timeoutInMilliseconds: 180_000,
+        timeoutInMilliseconds,
         logLevel: 'error',
       })
       await attachAudio(job, outFile)
@@ -712,8 +712,8 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       `--props=${propsFile}`,
       '--codec=h264',
       `--crf=${crf}`,
-      '--concurrency=2',
-      '--timeout=180000',
+      `--concurrency=${concurrency}`,
+      `--timeout=${timeoutInMilliseconds}`,
       '--log=error',
     ]
     if (runtime.browser) args.push(`--browser-executable=${runtime.browser}`)
@@ -741,7 +741,13 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     } catch (error) {
       if (error instanceof StageSkip) throw error
       job.warnings.push(`Remotion 首次渲染失败，正在重试：${String(error?.message || error).slice(0, 300)}`)
-      return renderRemotion(job, spec, name, options)
+      // 失败几乎都发生在并发抓帧（blob 帧/媒体代理）阶段：重试时降到单线程并放宽单帧超时，
+      // 比原样重跑更容易越过卡住的那一帧。
+      return renderRemotion(job, spec, name, {
+        ...options,
+        concurrency: 1,
+        timeoutInMilliseconds: 300_000,
+      })
     }
   }
 

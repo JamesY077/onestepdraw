@@ -126,24 +126,17 @@ function Caption({ cue, time, theme }: { cue: FilmCue; time: number; theme: Film
 
 function IntroCard({ spec, frame, fps }: { spec: FilmSpec; frame: number; fps: number }) {
   const enter = spring({ frame, fps, config: { damping: 18, stiffness: 130, mass: 0.7 } })
-  // 片头只在开场 1.5 秒左右露出，随后整块淡出，不能和第一镜自带标题长期叠在一起。
-  const leave = interpolate(frame, [fps * 1.3, fps * 1.7], [1, 0], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-    easing: Easing.in(Easing.cubic),
-  })
-  // 成片规范：第 0 帧就要有可读主标题，不能从全透明淡入。
-  // 退场用「整条标题带向上滑走」，不要淡出：淡出会让第一镜自带的标题
-  // 从底下透出来，和片头标题叠成两层文字。
-  const slide = -(1 - leave) * 100
-  if (leave <= 0.01) return null
+  // 片头只在开场 1.6 秒露脸，到点直接切走。
+  // 不能淡出、也不能上滑：淡出会和第二镜标题叠成两层，上滑会把标题从中间切开。
+  // 漫画分镜本来就是硬切，1.6s 的标题卡切到第一镜读起来是节奏，不是跳帧。
+  if (frame >= fps * 1.6) return null
   const rise = interpolate(enter, [0, 1], [8, 0])
   const light = isLightColor(spec.theme.background)
   // 片头标题经常比 8 个字长，固定 92px 会顶到画幅外，按字数收字号。
   const titleChars = [...String(spec.title || '')].reduce((n, c) => n + (c.charCodeAt(0) > 0x2e80 ? 1 : 0.55), 0)
   const titleSize = titleChars > 22 ? 54 : titleChars > 16 ? 64 : titleChars > 10 ? 76 : 88
   return (
-    <AbsoluteFill style={{ transform: `translateY(${slide}%)` }}>
+    <AbsoluteFill>
       {/* 片头做成一条不透明的标题带，压住第一镜自带的顶部标题，
           而不是半透明地铺在画面上——两层文字叠在一起才是「字体错位」的根源。 */}
       <div
