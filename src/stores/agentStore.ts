@@ -1207,6 +1207,13 @@ export const useAgentStore = defineStore('agent', () => {
           (Number(/(\d{1,2})/.exec(b.id)?.[1]) || 999),
       )
       const order = production.shots.map((shot) => shot.id).join(' → ')
+      // 制作单正文也保留入轨顺序：刷新后不依赖模型记忆，也不会按完成先后重排。
+      const orderLine = `入轨顺序：${order}（按故事顺序，旁白逐镜对齐）`
+      const base = (production.storyboardText || '')
+        .split('\n')
+        .filter((item) => item && !item.startsWith('入轨顺序：'))
+        .join('\n')
+      production.storyboardText = `${base}\n${orderLine}`.trim()
       message.run.plan = [
         {
           id: 'production_order',
