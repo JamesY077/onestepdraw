@@ -143,18 +143,52 @@ const proxies = [
   },
 ]
 
-function sendFile(res, filePath, statusCode = 200) {
+/**
+ * 静态文件响应：必须支持 Range。
+ * `<video>` / `<audio>` 只能 seek 到服务端声明可寻址的区间；没有 206 时 Chrome 报告
+ * `seekable=[0,0]`，带 trimStart 的素材会永远停在第 0 帧（AIGC 分格视频看起来像空白纸），
+ * 音频也无法按播放头定位。这里按 RFC 7233 返回单区间 206。
+ */
+export function sendFile(res, filePath, statusCode = 200) {
   const extension = path.extname(filePath).toLowerCase()
   const stat = fs.statSync(filePath)
   const isHtml = extension === '.html'
-
-  res.writeHead(statusCode, {
+  const headers = {
     'Content-Type': MIME_TYPES[extension] || 'application/octet-stream',
-    'Content-Length': stat.size,
     'Cache-Control': isHtml ? 'no-cache' : 'public, max-age=3600',
     'X-Content-Type-Options': 'nosniff',
-  })
+    'Accept-Ranges': 'bytes',
+  }
 
+  const rawRange = statusCode === 200 ? res.req?.headers?.range : undefined
+  const match = typeof rawRange === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(rawRange.trim()) : null
+  if (match && (match[1] || match[2])) {
+    const size = stat.size
+    let start = match[1] ? Number(match[1]) : Number.NaN
+    let end = match[2] ? Number(match[2]) : Number.NaN
+    if (!Number.isFinite(start)) {
+      // bytes=-N：取末尾 N 字节
+      start = Math.max(0, size - end)
+      end = size - 1
+    } else if (!Number.isFinite(end)) {
+      end = size - 1
+    }
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= size || start > end) {
+      res.writeHead(416, { 'Content-Range': `bytes */${size}`, ...headers })
+      res.end()
+      return
+    }
+    end = Math.min(end, size - 1)
+    res.writeHead(206, {
+      ...headers,
+      'Content-Length': end - start + 1,
+      'Content-Range': `bytes ${start}-${end}/${size}`,
+    })
+    fs.createReadStream(filePath, { start, end }).pipe(res)
+    return
+  }
+
+  res.writeHead(statusCode, { ...headers, 'Content-Length': stat.size })
   fs.createReadStream(filePath).pipe(res)
 }
 

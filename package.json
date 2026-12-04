@@ -13,6 +13,7 @@
     "test:agent-harness": "node scripts/test-agent-harness.mjs",
     "test:motion": "node scripts/test-motion.mjs",
     "test:templates": "node scripts/audit-templates.mjs",
+    "test:server": "node scripts/test-server.mjs",
     "preview": "vite preview",
     "serve": "node server/local/server.mjs",
     "start": "npm run build && npm run serve",
