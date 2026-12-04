@@ -799,6 +799,47 @@ try {
   assert.equal(store.undo(studio.id), true)
   assert.ok(studio.tracks.some((track) => track.id === sourceTrack.id))
 
+  // 拖到哪就落在哪：目标位置被占用时顺延相撞片段，而不是跳到远处空档。
+  const dropProject = store.createProject('拖拽落点测试')
+  const dropTrack = dropProject.tracks.find((track) => track.kind === 'video')
+  const firstDrop = store.appendAsset(dropProject.id, {
+    name: '前段', kind: 'image', url: 'https://img.local/drop-a.png', source: 'library',
+  }, { at: 0, duration: 5, trackId: dropTrack?.id })
+  const secondDrop = store.appendAsset(dropProject.id, {
+    name: '后段', kind: 'image', url: 'https://img.local/drop-b.png', source: 'library',
+  }, { at: 10, duration: 3, trackId: dropTrack?.id })
+  assert.ok(firstDrop && secondDrop)
+  assert.equal(dropTrack?.clips.length, 2)
+  assert.equal(store.moveClip(dropProject.id, secondDrop.id, 2), true)
+  assert.equal(secondDrop.start, 2, '拖到选定位置要直接落位')
+  assert.ok(Math.abs(firstDrop.start - 5) < 1e-6, '被占用的片段顺延到拖入片段之后')
+  assert.equal(store.undo(dropProject.id), true)
+  const restoredDrop = store.getProject(dropProject.id)
+  const restoredFirst = restoredDrop?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === firstDrop.id)
+  const restoredSecond = restoredDrop?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === secondDrop.id)
+  assert.equal(restoredSecond?.start, 10)
+  assert.equal(restoredFirst?.start, 0)
+  // 新增素材拖到占用位置：同样原位落位并顺延相撞片段，不换轨道。
+  const thirdDrop = store.appendAsset(dropProject.id, {
+    name: '插入段', kind: 'image', url: 'https://img.local/drop-c.png', source: 'library',
+  }, { at: 1, duration: 2, trackId: dropTrack?.id })
+  assert.ok(thirdDrop)
+  assert.equal(thirdDrop.start, 1)
+  const currentDropTrack = dropProject.tracks.find((track) => track.clips.some((clip) => clip.id === thirdDrop.id))
+  assert.ok(currentDropTrack, '插入的片段要留在原轨道')
+  assert.equal(currentDropTrack?.clips.length, 3, '不因占用而新建轨道')
+  const movedFirst = currentDropTrack?.clips.find((clip) => clip.id === firstDrop.id)
+  assert.ok(movedFirst && Math.abs(movedFirst.start - 3) < 1e-6, '相撞片段从拖入片段结尾继续排')
+  for (const track of dropProject.tracks) {
+    const ordered = [...track.clips].sort((a, b) => a.start - b.start)
+    for (let index = 1; index < ordered.length; index += 1) {
+      assert.ok(
+        ordered[index].start + 1e-6 >= ordered[index - 1].start + ordered[index - 1].duration,
+        '同一轨道内仍然不允许叠放',
+      )
+    }
+  }
+
   const { verifyExport } = await server.ssrLoadModule('/src/features/edit/exportVerification.ts')
   const checkProject = store.createProject('导出校验测试')
   const checkClip = store.appendAsset(checkProject.id, {

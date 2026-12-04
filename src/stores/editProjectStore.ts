@@ -142,6 +142,29 @@ function freeStartNear(
   return Math.max(0, ...others.map((clip) => clip.start + clip.duration))
 }
 
+/**
+ * 在指定位置为片段腾出空间：只推动真正与目标区间相撞的片段，
+ * 后面的片段按顺序接力后移。这样拖到哪就从哪开始，不会跳到远处的空档。
+ */
+function makeRoom(
+  track: EditTrack,
+  start: number,
+  duration: number,
+  excludeIds?: Set<string>,
+) {
+  const end = start + duration
+  let cursor = end
+  const sorted = track.clips
+    .filter((clip) => !excludeIds?.has(clip.id))
+    .sort((a, b) => a.start - b.start)
+  for (const clip of sorted) {
+    if (clip.start + clip.duration <= start + 0.001) continue
+    if (clip.start >= cursor - 0.001) break
+    clip.start = cursor
+    cursor = clip.start + clip.duration
+  }
+}
+
 function clampClipChange(
   track: EditTrack,
   clip: TimelineClip,
@@ -618,11 +641,18 @@ export const useEditProjectStore = defineStore('editProject', () => {
       ? project.tracks.find((track) => track.id === options.trackId)
       : undefined
     const fits = picked && kindFitsTrack(asset.kind, picked) ? picked : undefined
+    const hasExplicitAt = typeof options.at === 'number' && Number.isFinite(options.at)
     const start = Math.max(
       0,
-      options.at ?? (fits ? trackEnd(fits) : kindTail(project, asset.kind)),
+      Math.min(
+        MAX_PROJECT_SECONDS - duration,
+        options.at ?? (fits ? trackEnd(fits) : kindTail(project, asset.kind)),
+      ),
     )
-    // 拖到已占用的位置上时自动换一条空轨道，避免两段叠在一起。
+    if (fits && hasExplicitAt) {
+      // 拖到哪就加到哪：和现有片段相撞时先把它们顺延，而不是换一条轨道。
+      makeRoom(fits, start, duration)
+    }
     const target =
       fits && trackFreeAt(fits, start, start + duration) ? fits : undefined
     const track = target || ensureTrackFor(project, trackKindForAsset(asset.kind), start, duration)
@@ -1130,7 +1160,8 @@ export const useEditProjectStore = defineStore('editProject', () => {
     const track = project?.tracks.find((item) => item.id === trackId)
     if (!project || !track || !kindFitsTrack(clip.kind, track)) return null
     recordHistory(project)
-    const start = freeStartNear(track, clip.duration, Math.max(0, at))
+    const start = Math.max(0, Math.min(MAX_PROJECT_SECONDS - clip.duration, at))
+    makeRoom(track, start, clip.duration)
     const copy: TimelineClip = { ...clip, id: makeId('clip'), start, groupId: undefined }
     track.clips.push(copy)
     touch(project)
@@ -1147,19 +1178,22 @@ export const useEditProjectStore = defineStore('editProject', () => {
       : found.track
     if (!target || !kindFitsTrack(found.clip.kind, target)) return false
     recordHistory(project)
-    // 同一轨道禁止叠放：落到占用位置时吸附到最近空档。
-    found.clip.start = freeStartNear(
-      target,
-      found.clip.duration,
-      Math.max(0, Math.min(MAX_PROJECT_SECONDS - found.clip.duration, start)),
-      found.clip.id,
+    const nextStart = Math.max(
+      0,
+      Math.min(MAX_PROJECT_SECONDS - found.clip.duration, start),
     )
     if (target.id !== found.track.id) {
       found.track.clips = found.track.clips.filter((clip) => clip.id !== clipId)
       target.clips.push(found.clip)
+      // 先让目标轨道腾出位置，再把片段放到用户选定的时刻。
+      makeRoom(target, nextStart, found.clip.duration, new Set([clipId]))
+      found.clip.start = nextStart
       const kept = project.tracks.filter((track) => track.clips.length > 0 || track.manual)
       project.tracks = kept.length ? kept : defaultTracks()
       renumberTracks(project)
+    } else {
+      makeRoom(target, nextStart, found.clip.duration, new Set([clipId]))
+      found.clip.start = nextStart
     }
     touch(project)
     return true
@@ -1192,7 +1226,36 @@ export const useEditProjectStore = defineStore('editProject', () => {
 
   /** 多选拖动：所有片段一起平移，只记一步撤销。 */
   function moveClips(projectId: string, clipIds: string[], delta: number) {
-    nudgeClips(projectId, clipIds, delta)
+    const project = getProject(projectId)
+    if (!project || !Number.isFinite(delta) || !delta) return
+    const ids = new Set(clipIds)
+    const entries = project.tracks.flatMap((track) =>
+      track.clips.filter((clip) => ids.has(clip.id)).map((clip) => ({ track, clip })),
+    )
+    if (!entries.length) return
+    const minStart = Math.min(...entries.map((entry) => entry.clip.start))
+    const maxEnd = Math.max(...entries.map((entry) => entry.clip.start + entry.clip.duration))
+    const applied = Math.max(
+      -minStart,
+      Math.min(MAX_PROJECT_SECONDS - maxEnd, delta),
+    )
+    if (!applied) return
+    recordHistory(project)
+    const byTrack = new Map<string, typeof entries>()
+    for (const entry of entries) {
+      const list = byTrack.get(entry.track.id) || []
+      list.push(entry)
+      byTrack.set(entry.track.id, list)
+    }
+    for (const [trackId, list] of byTrack) {
+      const track = project.tracks.find((item) => item.id === trackId)
+      if (!track) continue
+      const blockStart = Math.min(...list.map((entry) => entry.clip.start + applied))
+      const blockEnd = Math.max(...list.map((entry) => entry.clip.start + entry.clip.duration + applied))
+      makeRoom(track, blockStart, blockEnd - blockStart, ids)
+    }
+    for (const { clip } of entries) clip.start += applied
+    touch(project)
   }
 
   /** 把选中的片段绑成一个组：同组片段合并显示、整组移动。 */
