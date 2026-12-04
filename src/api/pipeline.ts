@@ -3,7 +3,7 @@
  * 产物都在 generated/pipeline/<id>/ 下，通过 /local/pipeline/file 读取。
  */
 
-export type PipelineStageId = 'storyboard' | 'transcribe' | 'rough' | 'remotion' | 'polish' | 'review'
+export type PipelineStageId = 'storyboard' | 'transcribe' | 'sources' | 'rough' | 'remotion' | 'polish' | 'review'
 export type PipelineStageStatus = 'pending' | 'running' | 'done' | 'degraded' | 'skipped' | 'failed'
 
 export interface PipelineStage {
@@ -107,6 +107,10 @@ export interface AnimationPipelineShot {
   prompt?: string
   /** 动效工程 id：传了就按当前源码实时渲染这一镜，避免引用旧成片。 */
   motionId?: string
+  /** 这一镜的旁白；与 shotNarration 等价，二选一。 */
+  narration?: string
+  /** 逐句配音的真实开口时间（秒），优先于 ASR 对齐。 */
+  voiceStart?: number
 }
 
 export interface AnimationPipelineInput {
@@ -116,6 +120,11 @@ export interface AnimationPipelineInput {
   audio?: string
   /** 已知旁白文本：作为本地转写的初始提示，减少同音字错误；不参与音频合成。 */
   narration?: string
+  /**
+   * 逐镜旁白（shotId → 文本）。全部镜头都有值时才启用「配音优先」：
+   * 镜头时长按旁白句读重排，而不是让配音去迁就分镜时长。
+   */
+  shotNarration?: Record<string, string>
   language?: string
   grade?: 'auto' | 'subtle' | 'neutral_punch' | 'warm_cinematic' | 'none'
   aspect_ratio?: '16:9' | '9:16' | '1:1'

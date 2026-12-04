@@ -69,6 +69,10 @@ export function normalizeStoryboard(input = {}) {
       source,
       sourceKind,
       sourceStart: Math.max(0, toNumber(shot?.sourceStart ?? shot?.source_start, 0)),
+      /** 配音逐句生成时带回的真实开口时间；有值时优先于 ASR 对齐。 */
+      voiceStart: Number.isFinite(toNumber(shot?.voiceStart, NaN))
+        ? Math.max(0, toNumber(shot?.voiceStart, 0))
+        : undefined,
       /** 动效工程 id：指定时流水线会先按本镜时长实时渲染，避免用到旧成片。 */
       motionId: String(shot?.motionId || '').trim() || undefined,
       transition: ['flash', 'wipe', 'none'].includes(shot?.transition) ? shot.transition : undefined,

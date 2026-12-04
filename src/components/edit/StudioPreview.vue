@@ -462,12 +462,21 @@ function syncMotion(clip: TimelineClip, force = false) {
   else if (!props.playing && !player.paused) player.pause()
 }
 
+/** 片段超出素材可用长度时按比例慢放；预览和导出用同一套倍率。 */
+function clipStretch(clip: TimelineClip): number {
+  if (clip.kind !== 'video') return 1
+  const source = props.project.assets?.find((asset) => asset.id === clip.assetId)
+  const available = Number(source?.duration || 0) - Math.max(0, clip.trimStart || 0)
+  if (!Number.isFinite(available) || available <= 0.05) return 1
+  return Math.max(1, clip.duration / available)
+}
+
 function targetTime(clip: TimelineClip): number {
   // 片尾仍要显示最后一帧：Player 在精确 duration 处会渲染成空白，回退一帧。
   const frame = 1 / Math.max(1, props.project.fps || 30)
   const end = Math.max(0, clip.duration - frame)
-  const offset = Math.max(0, playhead.value - clip.start)
-  return (clip.trimStart || 0) + Math.min(end, offset)
+  const offset = Math.min(end, Math.max(0, playhead.value - clip.start))
+  return (clip.trimStart || 0) + offset / clipStretch(clip)
 }
 
 let previousActive: string[] = []
@@ -503,6 +512,10 @@ function syncMedia() {
         : null
     if (!el) continue
     el.volume = track.muted ? 0 : clipVolumeAt(clip, playhead.value - clip.start)
+    if (clip.kind === 'video') {
+      const rate = 1 / clipStretch(clip)
+      if (Math.abs(el.playbackRate - rate) > 0.001) el.playbackRate = rate
+    }
     const target = targetTime(clip)
     if (Math.abs(el.currentTime - target) > 0.24 && !el.seeking) {
       try {

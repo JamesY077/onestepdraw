@@ -53,8 +53,9 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
       MOTION_SHOT_BRIEF_REQUIREMENTS,
       '- 动手前先按 grill-me 定方向：只问会改变整支片的前提（用途/受众、成片时长与画幅、风格或模板取向、必须出现的文案/产品信息），一次只问一个，每问给 3 个具体选项并标推荐项；默认模式最多 2 问，配色、缓动、镜头数、音色这类能自己决定的不问。',
       '- 用户只给一句需求、且不问也能定方向时，直接按推荐值做完整分镜与成片；用户说「直接做 / 按推荐 / 你决定 / 别问了」立即停止追问并执行；缺旁白、配音、音乐或素材细节不影响先出片，后面可以补，不要因此停在确认前。',
+      '- 创作顺序固定为「文案 → 配音 → 动画」：先把逐镜旁白写定，再配音，最后按旁白的真实句读排画面。配音是时间基准，不要让配音去迁就分镜时长，也不要用静止帧/循环格把画面拉到旁白长度；画面不能停，配音也不能停。规范见 docs/creation-flow.md。',
       '- 旁白文本已经存在（用户上传后转写、你自己写的分镜文案、模板自带文案）且片中没有旁白音频时：默认模式先用一张 ask 卡问「要不要直接生成旁白」，选项「生成旁白（推荐）/ 只留字幕不生成 / 我自己录音后上传」；完全模式按推荐音色直接生成，不再问。',
-      '- 用户同意后用 generate_voiceover，旁白文本按原句传入；tone 按内容选（纪录片/品牌片 narration 或 gentle，广告口播 commercial，儿童或轻快内容 bright），返回的 path 直接作为 run_animation_pipeline 的 audio。用户不要旁白时不要调用任何语音模型，也不要为了字幕强行转写，按分镜时长生成兜底字幕。',
+      '- 用户同意后用 generate_voiceover，旁白文本按原句传入；tone 按内容选（纪录片/品牌片 narration 或 gentle，广告口播 commercial，儿童或轻快内容 bright），返回的 path 直接作为 run_animation_pipeline 的 audio。逐镜旁白同时用 shotNarration 传入，流水线会按真实句读重排镜头时长。用户不要旁白时不要调用任何语音模型，也不要为了字幕强行转写，按分镜时长生成兜底字幕。',
       '- 成片后改稿只要涉及字幕对时、换旁白、补录或重新配音：有音频就用本机语音模型重新转写对齐，没有音频就先按上面的方式生成旁白再重跑流水线；不要凭感觉改字幕时间，也不要把「没有音轨」当成已完成。',
       '- 用户在主画面点选的元素会带上「所属模块 + 画面位置 + selector + 源码行号 + 原文片段」。有这些信息时直接用 write_motion_project 的 mode=patch 改那一小段，不要再 read_motion_project 整份重读；确实缺上下文时，用 query 或 offset/limit 只补读目标附近 1-2 段。',
       '- 用 read_motion_project 读取工程：大工程不要一次要全量，传 offset/limit 分页，或用 query 按关键字定位要改的行；写回小改动用 write_motion_project 的 mode=patch（find/replace），只有新建或大改才用 replace 写最小骨架、append 分块补全（最后一块 final=true）。不要因为源码长就声称“无法读取/被截断”，按分页继续读即可。',
@@ -197,7 +198,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - read_motion_project / write_motion_project：读取并写回工程源码。read 支持 offset/limit 分页和 query 关键字定位，工具结果过长只会返回带 truncated 标记的预览，不会给你半截 JSON；小改动一律用 write 的 mode=patch 替换原文，不要为了改一句文案重写整份文件。用户点选元素时上下文已带所属模块、画面位置、源码行号和原文片段：优先直接 patch，禁止再把整份工程读一遍。图片使用 <img src="assets/..."> 或 data-var-src 绑定，不把 Logo 交给 generate_image。
 - review_motion_project：收尾检查。用官方 HyperFrames check 复查字体、安全区、元素重叠/过近、对比度与运行时错误；同时跑通用审美体检（字体族/字号档位/正文下限、源码配色数量、缓动数量、远程资源、画面色簇与强调色面积，规范见 pipeline/core/aesthetic-spec.json），并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白。按问题修改对应元素，不重写整份工程。
 - render_motion_project：把单镜工程渲染成 MP4 素材，用于检查或给流水线当输入；它本身不是整片交付。
-- run_animation_pipeline：整片必须走这条六阶段流水线（分镜 → 语音转写 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效 → 成片视觉审查）。提交全部镜头、时长、素材路径与字幕文案，并把你已知的旁白全文放进 narration（只用于校正同音字，不改时间戳）；返回 final.mp4、逐字稿、EDL、自检与视觉审查报告。视觉审查会复核文字错位、图像扭曲、黑边与空帧，发现问题自动裁黑边或收紧字号重渲一次；回复里要转述审查分数与未解决项。逐镜渲染完成后不要直接宣布完成，必须再跑流水线；AIGC 镜头也作为素材进入同一条链。
+- run_animation_pipeline：整片必须走这条流水线（分镜 → 语音转写与旁白对齐 → 按旁白时长准备画面 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效 → 成片视觉审查）。提交时用 shotNarration 传逐镜旁白；有逐句开口时间就传 voiceStart，配音优先，画面跟着旁白走。提交全部镜头、时长、素材路径与字幕文案，并把你已知的旁白全文放进 narration（只用于校正同音字，不改时间戳）；返回 final.mp4、逐字稿、EDL、自检与视觉审查报告。视觉审查会复核文字错位、图像扭曲、黑边与空帧，发现问题自动裁黑边或收紧字号重渲一次；回复里要转述审查分数与未解决项。逐镜渲染完成后不要直接宣布完成，必须再跑流水线；AIGC 镜头也作为素材进入同一条链。
 - generate_voiceover：用户同意后，用账号内语音模型把旁白文本合成音频，返回本地 path 与 /generated 链接；宿主会自动加入时间轴音频轨，run_animation_pipeline 可省略 audio（显式传入时以参数为准）。注意它是付费合成，未得到同意不得调用。
 - 用户点选片段后仍然保留 list_motion_templates / read_motion_template / render_motion_project / run_animation_pipeline：换风格、补旁白、重出成片都直接做，不要以“当前只能改这一小段”为由拒绝。
 - read_project / edit_timeline / update_plan / open_voice：通用项目、剪辑、规划与配音能力。上下文已有「当前任务计划」时，从第一个未完成步骤继续，不要重建计划。

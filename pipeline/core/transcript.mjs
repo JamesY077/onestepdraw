@@ -291,10 +291,12 @@ export function readAsrJson(file) {
  */
 export function findMidWordCuts(shots, words) {
   if (!words?.length) return []
+  // 标点 token 的时间是「停顿」而不是发音；切在标点里正是句读处，不算切在字中间。
+  const spoken = words.filter((word) => /[\p{L}\p{N}]/u.test(String(word?.text || '')))
   const issues = []
   for (const shot of shots.slice(1)) {
     const cut = shot.start
-    const hit = words.find((word) => cut > word.start + 0.02 && cut < word.end - 0.02)
+    const hit = spoken.find((word) => cut > word.start + 0.02 && cut < word.end - 0.02)
     if (hit) issues.push({ at: Number(cut.toFixed(3)), word: hit.text, shotId: shot.id })
   }
   return issues

@@ -340,35 +340,58 @@ export function coverFilter(width, height) {
 /**
  * 裁一段并烤进调色与 30ms 音频淡入淡出。
  * `-ss` 放在 `-i` 前，长素材也是常数级寻址。
+ *
+ * 配音优先规则（见 docs/creation-flow.md）：
+ * - 镜头时长由旁白决定；素材短于镜头时用慢放补足，绝不 clone 尾帧。
+ * - 超过 2.4 秒的镜头叠加极慢横移，避免漫画格停在原地。
  */
 export async function cutSegment({
   input,
   output,
   start = 0,
   duration,
+  sourceDuration = 0,
   width = 1920,
   height = 1080,
   fps = 30,
   grade = '',
   mute = false,
+  drift = true,
   ffmpeg = 'ffmpeg',
   hasAudio = true,
 }) {
   fs.mkdirSync(path.dirname(output), { recursive: true })
+  const safeDuration = Math.max(0.2, Number(duration) || 0.2)
+  const available = Number(sourceDuration) > 0
+    ? Math.max(0.05, Number(sourceDuration) - Math.max(0, Number(start) || 0))
+    : 0
+  // 慢放倍率：素材比镜头短时把整段动画铺满镜头，画面始终在动。
+  const stretch = available > 0 ? Math.max(1, safeDuration / available) : 1
+  const smooth = stretch > 1.01 ? `setpts=PTS*${stretch.toFixed(6)}` : ''
   const filters = [coverFilter(width, height)]
+  // 先慢放再横移，横移的 t 才是成片时间，长镜头全程都有位移。
+  if (smooth) filters.push(smooth)
+  // 极慢横移：6% 的余量在整段里从左移到右，长镜头也不会出现静止帧。
+  if (drift && safeDuration > 2.4) {
+    const wide = Math.round(width * 1.06)
+    const tall = Math.round(height * 1.06)
+    filters.push(
+      `scale=${wide}:${tall}:force_original_aspect_ratio=increase,` +
+      `crop=${width}:${height}:x='(iw-ow)*min(1,t/${safeDuration.toFixed(3)})':y='(ih-oh)/2'`,
+    )
+  }
+  filters.push(`trim=duration=${safeDuration.toFixed(3)},setpts=PTS-STARTPTS`)
   if (grade) filters.push(grade)
-  // 素材比镜头短时补尾帧，保证每一段都正好等于分镜时长，拼接不漂移。
-  filters.push(`tpad=stop_mode=clone:stop_duration=${Math.max(0.2, duration).toFixed(3)}`)
-  const fadeOutStart = Math.max(0, duration - 0.03)
+  const fadeOutStart = Math.max(0, safeDuration - 0.03)
   const useSilence = !mute && !hasAudio
   const args = ['-y', '-hide_banner', '-nostats', '-loglevel', 'error']
   // 输入顺序必须固定：0 是画面，1 是补的静音（如果需要）。
   args.push('-ss', start.toFixed(3), '-i', input)
   if (useSilence) {
-    args.push('-f', 'lavfi', '-t', duration.toFixed(3), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000')
+    args.push('-f', 'lavfi', '-t', safeDuration.toFixed(3), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000')
   }
   args.push(
-    '-t', duration.toFixed(3),
+    '-t', safeDuration.toFixed(3),
     '-vf', filters.join(','),
     '-r', String(fps),
     '-pix_fmt', 'yuv420p',
@@ -380,7 +403,7 @@ export async function cutSegment({
     args.push(
       '-map', '0:v:0',
       '-map', useSilence ? '1:a:0' : '0:a:0',
-      '-af', `apad=whole_dur=${duration.toFixed(3)},afade=t=in:st=0:d=0.03,afade=t=out:st=${fadeOutStart.toFixed(3)}:d=0.03`,
+      '-af', `apad=whole_dur=${safeDuration.toFixed(3)},afade=t=in:st=0:d=0.03,afade=t=out:st=${fadeOutStart.toFixed(3)}:d=0.03`,
       '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-ar', '48000',
     )
   }

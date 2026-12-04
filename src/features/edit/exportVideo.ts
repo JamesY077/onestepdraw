@@ -168,8 +168,18 @@ interface FrameSource {
   kind: 'video' | 'image'
   sink?: CanvasSink
   image?: CanvasImageSource
+  /** 素材原始时长（秒）；片段比素材长时按比例慢放，绝不冻结最后一帧。 */
+  sourceDuration?: number
   /** 位图或 blob URL，导出结束后释放。 */
   dispose?: () => void
+}
+
+/** 片段超出素材可用长度时返回慢放倍率（≥1），否则 1。 */
+export function clipStretch(clip: TimelineClip, sourceDuration: number): number {
+  const offset = Math.max(0, clip.trimStart || 0)
+  const available = Number(sourceDuration) - offset
+  if (!Number.isFinite(available) || available <= 0.05) return 1
+  return Math.max(1, clip.duration / available)
 }
 
 async function loadImage(url: string): Promise<{ image: CanvasImageSource; dispose: () => void } | null> {
@@ -200,7 +210,7 @@ async function buildFrameSources(
 ): Promise<FrameSource[]> {
   const { ALL_FORMATS, BlobSource, CanvasSink, Input } = await loadBunny()
   const sources: FrameSource[] = []
-  const sinkCache = new Map<string, Promise<CanvasSink | null>>()
+  const sinkCache = new Map<string, Promise<{ sink: CanvasSink; duration: number } | null>>()
   const bitmapCache = new Map<string, Promise<{ image: CanvasImageSource; dispose: () => void } | null>>()
 
   for (const track of project.tracks) {
@@ -225,15 +235,18 @@ async function buildFrameSources(
             const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS })
             const videoTrack = await input.getPrimaryVideoTrack()
             if (!videoTrack) return null
-            return new CanvasSink(videoTrack, { width, height, fit: 'contain', poolSize: 2 })
+            return {
+              sink: new CanvasSink(videoTrack, { width, height, fit: 'contain', poolSize: 2 }),
+              duration: await input.computeDuration().catch(() => 0),
+            }
           } catch {
             return null
           }
         })()
         sinkCache.set(clip.url, task)
       }
-      const sink = await task
-      if (sink) sources.push({ clip, kind: 'video', sink })
+      const loaded = await task
+      if (loaded) sources.push({ clip, kind: 'video', sink: loaded.sink, sourceDuration: loaded.duration })
     }
   }
   const loadedIds = new Set(sources.map((source) => source.clip.id))
@@ -282,7 +295,9 @@ async function drawFrame(
       continue
     }
     if (source.kind === 'video' && source.sink) {
-      const local = (source.clip.trimStart || 0) + Math.max(0, time - source.clip.start)
+      // 片段比素材长时按比例慢放；素材尾帧绝不复制成静止画面。
+      const stretch = clipStretch(source.clip, source.sourceDuration || 0)
+      const local = (source.clip.trimStart || 0) + Math.max(0, time - source.clip.start) / stretch
       const wrapped = await source.sink.getCanvas(local)
       if (!wrapped) continue
       ctx.globalAlpha = alpha

@@ -41,6 +41,7 @@ import { buildEdl, edlIssues, mapOutputToSource } from '../../pipeline/core/edl.
 import { buildFilmSpec, BASE_POLISH, SHOTCRAFT_POLISH } from '../../pipeline/core/film.mjs'
 import { normalizeStoryboard, fallbackCues } from '../../pipeline/core/storyboard.mjs'
 import { correctWithNarration, findMidWordCuts, parseAsrJson } from '../../pipeline/core/transcript.mjs'
+import { alignShotsToNarration, narrationTotalDuration } from '../../pipeline/core/align.mjs'
 import { reviewVisual } from '../../pipeline/core/visual.mjs'
 import { bundledBrowserPath, bundledToolPath } from './motion.mjs'
 
@@ -63,7 +64,8 @@ const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 
 export const PIPELINE_STAGES = [
   { id: 'storyboard', name: '分镜规划（HyperFrames）' },
-  { id: 'transcribe', name: '语音转写' },
+  { id: 'transcribe', name: '语音转写与旁白对齐' },
+  { id: 'sources', name: '按旁白时长准备画面' },
   { id: 'rough', name: '自动粗剪与调色（video-use）' },
   { id: 'remotion', name: '字幕与基础动画（Remotion）' },
   { id: 'polish', name: '动效与质感优化（video-shotcraft）' },
@@ -74,6 +76,21 @@ const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi'])
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.bmp'])
 
 const safeId = (value) => (/^pipe_[A-Za-z0-9-]{6,40}$/.test(String(value || '')) ? String(value) : '')
+
+/**
+ * 配音优先：只有每一镜都拿到旁白文案时才启用，避免老请求被误改时长。
+ * 文案来源优先级：shotNarration[id] → body.shots[i].narration → shot.narration。
+ */
+function narrationLinesFor(body, storyboard) {
+  const lines = (storyboard?.shots || []).map((shot, index) => {
+    const direct = body?.shotNarration?.[shot.id] ?? body?.narrationLines?.[shot.id]
+    const fromShot = Array.isArray(body?.shots)
+      ? body.shots.find((item) => String(item?.id || '') === shot.id)?.narration
+      : ''
+    return String(direct ?? fromShot ?? shot.narration ?? '').trim()
+  })
+  return lines.length && lines.every(Boolean) ? lines : null
+}
 const round = (value) => Number(Number(value).toFixed(3))
 const nowIso = () => new Date().toISOString()
 
@@ -377,7 +394,8 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     const started = await fetch(`${base}/local/motion/render`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id, end: Math.max(1, Number(seconds) || 0) }),
+      // seconds <= 0 时渲染工程完整时长：慢放/裁剪交给粗剪，避免工程尾部静止帧。
+      body: JSON.stringify(Number(seconds) > 0 ? { id, end: Math.max(1, Number(seconds)) } : { id }),
       signal: AbortSignal.timeout(60_000),
     }).then((response) => response.json())
     if (!started?.ok || !started.jobId) throw new Error(started?.error || '动效渲染未启动')
@@ -411,17 +429,12 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
 
     const shots = []
     for (const shot of storyboard.shots) {
-      let source = shot.source
-      if (shot.motionId) {
-        // 动效工程必须以「此刻的源码」出片：旧成片和当前 index.html 可能已经不是同一版，
-        // 直接引用历史 mp4 会把上一轮的排版问题带进新成片。
-        try {
-          const fresh = await renderMotionClip(job, shot.motionId, shot.duration)
-          if (fresh) source = fresh
-        } catch (error) {
-          job.warnings.push(`${shot.id} 动效实时渲染失败，改用给定素材：${error?.message || error}`)
-        }
+      // 动效工程不在这里渲染：配音对齐后时长会变，等 sources 阶段按最终时长渲染。
+      if (shot.motionId && !shot.source) {
+        shots.push({ ...shot, source: '', sourceKind: shot.sourceKind || 'motion' })
+        continue
       }
+      const source = shot.source
       if (!source) {
         shots.push({ ...shot, source: '', sourceKind: 'none' })
         continue
@@ -476,16 +489,24 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       const raw = path.join(audioDir, 'voice-raw.wav')
       await extractAudio(source, raw, { ffmpeg: ffmpegBin() })
       const bed = path.join(audioDir, 'timeline.wav')
+      const voiceFirst = !!narrationLinesFor(body, storyboard)
+      const info = await probeMedia(raw, { ffprobe: ffprobeBin() }).catch(() => null)
+      // 配音优先：保留旁白自然长度，镜头时长随后由 ASR 对齐结果决定。
+      const length = voiceFirst
+        ? Math.max(0.5, info?.duration || storyboard.duration)
+        : storyboard.duration
+      const trimArgs = voiceFirst
+        ? ['-af', 'anull']
+        : ['-t', storyboard.duration.toFixed(3), '-af', `apad=whole_dur=${storyboard.duration.toFixed(3)}`]
       await run(ffmpegBin(), [
         '-y', '-hide_banner', '-nostats', '-loglevel', 'error',
         '-i', raw,
-        '-t', storyboard.duration.toFixed(3),
-        '-af', `apad=whole_dur=${storyboard.duration.toFixed(3)}`,
+        ...trimArgs,
         '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le',
         bed,
       ])
       hasSpeech = true
-      return { bed, hasSpeech, segments: [bed] }
+      return { bed, hasSpeech, segments: [bed], duration: length }
     }
 
     for (const shot of storyboard.shots) {
@@ -587,6 +608,28 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       job.cues = parsed.cues.length ? parsed.cues : fallbackCues(job.storyboard)
       job.outputs.transcript = 'transcript.json'
       fs.writeFileSync(path.join(jobDir(job.id), 'transcript.json'), JSON.stringify(parsed, null, 2))
+      // 配音优先：ASR 一出来就把镜头切点改到真实句读上，后续动效按新时长渲染。
+      let alignNote = ''
+      const lines = narrationLinesFor(body, job.storyboard)
+      if (lines) {
+        const lastWordEnd = parsed.words.reduce((max, word) => Math.max(max, Number(word.end) || 0), 0)
+        const total = narrationTotalDuration({
+          audioDuration: audio.duration,
+          lastWordEnd,
+          tail: 0.55,
+        })
+        const aligned = alignShotsToNarration(job.storyboard.shots, lines, parsed.words, { totalDuration: total })
+        if (aligned.applied) {
+          job.storyboard.shots = aligned.shots
+          job.storyboard.duration = aligned.duration
+          job.edl = buildEdl(job.storyboard, { grade: String(body.grade || 'auto') })
+          fs.writeFileSync(path.join(jobDir(job.id), 'storyboard.json'), JSON.stringify(job.storyboard, null, 2))
+          fs.writeFileSync(path.join(jobDir(job.id), 'edl.json'), JSON.stringify(job.edl, null, 2))
+          alignNote = ` · 旁白对齐 ${aligned.shots.length} 镜（相似度 ${Math.round((aligned.similarity || 0) * 100)}%）`
+        } else {
+          job.warnings.push(`旁白对齐失败：${aligned.reason}；沿用分镜时长`)
+        }
+      }
       job.outputs.subtitles = writeSrt(job, job.cues)
       const midWordCuts = findMidWordCuts(job.storyboard.shots, parsed.words)
       if (midWordCuts.length) {
@@ -596,7 +639,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       }
       done({
         status: 'done',
-        detail: `${parsed.cues.length} 条字幕 · ${parsed.words.length} 个词 · ${Math.round((Date.now() - started) / 1000)}s`,
+        detail: `${parsed.cues.length} 条字幕 · ${parsed.words.length} 个词 · ${Math.round((Date.now() - started) / 1000)}s${alignNote}`,
       })
     } catch (error) {
       job.cues = fallbackCues(job.storyboard)
@@ -611,6 +654,41 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     const name = 'subtitles.srt'
     fs.writeFileSync(path.join(jobDir(job.id), name), cuesToSrt(cues), 'utf8')
     return name
+  }
+
+  /**
+   * 配音对齐之后才渲染动效：时长由旁白决定，动效按当前源码完整出片，
+   * 多余的时长在粗剪里用慢放/裁剪消化，不用静止帧补。
+   */
+  async function stageSources(job) {
+    const done = beginStage(job, 'sources')
+    let rendered = 0
+    const failed = []
+    for (const shot of job.storyboard.shots) {
+      if (!shot.motionId) continue
+      if (shot.source && Number(shot.sourceDuration) > 0) continue
+      try {
+        const fresh = await renderMotionClip(job, shot.motionId, 0)
+        if (!fresh) throw new Error('动效渲染没有返回文件')
+        const info = await probeMedia(fresh, { ffprobe: ffprobeBin() }).catch(() => null)
+        if (!info?.duration) throw new Error('动效产物无法解码')
+        shot.source = fresh
+        shot.sourceKind = 'video'
+        shot.sourceDuration = info.duration
+        shot.sourceHasAudio = !!info.hasAudio
+        rendered += 1
+      } catch (error) {
+        failed.push(shot.id)
+        job.warnings.push(`${shot.id} 动效实时渲染失败：${error?.message || error}`)
+      }
+    }
+    job.edl = buildEdl(job.storyboard, { grade: String(job.request?.grade || 'auto') })
+    fs.writeFileSync(path.join(jobDir(job.id), 'storyboard.json'), JSON.stringify(job.storyboard, null, 2))
+    fs.writeFileSync(path.join(jobDir(job.id), 'edl.json'), JSON.stringify(job.edl, null, 2))
+    done({
+      status: failed.length ? 'degraded' : 'done',
+      detail: rendered ? `${rendered} 个动效按旁白时长出片` : '无需重新渲染动效',
+    })
   }
 
   async function stageRough(job) {
@@ -671,6 +749,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         output: clip,
         start: shot.sourceStart || 0,
         duration: shot.duration,
+        sourceDuration: shot.sourceDuration || 0,
         width: storyboard.width,
         height: storyboard.height,
         fps: storyboard.fps,
@@ -1088,6 +1167,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     try {
       await stageStoryboard(job, body)
       await stageTranscribe(job, body)
+      await stageSources(job)
       await stageRough(job)
       await stageRemotion(job, body)
       await stagePolish(job, body)

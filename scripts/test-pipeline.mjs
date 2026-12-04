@@ -29,6 +29,7 @@ import {
 import { fallbackCues, normalizeStoryboard, splitWordsWithTiming } from '../pipeline/core/storyboard.mjs'
 import { reviewSourceBounds } from '../pipeline/core/bounds.mjs'
 import { findMidWordCuts, joinTokens, normalizeCjkPunctuation, parseAsrJson, splitLongCues } from '../pipeline/core/transcript.mjs'
+import { alignShotsToNarration, matchNarrationTimes, narrationTotalDuration } from '../pipeline/core/align.mjs'
 import { run } from '../pipeline/core/media.mjs'
 
 let checks = 0
@@ -164,6 +165,17 @@ check('语音：切点落在字中间会被报告', () => {
   const issues = findMidWordCuts(board.shots, parsed.words)
   assert.equal(issues.length, 1)
   assert.equal(issues[0].shotId, 'S02')
+})
+
+check('语音：切在标点停顿里不算切在字中间', () => {
+  const board = normalizeStoryboard({
+    shots: [{ id: 'S01', duration: 2 }, { id: 'S02', duration: 2 }],
+  })
+  const issues = findMidWordCuts(board.shots, [
+    { text: '。', start: 1.9, end: 2.1 },
+    { text: '下', start: 2.2, end: 2.4 },
+  ])
+  assert.equal(issues.length, 0)
 })
 
 check('语音：整段旁白按句读与时长切成多条字幕', () => {
@@ -465,6 +477,65 @@ if (ffmpeg && fs.existsSync(ffmpeg)) {
     assert.equal(unrelated.correction.applied, false)
   })
 }
+
+// ---------- 配音优先对齐 ----------
+check('配音优先：句读对齐把切点放到下一句开口前，且不切在上一句最后一个字之前', () => {
+  const lines = ['第一句话先说清楚。', '第二句话再接上。', '最后收个尾。']
+  const words = []
+  const timings = [
+    [0.2, 2.4], [2.8, 4.6], [5.2, 6.4],
+  ]
+  lines.forEach((line, index) => {
+    const chars = [...line.replace(/[，。！？；：、,.!?;:…—·"'“”‘’（）()【】\[\]《》<>~～|/\\-\s]/g, '')]
+    const [start, end] = timings[index]
+    const span = (end - start) / chars.length
+    chars.forEach((ch, charIndex) => {
+      words.push({ text: ch, start: start + span * charIndex, end: start + span * (charIndex + 1) })
+    })
+  })
+  const match = matchNarrationTimes(lines, words)
+  assert.ok(match && match.times.length === 3)
+  assert.ok(match.similarity > 0.9)
+  const aligned = alignShotsToNarration(lines.map((_, index) => ({ id: `S0${index + 1}` })), lines, words, { totalDuration: 7 })
+  assert.equal(aligned.applied, true)
+  assert.equal(aligned.shots[0].start, 0)
+  assert.ok(aligned.shots[0].end <= 2.8, '第一刀要在第二句开口前')
+  assert.ok(aligned.shots[0].end >= 2.4 + 0.05, '第一刀不能早于第一句最后一个字')
+  assert.ok(Math.abs(aligned.shots[2].end - 7) < 0.01, '末镜要覆盖到音轨结尾')
+})
+
+check('配音优先：逐句 voiceStart 优先于 ASR 时间', () => {
+  const lines = ['甲句。', '乙句。']
+  const words = [
+    { text: '甲', start: 3.0, end: 3.4 }, { text: '句', start: 3.4, end: 3.8 },
+    { text: '乙', start: 4.2, end: 4.6 }, { text: '句', start: 4.6, end: 5.0 },
+  ]
+  const shots = [
+    { id: 'S01', voiceStart: 0.1 },
+    { id: 'S02', voiceStart: 4.0 },
+  ]
+  const aligned = alignShotsToNarration(shots, lines, words, { totalDuration: 5.2 })
+  assert.equal(aligned.applied, true)
+  assert.equal(aligned.shots[0].start, 0)
+  assert.ok(Math.abs(aligned.shots[0].end - 3.94) < 0.02, '切点贴住逐句真实开口，不用 ASR 的 4.2')
+})
+
+check('配音优先：成片总时长等于旁白音轨，不被 ASR 末字撑长', () => {
+  assert.equal(narrationTotalDuration({ audioDuration: 44.97, lastWordEnd: 44.97 }), 44.97)
+  assert.equal(narrationTotalDuration({ audioDuration: 0, lastWordEnd: 3.2 }), 3.75)
+})
+
+check('配音优先：相似度太低时不改时长，只报原因', () => {
+  const result = alignShotsToNarration(
+    [{ id: 'S01' }, { id: 'S02' }],
+    ['完全不同的两句话。', '第二句也不一样。'],
+    [{ text: '毫', start: 0, end: 0.2 }, { text: '无', start: 0.2, end: 0.4 }, { text: '关', start: 0.4, end: 0.6 }, { text: '系', start: 0.6, end: 0.8 }],
+    { totalDuration: 4 },
+  )
+  assert.equal(result.applied, false)
+  assert.ok(result.reason, '失败要给出可读原因')
+  assert.equal(result.shots.length, 2, '失败时不改动镜头')
+})
 
 // ---------- 可选集成 ----------
 const integration = process.argv.includes('--integration')

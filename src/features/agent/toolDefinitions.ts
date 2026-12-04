@@ -354,7 +354,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'run_animation_pipeline',
-      description: '把已确认分镜送进动画成片流水线：分镜规划（HyperFrames）→ 语音转写（本机语音模型）→ 自动粗剪与调色（video-use）→ 字幕与基础动画（Remotion）→ 动效优化（video-shotcraft）→ 成片视觉审查（文字错位/图像扭曲/黑边/空帧）。逐镜若来自动效工程，传 motionId 让流水线按当前源码重新渲染，别引用旧成片；captions:false 关闭字幕，intro:false 去掉片头标题带。一次提交全部镜头，宿主顺序执行并返回 final.mp4、逐字稿、EDL、自检与视觉审查报告；不要再用单镜渲染冒充整片交付。',
+      description: '把已确认分镜送进动画成片流水线。创作顺序固定为「文案 → 配音 → 动画」：先有逐镜旁白，再配音，最后画面跟着旁白走。流水线阶段：分镜规划（HyperFrames）→ 语音转写与旁白对齐（本机语音模型，按句读回写镜头时长）→ 按旁白时长准备画面 → 自动粗剪与调色（video-use）→ 字幕与基础动画（Remotion）→ 动效优化（video-shotcraft）→ 成片视觉审查。逐镜旁白用 shotNarration 传入（全部镜头都有值时才启用配音优先）；逐镜若来自动效工程，传 motionId 让流水线按当前源码重新渲染，别引用旧成片；captions:false 关闭字幕，intro:false 去掉片头标题带。一次提交全部镜头，宿主顺序执行并返回 final.mp4、逐字稿、EDL、自检与视觉审查报告；不要再用单镜渲染冒充整片交付。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -383,11 +383,17 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
                   type: 'string',
                   description: '该镜来自哪个动效工程（如 motion_abc123）。传了它，流水线会按当前源码实时渲染这一镜；不要同时传旧的成片 mp4 路径。',
                 },
+                narration: { type: 'string', description: '这一镜的旁白；也可以用顶层 shotNarration 传。' },
+                voiceStart: { type: 'number', description: '逐句配音里这一镜的真实开口时间（秒）。有值时优先于 ASR 对齐。' },
               },
             },
           },
           audio: { type: 'string', description: '整片旁白音频路径或地址；不传则按每镜素材的音轨拼接。' },
           narration: { type: 'string', description: '旁白全文（或本片必须出现的专有名词/术语）。作为本地转写初始提示，纠正同音字（洞察/动差、榜单/绑单），不参与音频合成。有旁白文本时尽量传。' },
+          shotNarration: {
+            type: 'object',
+            description: '逐镜旁白（shotId → 文本）。全部镜头都有值时才启用「配音优先」：镜头时长按旁白句读重排，画面跟着旁白走。',
+          },
           language: { type: 'string', description: '语音识别语言代码，如 zh、en；默认 auto。' },
           grade: { type: 'string', enum: ['auto', 'subtle', 'neutral_punch', 'warm_cinematic', 'none'], description: '调色预设，默认 auto（±8% 校正）。' },
           aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1'] },

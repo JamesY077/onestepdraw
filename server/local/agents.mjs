@@ -446,7 +446,7 @@ export function buildRunPrompt({
     ? [
         '动画能力：使用本机 HyperFrames 工程与 CLI；旁白语音合成可用。',
         '默认不要把 Logo 复刻或代码动画改写成 Seedream/MiniMax 生成；只有用户本轮明确要求 AIGC 出图/生成视频时，才运行下面的生成脚本，并在回复里说明这是按用户要求补的 AIGC 素材。',
-        '旁白已获用户同意时：node scripts/onestep-generate.mjs voice --text "旁白全文" --tone narration（可选 commercial / gentle / bright / news），输出里的 Audio Path 作为 run_animation_pipeline 的 audio。',
+        '旁白已获用户同意时：node scripts/onestep-generate.mjs voice --text "旁白全文" --tone narration（可选 commercial / gentle / bright / news），输出里的 Audio Path 作为 run_animation_pipeline 的 audio；逐镜旁白用 shotNarration 传入，流水线按真实句读重排镜头。',
         '- 用户明确要求 AIGC 素材时可直接运行：node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9 或 node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --resolution 768P --duration 5；生成的 /generated 链接会进入时间轴。',
         '动效工程走本地服务；上传资产必须复制进工程 assets/ 后再引用：',
         ...motionRuntimeLines,
@@ -476,7 +476,8 @@ export function buildRunPrompt({
         '- 有 OpenMotion 模板 ID 时先读取模板资料，创建独立工程，再导入用户素材并写回完整 HyperFrames HTML。',
         '- 换风格、换模板或用户中途改方向时，用 list_motion_templates / read_motion_template 先检索模板库再重建；选中片段时这些工具仍然可用，不要声称“没有模板检索工具”。',
         '- 动画任务同样按 grill-me 澄清会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案），一次只问一个，默认模式最多 2 问；能自己决定的不问，用户说「直接做 / 按推荐 / 你决定」就立刻按推荐值执行，不走 AIGC 分镜生成流程。',
-        '- 旁白文本已经存在且片中没有旁白音频时：默认模式先问一次要不要直接生成旁白，同意后用上面的 voice 命令，把 Audio Path 作为流水线 audio；用户不要就只留字幕，不要强行转写。',
+        '- 创作顺序固定为「文案 → 配音 → 动画」：先写定逐镜旁白，再配音，最后按旁白真实句读排画面。配音是时间基准，不要让配音迁就分镜时长，也不要用静止帧/循环格把画面拉长；画面不能停，配音也不能停。规范见 docs/creation-flow.md。',
+        '- 旁白文本已经存在且片中没有旁白音频时：默认模式先问一次要不要直接生成旁白，同意后用上面的 voice 命令，把 Audio Path 作为流水线 audio；逐镜旁白放进 shotNarration（全部镜头都有值才启用配音优先）。用户不要就只留字幕，不要强行转写。',
         '- 成片后改稿涉及字幕对时、换旁白或补录：有音频用本机语音模型重新转写对齐，没有音频先生成旁白再重跑流水线；不要凭感觉改字幕时间。',
         '- 默认不运行 generate_image / generate_video / generate_storyboard，只有用户明确要求 AIGC 素材时才作为跨模式补充；不声称工程已经渲染，只有真实 CLI 成功后才报告 MP4 完成。',
       ]

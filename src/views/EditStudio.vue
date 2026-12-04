@@ -166,14 +166,17 @@
             还没有素材。对话里生成的图片 / 视频 / 配音会自动出现在这里。
           </p>
 
-          <button
+          <div
             v-for="asset in project.assets"
             :key="asset.id"
-            type="button"
             class="rail-asset"
+            :class="{ active: previewAssetId === asset.id }"
             draggable="true"
-            :title="`${asset.name} · 拖动到轨道或点击加到末尾`"
-            @click="addAssetToEnd(asset.id)"
+            role="button"
+            tabindex="0"
+            :title="`${asset.name} · 点击在主画面预览`"
+            @click="openAssetPreview(asset.id)"
+            @keydown.enter="openAssetPreview(asset.id)"
             @dragstart="startAssetDrag($event, asset.id)"
           >
             <span class="rail-asset-thumb">
@@ -184,7 +187,23 @@
               <strong>{{ asset.name }}</strong>
               <small>{{ asset.kind === 'video' ? '视频' : asset.kind === 'image' ? '图片' : asset.kind === 'animation' ? '代码动画' : asset.kind === 'motion' ? '动效工程' : '音频' }}<template v-if="asset.duration"> · {{ asset.duration.toFixed(1) }}s</template></small>
             </span>
-          </button>
+            <span class="rail-asset-actions">
+              <button
+                type="button"
+                class="rail-asset-action"
+                :title="`把「${asset.name}」加入轨道`"
+                @click.stop="addAssetToEnd(asset.id)"
+                @keydown.enter.stop="addAssetToEnd(asset.id)"
+              >＋</button>
+              <button
+                type="button"
+                class="rail-asset-action rail-asset-action--danger"
+                :title="`删除素材「${asset.name}」`"
+                @click.stop="deleteAsset(asset.id)"
+                @keydown.enter.stop="deleteAsset(asset.id)"
+              >×</button>
+            </span>
+          </div>
         </div>
       </aside>
 
@@ -223,6 +242,12 @@
               @seek="seek"
               @select-motion-elements="handleMotionElementSelect"
               @edit-motion-element="handleMotionElementEdit"
+            />
+            <AssetPreview
+              v-if="previewAsset"
+              :asset="previewAsset"
+              @close="previewAssetId = ''"
+              @add="addAssetFromPreview"
             />
           </div>
           <StoryboardPanel
@@ -407,6 +432,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } fro
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '@/components/agent/BrandMark.vue'
 import StudioPreview from '@/components/edit/StudioPreview.vue'
+import AssetPreview from '@/components/edit/AssetPreview.vue'
 import StoryboardPanel from '@/components/edit/StoryboardPanel.vue'
 import TimelineTracks from '@/components/edit/TimelineTracks.vue'
 import StudioChat from '@/components/edit/StudioChat.vue'
@@ -525,6 +551,42 @@ const SHORTCUT_GROUPS = [
 
 const projectId = computed(() => String(route.params.id || ''))
 const project = computed(() => projectStore.getProject(projectId.value))
+/** 素材库点选后先在这里预览，确认后再由用户点「加入轨道」。 */
+const previewAssetId = ref('')
+const previewAsset = computed(() => project.value?.assets.find((item) => item.id === previewAssetId.value) || null)
+
+function openAssetPreview(assetId: string) {
+  if (!project.value?.assets.some((item) => item.id === assetId)) return
+  previewAssetId.value = assetId
+}
+
+function addAssetFromPreview(assetId: string) {
+  addAssetToEnd(assetId)
+  previewAssetId.value = ''
+}
+
+async function deleteAsset(assetId: string) {
+  if (!project.value) return
+  const asset = project.value.assets.find((item) => item.id === assetId)
+  if (!asset) return
+  const usage = projectStore.assetUsageCount(project.value, assetId)
+  const confirmed = await confirmDialog({
+    title: '删除素材',
+    message: usage
+      ? `「${asset.name}」还在时间轴上用了 ${usage} 段，删除会一起移除这些片段。原始文件不受影响。`
+      : `从素材库移除「${asset.name}」？原始文件不受影响。`,
+    confirmText: '删除',
+    danger: true,
+  })
+  if (!confirmed) return
+  if (projectStore.removeAsset(project.value.id, assetId)) {
+    if (previewAssetId.value === assetId) previewAssetId.value = ''
+    const alive = new Set(project.value.tracks.flatMap((track) => track.clips.map((clip) => clip.id)))
+    selectedClipIds.value = selectedClipIds.value.filter((id) => alive.has(id))
+    if (selectedClipId.value && !alive.has(selectedClipId.value)) selectedClipId.value = ''
+    showToast(usage ? `已删除素材和 ${usage} 段片段` : '已从素材库删除')
+  }
+}
 /**
  * 项目是二级页面：/edit 由列表页负责选项目，
  * 直接进来只有带 id 的地址才会打开项目，不再自动跳最近项目。
@@ -744,6 +806,11 @@ function tick(timestamp: number) {
 
 watch(previewTab, (tab) => {
   if (tab === 'storyboard') playing.value = false
+})
+
+// 切换项目时关掉素材预览，避免白色 iframe 残留。
+watch(projectId, () => {
+  previewAssetId.value = ''
 })
 
 watch(playing, (value) => {
@@ -2313,6 +2380,49 @@ onBeforeUnmount(() => {
   background: var(--sf-surface);
 }
 
+.rail-asset.active {
+  border-color: color-mix(in srgb, var(--sf-terra) 45%, transparent);
+  background: var(--sf-surface);
+}
+
+.rail-asset-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.rail-asset:hover .rail-asset-actions,
+.rail-asset.active .rail-asset-actions,
+.rail-asset:focus-within .rail-asset-actions {
+  opacity: 1;
+}
+
+.rail-asset-action {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 5px;
+  background: var(--sf-surface);
+  color: var(--sf-ink-2);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rail-asset-action:hover {
+  border-color: color-mix(in srgb, var(--sf-terra) 50%, transparent);
+  color: var(--sf-terra-strong);
+}
+
+.rail-asset-action--danger:hover {
+  border-color: #d05353;
+  color: #c33;
+}
+
 .rail-asset-thumb {
   display: inline-flex;
   align-items: center;
@@ -2404,6 +2514,7 @@ onBeforeUnmount(() => {
 }
 
 .preview-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;

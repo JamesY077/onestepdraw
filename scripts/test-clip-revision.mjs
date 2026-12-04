@@ -840,6 +840,28 @@ try {
     }
   }
 
+  // 删除素材：素材库条目和引用它的片段一起移除，撤销能一起恢复。
+  const removeProject = store.createProject('素材删除测试')
+  const removeClip = store.appendAsset(removeProject.id, {
+    name: '待删素材', kind: 'video', url: 'https://vid.local/remove.mp4', source: 'library',
+  }, { at: 0, duration: 4 })
+  assert.ok(removeClip?.assetId)
+  assert.equal(store.assetUsageCount(removeProject, removeClip.assetId), 1)
+  assert.equal(store.removeAsset(removeProject.id, removeClip.assetId), true)
+  assert.equal(store.getProject(removeProject.id)?.assets.length, 0, '素材条目要移除')
+  assert.equal(
+    store.getProject(removeProject.id)?.tracks.flatMap((track) => track.clips).length,
+    0,
+    '引用该素材的片段要一起移除',
+  )
+  assert.equal(store.undo(removeProject.id), true)
+  assert.equal(store.getProject(removeProject.id)?.assets.length, 1, '撤销要恢复素材')
+  assert.equal(
+    store.getProject(removeProject.id)?.tracks.flatMap((track) => track.clips).length,
+    1,
+    '撤销要恢复片段',
+  )
+
   const { verifyExport } = await server.ssrLoadModule('/src/features/edit/exportVerification.ts')
   const checkProject = store.createProject('导出校验测试')
   const checkClip = store.appendAsset(checkProject.id, {
@@ -1102,6 +1124,13 @@ try {
     align: 'right',
   })
   assert.equal(tinyMenu?.maxWidth, '296px', '窗口比菜单还窄时按视口宽度收边')
+
+  // 配音优先：素材比镜头短时按比例慢放，导出/预览都不冻结尾帧。
+  const { clipStretch } = await server.ssrLoadModule('/src/features/edit/exportVideo.ts')
+  assert.equal(clipStretch({ kind: 'video', duration: 2.9, trimStart: 2.2 }, 5.167), 1)
+  assert.ok(Math.abs(clipStretch({ kind: 'video', duration: 8.08, trimStart: 0 }, 5.167) - 1.5636) < 0.01)
+  assert.ok(Math.abs(clipStretch({ kind: 'video', duration: 6.26, trimStart: 0.6 }, 5.167) - 1.37) < 0.02)
+  assert.equal(clipStretch({ kind: 'video', duration: 6.26 }, 0), 1)
 
   console.log('✓ 对话路由、固定目标回写、GIF 工厂模板/预览/Skill 与原素材优先级测试通过')
 } finally {

@@ -712,6 +712,38 @@ export const useEditProjectStore = defineStore('editProject', () => {
     return appendAsset(projectId, asset, { trackId })
   }
 
+  /**
+   * 删除素材：素材库里的条目和引用它的片段一起移除，避免留下打不开的空片段。
+   * 原始文件仍在磁盘/远端，删除只影响这个剪辑项目。
+   */
+  function removeAsset(projectId: string, assetId: string): boolean {
+    const project = getProject(projectId)
+    const asset = project?.assets.find((item) => item.id === assetId)
+    if (!project || !asset) return false
+    recordHistory(project)
+    project.assets = project.assets.filter((item) => item.id !== assetId)
+    for (const track of project.tracks) {
+      track.clips = track.clips.filter(
+        (clip) => clip.assetId !== assetId && !(clip.assetId == null && clip.url === asset.url),
+      )
+    }
+    touch(project)
+    return true
+  }
+
+  /** 这个素材当前在时间轴上有几段，用于删除前提示。 */
+  function assetUsageCount(project: EditProject, assetId: string): number {
+    const asset = project.assets.find((item) => item.id === assetId)
+    let count = 0
+    for (const track of project.tracks) {
+      for (const clip of track.clips) {
+        if (clip.assetId === assetId) count += 1
+        else if (clip.assetId == null && asset && clip.url === asset.url) count += 1
+      }
+    }
+    return count
+  }
+
   function findClip(project: EditProject, clipId: string): { track: EditTrack; clip: TimelineClip } | null {
     for (const track of project.tracks) {
       const clip = track.clips.find((item) => item.id === clipId)
@@ -1549,6 +1581,8 @@ export const useEditProjectStore = defineStore('editProject', () => {
     hasAssetUrl,
     addAssetOnly,
     addAssetToTrack,
+    removeAsset,
+    assetUsageCount,
     updateClip,
     updateClipKeyframes,
     addCaption,

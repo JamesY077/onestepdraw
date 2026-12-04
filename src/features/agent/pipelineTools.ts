@@ -35,12 +35,22 @@ function normalizeShots(value: unknown) {
     transition: ['flash', 'wipe', 'none'].includes(raw?.transition) ? raw.transition : undefined,
     prompt: raw?.prompt ? String(raw.prompt).slice(0, 1200) : undefined,
     motionId: /^motion_[a-z0-9]+$/i.test(String(raw?.motionId || '')) ? String(raw.motionId) : undefined,
+    narration: raw?.narration ? String(raw.narration).slice(0, 400) : undefined,
+    voiceStart: Number.isFinite(Number(raw?.voiceStart)) ? Math.max(0, Number(raw.voiceStart)) : undefined,
   }))
 }
 
 export function pipelineInputFromArgs(args: Record<string, unknown>): AnimationPipelineInput {
   const shots = normalizeShots(args.shots)
   if (!shots.length) throw new Error('run_animation_pipeline 需要至少 1 个镜头（shots）。')
+  // 逐镜旁白：显式 shotNarration 优先，其次 shots[i].narration。
+  const explicitNarration = (args.shotNarration || args.shot_narration) as Record<string, unknown> | undefined
+  const shotNarration: Record<string, string> = {}
+  for (const shot of shots) {
+    const fromMap = explicitNarration?.[shot.id]
+    const text = String(fromMap ?? shot.narration ?? '').trim()
+    if (text) shotNarration[shot.id] = text
+  }
   const polish = args.polish && typeof args.polish === 'object' ? (args.polish as any) : undefined
   const review = args.review && typeof args.review === 'object' ? (args.review as any) : undefined
   return {
@@ -49,6 +59,7 @@ export function pipelineInputFromArgs(args: Record<string, unknown>): AnimationP
     shots,
     audio: args.audio ? String(args.audio) : undefined,
     narration: args.narration ? String(args.narration).slice(0, 600) : undefined,
+    shotNarration: Object.keys(shotNarration).length ? shotNarration : undefined,
     language: args.language ? String(args.language) : undefined,
     grade: ['auto', 'subtle', 'neutral_punch', 'warm_cinematic', 'none'].includes(String(args.grade))
       ? (args.grade as AnimationPipelineInput['grade'])
