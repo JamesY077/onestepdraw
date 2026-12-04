@@ -16,9 +16,60 @@ function loadBunny(): Promise<MediaBunny> {
   return bunnyPromise
 }
 
+export type ExportFormat = 'mp4' | 'mov' | 'webm'
+
+export interface ExportFormatInfo {
+  id: ExportFormat
+  /** 下拉框里的短标签。 */
+  label: string
+  /** 完整说明，用于 title 与导出结果。 */
+  description: string
+  extension: string
+  mime: string
+  videoCodec: 'avc' | 'vp9'
+  audioCodec: 'aac' | 'opus'
+}
+
+/** 默认 MP4：兼容性最好；MOV 给剪辑软件，WebM 给网页。 */
+export const EXPORT_FORMATS: ExportFormatInfo[] = [
+  {
+    id: 'mp4',
+    label: 'MP4',
+    description: 'MP4 · H.264 + AAC（默认，兼容性最好）',
+    extension: 'mp4',
+    mime: 'video/mp4',
+    videoCodec: 'avc',
+    audioCodec: 'aac',
+  },
+  {
+    id: 'mov',
+    label: 'MOV',
+    description: 'MOV · QuickTime · H.264 + AAC（适合 Final Cut / Premiere）',
+    extension: 'mov',
+    mime: 'video/quicktime',
+    videoCodec: 'avc',
+    audioCodec: 'aac',
+  },
+  {
+    id: 'webm',
+    label: 'WebM',
+    description: 'WebM · VP9 + Opus（体积小，适合网页播放）',
+    extension: 'webm',
+    mime: 'video/webm',
+    videoCodec: 'vp9',
+    audioCodec: 'opus',
+  },
+]
+
+export function exportFormatInfo(format: ExportFormat = 'mp4'): ExportFormatInfo {
+  return EXPORT_FORMATS.find((item) => item.id === format) || EXPORT_FORMATS[0]
+}
+
 export interface ExportOptions {
   onProgress?: (ratio: number, note: string) => void
   signal?: AbortSignal
+  /** 默认 mp4。 */
+  format?: ExportFormat
 }
 
 export interface ExportResult {
@@ -28,6 +79,9 @@ export interface ExportResult {
   duration: number
   /** 音频混流失败时为 false，视频仍然可用。 */
   hasAudio: boolean
+  format: ExportFormat
+  mime: string
+  extension: string
 }
 
 const SAMPLE_RATE = 48000
@@ -469,8 +523,15 @@ export async function exportProjectVideo(
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
     throw new Error('当前浏览器不支持 WebCodecs，无法在本地导出视频')
   }
-  const supported = await (await loadBunny()).canEncode('avc')
-  if (!supported) throw new Error('当前浏览器没有可用的 H.264 编码器，无法导出 MP4')
+  const info = exportFormatInfo(options.format)
+  const bunny = await loadBunny()
+  if (!(await bunny.canEncode(info.videoCodec))) {
+    const codecName = info.videoCodec === 'avc' ? 'H.264' : 'VP9'
+    throw new Error(`当前浏览器没有可用的 ${codecName} 编码器，无法导出 ${info.label}`)
+  }
+  if (info.audioCodec === 'opus' && !(await bunny.canEncode('opus'))) {
+    throw new Error('当前浏览器没有可用的 Opus 编码器，无法导出 WebM')
+  }
 
   const exportProject = await materializeMotionClips(project, options)
   const duration = Math.max(1, projectDuration(exportProject))
@@ -498,12 +559,17 @@ export async function exportProjectVideo(
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw new Error('无法创建导出画布')
 
-  const { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output } = await loadBunny()
+  const { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, MovOutputFormat, Output, WebMOutputFormat } = await loadBunny()
   const target = new BufferTarget()
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target })
+  const container = info.id === 'webm'
+    ? new WebMOutputFormat()
+    : info.id === 'mov'
+      ? new MovOutputFormat({ fastStart: 'in-memory' })
+      : new Mp4OutputFormat({ fastStart: 'in-memory' })
+  const output = new Output({ format: container, target })
   const bitrate = Math.round(width * height * fps * 0.14)
   const videoSource = new CanvasSource(canvas, {
-    codec: 'avc',
+    codec: info.videoCodec,
     bitrate: Math.max(2_000_000, Math.min(64_000_000, bitrate)),
     keyFrameInterval: 1,
   })
@@ -511,7 +577,7 @@ export async function exportProjectVideo(
 
   let audioSource: AudioBufferSource | null = null
   if (mixed) {
-    audioSource = new AudioBufferSource({ codec: 'aac', bitrate: 192_000 })
+    audioSource = new AudioBufferSource({ codec: info.audioCodec, bitrate: 192_000 })
     output.addAudioTrack(audioSource)
   }
 
@@ -529,7 +595,7 @@ export async function exportProjectVideo(
         }
       }
       if (audioSource && mixed) await audioSource.add(mixed)
-      options.onProgress?.(0.97, '封装 MP4')
+      options.onProgress?.(0.97, `封装 ${info.label}`)
       await output.finalize()
     } catch (error) {
       await output.cancel().catch(() => {})
@@ -540,11 +606,14 @@ export async function exportProjectVideo(
     if (!buffer) throw new Error('导出失败：没有拿到视频数据')
     options.onProgress?.(1, '完成')
     return {
-      blob: new Blob([buffer], { type: 'video/mp4' }),
+      blob: new Blob([buffer], { type: info.mime }),
       width,
       height,
       duration,
       hasAudio: !!mixed,
+      format: info.id,
+      mime: info.mime,
+      extension: info.extension,
     }
   } finally {
     // 取消或失败时也要放掉位图和 blob URL，否则连续导出会越积越多。

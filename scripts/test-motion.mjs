@@ -76,6 +76,12 @@ try {
   assert.deepEqual(motionDimensions({ aspectRatio: '9:16', resolution: '1080P' }), { width: 1080, height: 1920 })
   // 导出尺寸按同一套短边档位换算：1080P 的 16:9 出 1920×1080，竖屏出 1080×1920。
   const { exportOutputSize } = await vite.ssrLoadModule('/src/features/edit/exportVideo.ts')
+  const { EXPORT_FORMATS, exportFormatInfo } = await vite.ssrLoadModule('/src/features/edit/exportVideo.ts')
+  assert.deepEqual(EXPORT_FORMATS.map((item) => item.id), ['mp4', 'mov', 'webm'], '默认 MP4，并提供 MOV / WebM')
+  assert.equal(exportFormatInfo().id, 'mp4', '不传格式时必须回落到 MP4')
+  assert.equal(exportFormatInfo('mov').mime, 'video/quicktime')
+  assert.equal(exportFormatInfo('webm').mime, 'video/webm')
+  assert.equal(exportFormatInfo('webm').extension, 'webm')
   assert.deepEqual(exportOutputSize({ aspectRatio: '16:9', resolution: '1080P' }), { width: 1920, height: 1080 })
   assert.deepEqual(exportOutputSize({ aspectRatio: '9:16', resolution: '1080P' }), { width: 1080, height: 1920 })
   assert.deepEqual(exportOutputSize({ aspectRatio: '16:9', resolution: '768P' }), { width: 1366, height: 768 })

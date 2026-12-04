@@ -48,8 +48,14 @@
             </select>
           </label>
           <button type="button" class="top-action json" @click="versionsOpen = true">版本</button>
-          <button type="button" class="top-action json" @click="exportProject">导出工程</button>
-          <button type="button" class="top-action export" :disabled="exporting" @click="startExport">
+          <button type="button" class="top-action json" title="导出工程文件（JSON，可重新导入继续编辑），不是成片" @click="exportProject">工程 JSON</button>
+          <label class="top-field export-format" :title="exportFormatInfo(exportFormat).description">
+            <span>格式</span>
+            <select :value="exportFormat" :disabled="exporting" @change="setExportFormat">
+              <option v-for="item in EXPORT_FORMATS" :key="item.id" :value="item.id">{{ item.label }}</option>
+            </select>
+          </label>
+          <button type="button" class="top-action export" :disabled="exporting" :title="exportFormatInfo(exportFormat).description" @click="startExport">
             {{ exporting ? `导出 ${Math.round(exportRatio * 100)}%` : '导出视频' }}
           </button>
         </template>
@@ -371,7 +377,7 @@
 
     <div v-if="exporting" class="export-panel" role="status">
       <div class="export-head">
-        <strong>正在导出 MP4</strong>
+        <strong>正在导出 {{ exportFormatInfo(exportFormat).label }}</strong>
         <span>{{ exportNote }}</span>
       </div>
       <div class="export-bar"><i :style="{ width: `${Math.round(exportRatio * 100)}%` }" /></div>
@@ -428,7 +434,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '@/components/agent/BrandMark.vue'
 import StudioPreview from '@/components/edit/StudioPreview.vue'
@@ -453,7 +459,13 @@ import {
   removeMotionElement,
   renameMotionElementText,
 } from '@/features/edit/motionSourceEdit'
-import { exportProjectVideo, inspectExportedVideo } from '@/features/edit/exportVideo'
+import {
+  EXPORT_FORMATS,
+  exportFormatInfo,
+  exportProjectVideo,
+  inspectExportedVideo,
+  type ExportFormat,
+} from '@/features/edit/exportVideo'
 import { summarizeIssues, verifyExport, type ExportActual, type ExportIssue } from '@/features/edit/exportVerification'
 import { confirmDialog } from '@/features/ui/dialog'
 import { consumeTemplatesFlash, describeTemplatesFlash } from '@/features/template/navigation'
@@ -487,6 +499,7 @@ const mainRef = ref<HTMLElement | null>(null)
 const timelineRef = ref<HTMLElement | null>(null)
 const CHAT_WIDTH_KEY = 'onestep_studio_chat_width_v1'
 const TIMELINE_HEIGHT_KEY = 'onestep_studio_timeline_height_v1'
+const EXPORT_FORMAT_KEY = 'onestep_studio_export_format_v1'
 const TIMELINE_MIN_HEIGHT = 150
 const chatWidth = ref(readChatWidth())
 const timelineHeight = ref(readTimelineHeight())
@@ -510,8 +523,20 @@ const exporting = ref(false)
 const exportIssues = ref<ExportIssue[]>([])
 const exportRatio = ref(0)
 const exportNote = ref('准备素材')
+const exportFormat = ref<ExportFormat>(readExportFormat())
 let exportAbort: AbortController | null = null
 let toastTimer: number | null = null
+
+function readExportFormat(): ExportFormat {
+  const saved = localStorage.getItem(EXPORT_FORMAT_KEY)
+  return EXPORT_FORMATS.some((item) => item.id === saved) ? (saved as ExportFormat) : 'mp4'
+}
+
+function setExportFormat(event: Event) {
+  const value = (event.target as HTMLSelectElement).value as ExportFormat
+  exportFormat.value = EXPORT_FORMATS.some((item) => item.id === value) ? value : 'mp4'
+  localStorage.setItem(EXPORT_FORMAT_KEY, exportFormat.value)
+}
 
 const SHORTCUT_GROUPS = [
   {
@@ -1442,17 +1467,33 @@ async function startExport() {
   playing.value = false
   // 导出使用「点击导出那一刻」的项目快照：导出过程中再改时间轴，
   // 不会混进这一版文件；结果始终对应一个确定的版本。
-  const projectValue = structuredClone(toRaw(project.value)) as typeof project.value
+  // 注意：项目对象里混着 Vue 的响应式 Proxy，structuredClone 会抛
+  // DataCloneError（点击后毫无反应）。项目本身可 JSON 序列化（落地也走 JSON），
+  // 所以用 JSON 深拷贝拿一份纯数据。
+  const projectValue = JSON.parse(JSON.stringify(project.value)) as typeof project.value
+  const format = exportFormatInfo(exportFormat.value)
   const revision = projectStore.revisionOf(projectValue.id)
   const controller = new AbortController()
   exportAbort = controller
   exporting.value = true
   exportRatio.value = 0
-  exportNote.value = '读取素材'
+  exportNote.value = `读取素材 · ${format.label}`
   exportIssues.value = []
+  const motionCount = new Set(
+    projectValue.tracks
+      .flatMap((track) => track.clips)
+      .filter((clip) => clip.kind === 'motion')
+      .map((clip) => clip.motionId),
+  ).size
+  showToast(
+    motionCount
+      ? `开始导出 ${format.label} · 先渲染 ${motionCount} 个动效，可能需要几分钟`
+      : `开始导出 ${format.label}`,
+  )
   try {
     const result = await exportProjectVideo(projectValue, {
       signal: controller.signal,
+      format: exportFormat.value,
       onProgress: (ratio, note) => {
         exportRatio.value = ratio
         exportNote.value = note
@@ -1483,14 +1524,14 @@ async function startExport() {
     exportIssues.value = issues
     const link = document.createElement('a')
     link.href = URL.createObjectURL(result.blob)
-    link.download = `${projectValue.name || 'onestep'}.mp4`
+    link.download = `${projectValue.name || 'onestep'}.${result.extension}`
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(link.href), 4000)
     const size = result.blob.size < 1024 * 1024
       ? `${Math.round(result.blob.size / 1024)}KB`
       : `${(result.blob.size / 1024 / 1024).toFixed(1)}MB`
     showToast(
-      `已导出 ${result.width}×${result.height} · ${size}${result.hasAudio ? '' : ' · 无音轨'} · v${revision} · ${summarizeIssues(issues)}`,
+      `已导出 ${result.width}×${result.height} · ${size} · ${format.label}${result.hasAudio ? '' : ' · 无音轨'} · v${revision} · ${summarizeIssues(issues)}`,
     )
   } catch (error) {
     if ((error as DOMException)?.name === 'AbortError') showToast('已取消导出')
@@ -2097,6 +2138,11 @@ onBeforeUnmount(() => {
   font-family: inherit;
   font-size: 10.5px;
   outline: none;
+}
+
+.top-field.export-format select {
+  min-width: 56px;
+  font-weight: 600;
 }
 
 .top-action {
