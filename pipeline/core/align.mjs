@@ -141,8 +141,12 @@ export function applyNarrationTiming(shots, match, {
   let cursor = 0
   for (let index = 0; index < list.length - 1; index += 1) {
     // 切点尽量贴着下一句开口，且不能早于上一句最后一个字。
+    // 下一镜带逐句 voiceStart 时，以配音真实开口为准；ASR 在句尾/静音处
+    // 偶发的时间戳漂移（例如最后一句全挤在同一秒）不能把切点推后。
     const speechEnd = Number(match?.ends?.[index]) || times[index]
-    const cut = Math.max(cursor + minShot, times[index + 1] - preRoll, speechEnd + 0.06)
+    const nextHasVoiceStart = Number.isFinite(Number(list[index + 1]?.voiceStart))
+    const speechGuard = nextHasVoiceStart ? 0 : speechEnd + 0.06
+    const cut = Math.max(cursor + minShot, times[index + 1] - preRoll, speechGuard)
     boundaries.push(Math.min(cut, total))
     cursor = boundaries[boundaries.length - 1]
   }

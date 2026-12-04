@@ -29,7 +29,7 @@ import {
 import { fallbackCues, normalizeStoryboard, splitWordsWithTiming } from '../pipeline/core/storyboard.mjs'
 import { reviewSourceBounds } from '../pipeline/core/bounds.mjs'
 import { findMidWordCuts, joinTokens, normalizeCjkPunctuation, parseAsrJson, splitLongCues } from '../pipeline/core/transcript.mjs'
-import { alignShotsToNarration, matchNarrationTimes, narrationTotalDuration } from '../pipeline/core/align.mjs'
+import { alignShotsToNarration, applyNarrationTiming, matchNarrationTimes, narrationTotalDuration } from '../pipeline/core/align.mjs'
 import { run } from '../pipeline/core/media.mjs'
 
 let checks = 0
@@ -518,6 +518,22 @@ check('配音优先：逐句 voiceStart 优先于 ASR 时间', () => {
   assert.equal(aligned.applied, true)
   assert.equal(aligned.shots[0].start, 0)
   assert.ok(Math.abs(aligned.shots[0].end - 3.94) < 0.02, '切点贴住逐句真实开口，不用 ASR 的 4.2')
+})
+
+check('配音优先：ASR 句尾漂移时，逐句 voiceStart 仍决定切点', () => {
+  const shots = [
+    { id: 'S11', voiceStart: 48.913 },
+    { id: 'S12', voiceStart: 52.599 },
+  ]
+  const words = [
+    { text: '选', start: 49.0, end: 49.3 }, { text: '模', start: 49.3, end: 49.6 },
+    { text: '型', start: 49.6, end: 49.9 }, { text: '合', start: 55.0, end: 55.3 },
+    { text: '上', start: 55.3, end: 55.6 },
+  ]
+  const match = matchNarrationTimes(['选模型。', '合上。'], words)
+  const aligned = applyNarrationTiming(shots, match, { totalDuration: 57.8 })
+  assert.equal(aligned.shots[1].start, 52.539, '第二镜必须从真实 voiceStart 前 0.06s 开始')
+  assert.ok(aligned.shots[1].duration > 5, '末镜不能被 ASR 漂移压到两秒多')
 })
 
 check('配音优先：成片总时长等于旁白音轨，不被 ASR 末字撑长', () => {

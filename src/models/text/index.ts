@@ -29,6 +29,7 @@ export const textModelModules: TextModelModule[] = [
   { id: 'Kimi-K3', displayName: 'Kimi-K3', enableThinking: null, supportsVision: true },
   { id: 'Kimi-K2.7-Code', displayName: 'Kimi-K2.7-Code', enableThinking: null, supportsVision: true },
   { id: 'MiniMax-M3', displayName: 'MiniMax-M3', enableThinking: null, supportsVision: true },
+  { id: 'MiniMax-M4', displayName: 'MiniMax-M4', enableThinking: null, supportsVision: false },
   { id: 'Doubao-Seed-2.1-turbo', displayName: 'Doubao-Seed-2.1-turbo', enableThinking: false, supportsVision: true },
   { id: 'Doubao-Seed-2.1-pro', displayName: 'Doubao-Seed-2.1-pro', enableThinking: false, supportsVision: true },
 ]
