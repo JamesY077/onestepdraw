@@ -131,6 +131,7 @@ const progressStyle = computed(() => {
 })
 
 const progressLabel = computed(() => {
+  if (props.generation.queued) return '账号生成并发已满，正在排队等待名额'
   const progress = props.generation.progress
   if (typeof progress === 'number') return `${Math.round(progress)}%`
   return props.generation.kind === 'video' ? '正在排队 / 渲染，通常需要 1-5 分钟' : '正在生成，通常需要 20-60 秒'

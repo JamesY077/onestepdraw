@@ -110,9 +110,20 @@ export function setAccountGenerationLimit(limit: number): number {
   return next
 }
 
-/** 所有 Agent 生成入口共享账号级并发槽位，不局限于单个制作单。 */
-export async function withAccountGenerationSlot<T>(worker: () => Promise<T>): Promise<T> {
+/**
+ * 所有 Agent 生成入口共享账号级并发槽位，不局限于单个制作单。
+ * onQueue 只在真正需要等待时触发一次，调用方可以用它把卡片切到「排队中」。
+ */
+export async function withAccountGenerationSlot<T>(
+  worker: () => Promise<T>,
+  onQueue?: () => void,
+): Promise<T> {
+  let queuedNoticeSent = false
   while (activeAccountGenerations >= accountGenerationLimit) {
+    if (!queuedNoticeSent) {
+      queuedNoticeSent = true
+      onQueue?.()
+    }
     await new Promise<void>((resolve) => accountGenerationWaiters.push(resolve))
   }
   activeAccountGenerations += 1

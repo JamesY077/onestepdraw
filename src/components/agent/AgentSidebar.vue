@@ -20,6 +20,16 @@
       <kbd>⌘K</kbd>
     </button>
 
+    <p
+      v-if="agentStore.runningConversationCount || agentStore.queuedConversationCount"
+      class="concurrency-note"
+      role="status"
+    >
+      <i class="state-dot" aria-hidden="true" />
+      并行 {{ agentStore.runningConversationCount }}/{{ AGENT_CONVERSATION_CONCURRENCY }}
+      <span v-if="agentStore.queuedConversationCount"> · 排队 {{ agentStore.queuedConversationCount }}</span>
+    </p>
+
     <label class="search-box">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
         <circle cx="11" cy="11" r="6.2" />
@@ -39,6 +49,21 @@
           :class="{ active: conversation.id === activeId }"
           @click="$emit('select', conversation.id)"
         >
+          <span
+            v-if="agentStore.isConversationStreaming(conversation.id)"
+            class="conversation-state is-running"
+            title="正在执行"
+            aria-label="正在执行"
+          >
+            <i class="state-dot" aria-hidden="true" />
+          </span>
+          <span
+            v-else-if="agentStore.isConversationQueued(conversation.id)"
+            class="conversation-state is-queued"
+            :title="`排队中，第 ${agentStore.conversationQueuePosition(conversation.id)} 位`"
+          >
+            排队
+          </span>
           <span class="conversation-title">{{ conversation.title || '新对话' }}</span>
           <span
             class="delete-button"
@@ -84,6 +109,7 @@ import { computed, ref } from 'vue'
 import BrandMark from './BrandMark.vue'
 import { BRAND_NAME_EN } from '@/features/brand'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
+import { AGENT_CONVERSATION_CONCURRENCY, useAgentStore } from '@/stores/agentStore'
 import type { AgentConversation } from '@/types/agent'
 import { confirmDialog } from '@/features/ui/dialog'
 import { getApiKey } from '@/api/config'
@@ -103,6 +129,7 @@ const emit = defineEmits<{
 
 const query = ref('')
 const workspaceStore = useWorkspaceStore()
+const agentStore = useAgentStore()
 
 const maskedKey = computed(() => {
   const key = getApiKey()
@@ -365,6 +392,56 @@ async function handleDelete(conversation: AgentConversation) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.concurrency-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -4px 18px 8px;
+  color: var(--sf-ink-3);
+  font-size: 11px;
+}
+
+.state-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: #b5893f;
+  animation: sidebar-dot-pulse 1.4s ease-in-out infinite;
+}
+
+.conversation-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--sf-ink-3);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.conversation-state.is-running {
+  width: 8px;
+}
+
+.conversation-state.is-running .state-dot {
+  background: #4c7a58;
+  animation-duration: 1s;
+}
+
+.conversation-state.is-queued {
+  padding: 3px 5px;
+  border-radius: 999px;
+  background: var(--sf-surface-3);
+  color: var(--sf-ink-2);
+  letter-spacing: 0.02em;
+}
+
+@keyframes sidebar-dot-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.82); }
+  50% { opacity: 1; transform: scale(1); }
 }
 
 .delete-button {

@@ -429,8 +429,9 @@
             v-if="disabled"
             type="button"
             class="stop-button"
-            title="停止生成"
-            aria-label="停止生成"
+            :class="{ 'is-queued': queued }"
+            :title="queued ? '取消排队' : '停止生成'"
+            :aria-label="queued ? '取消排队' : '停止生成'"
             @click="$emit('stop')"
           >
             <span class="stop-square" aria-hidden="true" />
@@ -490,6 +491,8 @@ import { placePopover } from '@/features/ui/popoverPlacement'
 const props = withDefaults(
   defineProps<{
     disabled?: boolean
+    /** 当前会话在排队：停止按钮变成「取消排队」。 */
+    queued?: boolean
     placeholder?: string
     tone?: 'auto' | 'create' | 'chat'
     /** 输入框之外还有可用上下文（例如选中的时间轴片段）时，允许空文本发送。 */
@@ -499,6 +502,7 @@ const props = withDefaults(
   }>(),
   {
     disabled: false,
+    queued: false,
     placeholder: '',
     tone: 'auto',
     canSendExtra: false,
@@ -1902,6 +1906,15 @@ defineExpose({ focus })
 
 .stop-button:hover {
   background: #e9e9e4;
+}
+
+.stop-button.is-queued {
+  background: #f6efe0;
+  color: #8a6425;
+}
+
+.stop-button.is-queued:hover {
+  background: #efe4cd;
 }
 
 .stop-square {

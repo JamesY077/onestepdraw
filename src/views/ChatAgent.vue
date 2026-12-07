@@ -188,9 +188,10 @@
             ref="composerRef"
             v-model="draft"
             :draft-key="`chat:${store.activeId || 'new'}`"
-            :disabled="store.isStreaming"
+            :disabled="store.isConversationBusy(store.activeId)"
+            :queued="store.isConversationQueued(store.activeId)"
             @send="handleSend"
-            @stop="store.stopStreaming"
+            @stop="store.stopStreaming(store.activeId)"
             @engine-change="handleEngineChange"
           />
         </div>
@@ -359,7 +360,7 @@ function syncRouteWithActive() {
 }
 
 function handleNew() {
-  if (store.isStreaming) store.stopStreaming()
+  // 新开对话不打断后台任务：已有会话可以继续运行，只是前台切到新的空白会话。
   const conversation = store.createConversation(true)
   sidebarOpen.value = false
   syncRouteWithActive()
@@ -368,7 +369,6 @@ function handleNew() {
 }
 
 function handleSelect(id: string) {
-  if (store.isStreaming) store.stopStreaming()
   store.selectConversation(id)
   sidebarOpen.value = false
   syncRouteWithActive()
@@ -382,13 +382,13 @@ function handleDelete(id: string) {
 }
 
 async function handleLogout() {
-  if (store.isStreaming) store.stopStreaming()
   const ok = await confirmDialog({
     title: '退出登录',
     message: '退出登录？本机保存的对话不会被删除。',
     confirmText: '退出登录',
   })
   if (!ok) return
+  store.stopAllStreaming()
   store.flush()
   apiStore.clear()
   router.replace('/login')
@@ -416,6 +416,8 @@ async function handleSend(payload: ComposerSubmit, acknowledge: ComposerSendAck)
       creativeEngine: chatMode.creativeEngine,
       attachments,
       templates,
+      // 受理即清空输入框；后面还有十几个任务在排队时也不必等它跑完。
+      onAccepted: () => acknowledge(true),
     }).then(acknowledge)
     // 先让 activeId 监听把 /chat 路由同步完，再进剪辑台，避免被 replace 抢回。
     await nextTick()
@@ -429,6 +431,7 @@ async function handleSend(payload: ComposerSubmit, acknowledge: ComposerSendAck)
     automation: chatMode.automation,
     attachments,
     templates,
+    onAccepted: () => acknowledge(true),
   })
   acknowledge(accepted)
   if (!accepted) return
@@ -508,6 +511,8 @@ watch(
   () => store.authExpired,
   (expired) => {
     if (!expired) return
+    // 登录失效时所有并行任务都会 401；先停掉，避免继续排队或重复弹错。
+    store.stopAllStreaming()
     window.setTimeout(() => {
       apiStore.clear()
       router.replace({ path: '/login', query: { expired: '1' } })

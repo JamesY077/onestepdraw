@@ -261,7 +261,7 @@
             :storyboard="activeConversation?.storyboard"
             :production="activeConversation?.production"
             :engine="activeConversation?.creativeEngine || 'aigc'"
-            :busy="agentStore.isStreaming || storyboardMediaBusy"
+            :busy="conversationBusy || storyboardMediaBusy"
             @confirm="confirmCurrentStoryboard"
             @resume="resumeCurrentProduction"
             @update-shot="updateCurrentStoryboardShot"
@@ -619,6 +619,10 @@ async function deleteAsset(assetId: string) {
 const autoOpeningProject = ref(false)
 const conversationId = computed(() => project.value?.conversationId || '')
 const activeConversation = computed(() => agentStore.conversations.find((item) => item.id === conversationId.value) || null)
+/** 只看当前项目的会话；其他项目并行运行时不应锁住这条片的分镜操作。 */
+const conversationBusy = computed(() =>
+  !!conversationId.value && agentStore.isConversationBusy(conversationId.value),
+)
 const timelineDuration = computed(() => projectDuration(project.value))
 const canUndo = computed(() => {
   void projectStore.historyTick
@@ -682,7 +686,7 @@ async function regenerateCurrentStoryboardShot(payload: { shotId: string; instru
 function confirmCurrentStoryboard() {
   const result = agentStore.confirmStoryboard(conversationId.value)
   if (!result) {
-    showToast(agentStore.isStreaming ? '请等当前执行结束后再确认分镜' : '当前分镜与创作引擎不一致，暂时无法确认')
+    showToast(conversationBusy.value ? '请等当前对话执行结束后再确认分镜' : '当前分镜与创作引擎不一致，暂时无法确认')
     return
   }
   if (result.status === 'error') {
@@ -699,7 +703,7 @@ function confirmCurrentStoryboard() {
 function resumeCurrentProduction() {
   const result = agentStore.resumeProduction(conversationId.value)
   if (!result) {
-    showToast(agentStore.isStreaming ? '请等当前执行结束后再续跑' : '当前制作单不可续跑')
+    showToast(conversationBusy.value ? '请等当前对话执行结束后再续跑' : '当前制作单不可续跑')
     return
   }
   showToast(`继续执行剩余 ${result.remaining} 镜，已完成镜头不会重建`)

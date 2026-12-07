@@ -4,7 +4,7 @@
       <div class="sc-title">
         <span class="sc-dot" aria-hidden="true" />
         <strong>创作对话</strong>
-        <span class="sc-engine">{{ agentStore.isStreaming ? '正在生成' : engineLabel }}</span>
+        <span class="sc-engine">{{ conversationStatus }}</span>
       </div>
       <div class="sc-auto" role="group" aria-label="自动程度">
         <button
@@ -30,7 +30,7 @@
     <div class="sc-engine-mode">
       <CreativeEngineSwitch
         :model-value="activeCreativeEngine"
-        :disabled="agentStore.isStreaming"
+        :disabled="conversationBusy"
         compact
         @update:model-value="changeCreativeEngine"
       />
@@ -174,11 +174,12 @@
         v-model="draft"
         :draft-key="`edit:${projectId}`"
         tone="create"
-        :disabled="agentStore.isStreaming"
+        :disabled="conversationBusy"
+        :queued="agentStore.isConversationQueued(props.conversationId)"
         :can-send-extra="selectedClips.length > 0 || pendingBatches.length > 0"
         :placeholder="composerPlaceholder"
         @send="send"
-        @stop="agentStore.stopStreaming"
+        @stop="agentStore.stopStreaming(props.conversationId)"
         @engine-change="changeCreativeEngine"
       />
     </div>
@@ -258,6 +259,15 @@ const lastAssistantId = computed(() => {
 const engineLabel = computed(() =>
   localAgentStore.isLocalEngine ? localAgentStore.selectedLabel : modelStore.selectedId,
 )
+/** 只跟随本项目的会话：其他项目在后台并行，不影响这里的输入与状态。 */
+const conversationBusy = computed(() => agentStore.isConversationBusy(props.conversationId))
+const conversationStatus = computed(() => {
+  if (agentStore.isConversationStreaming(props.conversationId)) return '正在生成'
+  if (agentStore.isConversationQueued(props.conversationId)) {
+    return `排队中 · 第 ${agentStore.conversationQueuePosition(props.conversationId)} 位`
+  }
+  return engineLabel.value
+})
 
 /** 同一片段多批修改时保留最精确的选择粒度：元素 > 轨道 > 片段。 */
 function strongestScope(a?: AgentClipRef['scope'], b?: AgentClipRef['scope']): AgentClipRef['scope'] {
@@ -493,7 +503,7 @@ function send(payload: ComposerSubmit, acknowledge: ComposerSendAck) {
   const clips = pickedClips.length ? pickedClips : detected
   if (
     (!text && !payload.attachments.length && !payload.templates?.length && !clips.length) ||
-    agentStore.isStreaming
+    agentStore.isConversationBusy(props.conversationId)
   ) {
     acknowledge(false)
     return
@@ -540,7 +550,7 @@ function handleAskAnswer(payload: { messageId: string; optionId: string; label: 
 }
 
 function retry() {
-  if (agentStore.isStreaming) return
+  if (agentStore.isConversationBusy(props.conversationId)) return
   agentStore.selectConversation(props.conversationId)
   void agentStore.regenerate()
 }

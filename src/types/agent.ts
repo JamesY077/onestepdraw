@@ -367,6 +367,8 @@ export interface AgentMessage {
   logs?: string
   createdAt: number
   status: AgentMessageStatus
+  /** 已受理但在等并行名额；排队期间不会发起模型请求。 */
+  queued?: boolean
   error?: string
   model?: string
   /** 本条回复当前展示的图片 / 视频生成任务（兼容旧会话）。 */

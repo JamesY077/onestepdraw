@@ -111,7 +111,16 @@
         </details>
 
         <MarkdownView v-if="displayContent" :content="displayContent" />
-        <div v-if="isStreaming" class="streaming-indicator" aria-label="正在生成">
+        <div
+          v-if="isStreaming && message.queued"
+          class="message-queued"
+          role="status"
+          aria-label="排队中"
+        >
+          <span class="queued-dot" aria-hidden="true" />
+          排队等待空闲名额，前面还有任务…
+        </div>
+        <div v-else-if="isStreaming" class="streaming-indicator" aria-label="正在生成">
           <span class="streaming-dot" />
           <span class="streaming-dot" />
           <span class="streaming-dot" />
@@ -523,6 +532,27 @@ async function copyContent() {
   align-items: center;
   gap: 4px;
   height: 22px;
+}
+
+.message-queued {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 999px;
+  background: var(--sf-surface-2);
+  color: var(--sf-ink-2);
+  font-size: 12px;
+}
+
+.queued-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #b5893f;
+  animation: dot-pulse 1.4s ease-in-out infinite;
 }
 
 .streaming-dot {

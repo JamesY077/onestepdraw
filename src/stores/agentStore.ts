@@ -133,6 +133,65 @@ const MAX_MESSAGES_PER_CONVERSATION = 200
 // 消息窗口与字符预算配合：这里只防无限增长，真正的裁剪由 harness 按模型上下文做。
 const MAX_CONTEXT_MESSAGES = 200
 const EMPTY_CONVERSATION_TITLE = '新对话'
+/**
+ * 同时最多推进 3 个会话的模型请求。
+ * 每个会话内部仍然是串行的：同一对话不能并行两轮，否则上下文与工具副作用会互相踩。
+ * 超出的会话进入先进先出队列，等有名额再启动，而不是中断已经在跑的任务。
+ */
+export const AGENT_CONVERSATION_CONCURRENCY = 3
+/** 上游 429 自动排队重试的次数；超过后如实报错，避免无限等待。 */
+const AGENT_RATE_LIMIT_MAX_REQUEUES = 6
+const AGENT_RATE_LIMIT_BASE_DELAY_MS = 15_000
+const AGENT_RATE_LIMIT_MAX_DELAY_MS = 60_000
+
+interface ConversationRun {
+  conversationId: string
+  assistantId: string
+  controller: AbortController
+  enqueuedAt: number
+  notBefore: number
+  requeues: number
+  started: boolean
+  wasQueued: boolean
+  requeue: boolean
+  promise: Promise<void>
+  resolve: () => void
+}
+
+function createConversationRun(conversationId: string, assistantId: string): ConversationRun {
+  let resolve = () => {}
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+  return {
+    conversationId,
+    assistantId,
+    controller: new AbortController(),
+    enqueuedAt: Date.now(),
+    notBefore: 0,
+    requeues: 0,
+    started: false,
+    wasQueued: false,
+    requeue: false,
+    promise,
+    resolve,
+  }
+}
+
+/** 余额/额度耗尽重试没有意义；只有并发或频率限制值得排队。 */
+function isRequeueableRateLimit(error: unknown): boolean {
+  if (!(error instanceof AgentApiError) || error.kind !== 'rate_limit') return false
+  return !/余额|额度不足|欠费|quota|insufficient|exceeded.{0,12}credit|no.{0,12}credit/i.test(error.message)
+}
+
+/** 优先使用上游 Retry-After；没有就指数退避，最多等 60 秒。 */
+function rateLimitDelayMs(error: AgentApiError, requeues: number): number {
+  if (error.retryAfterMs) return Math.max(1_000, Math.min(AGENT_RATE_LIMIT_MAX_DELAY_MS, error.retryAfterMs))
+  return Math.min(
+    AGENT_RATE_LIMIT_MAX_DELAY_MS,
+    AGENT_RATE_LIMIT_BASE_DELAY_MS * 2 ** Math.max(0, requeues),
+  )
+}
 
 function createId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -246,10 +305,13 @@ export interface AgentSendOptions {
 export const useAgentStore = defineStore('agent', () => {
   const conversations = ref<AgentConversation[]>(loadConversations())
   const activeId = ref<string | null>(conversations.value[0]?.id || null)
-  const streamingId = ref<string | null>(null)
   const authExpired = ref(false)
 
-  let abortController: AbortController | null = null
+  /** 正在占用并行名额的会话；每个会话最多一个运行中的请求。 */
+  const runningRuns = reactive(new Map<string, ConversationRun>())
+  /** 已受理但还没拿到名额的会话，按进入顺序先进先出。 */
+  const queuedRuns = reactive<ConversationRun[]>([])
+  let queuePumpTimer: number | null = null
   let saveTimer: number | null = null
   const activeProductionRuns = new Set<string>()
   const cancelledAnimationRuns = new Set<string>()
@@ -258,10 +320,32 @@ export const useAgentStore = defineStore('agent', () => {
   const activeConversation = computed(
     () => conversations.value.find((conversation) => conversation.id === activeId.value) || null,
   )
-  const isStreaming = computed(() => streamingId.value !== null)
+  /** 兼容旧界面的单值：当前任意一条正在运行的回复。 */
+  const streamingId = computed(() => [...runningRuns.values()][0]?.assistantId || null)
+  const isStreaming = computed(() => runningRuns.size > 0)
+  const runningConversationCount = computed(() => runningRuns.size)
+  const queuedConversationCount = computed(() => queuedRuns.length)
   const sortedConversations = computed(() =>
     [...conversations.value].sort((a, b) => b.updatedAt - a.updatedAt),
   )
+
+  function isConversationStreaming(id?: string | null): boolean {
+    return !!id && runningRuns.has(id)
+  }
+
+  function isConversationQueued(id?: string | null): boolean {
+    return !!id && queuedRuns.some((run) => run.conversationId === id)
+  }
+
+  function isConversationBusy(id?: string | null): boolean {
+    return isConversationStreaming(id) || isConversationQueued(id)
+  }
+
+  /** 排队位置从 1 开始；不在队列里返回 0。 */
+  function conversationQueuePosition(id?: string | null): number {
+    if (!id) return 0
+    return queuedRuns.findIndex((run) => run.conversationId === id) + 1
+  }
 
   function persistNow() {
     if (saveTimer !== null) {
@@ -330,20 +414,20 @@ export const useAgentStore = defineStore('agent', () => {
   }
 
   function selectConversation(id: string) {
-    if (streamingId.value) return
+    // 允许多个会话并行：切换只改变前台，不打断其他会话的运行。
     activeId.value = id
   }
 
   function setCreativeEngine(id: string, engine: CreativeEngineMode) {
     const conversation = findConversation(id)
-    if (!conversation || streamingId.value) return
+    if (!conversation || isConversationBusy(id)) return
     conversation.creativeEngine = engine
     conversation.updatedAt = Date.now()
     persistNow()
   }
 
   function deleteConversation(id: string) {
-    if (streamingId.value) stopStreaming()
+    stopStreaming(id)
     conversations.value = conversations.value.filter((conversation) => conversation.id !== id)
     if (activeId.value === id) {
       activeId.value = sortedConversations.value[0]?.id || null
@@ -352,7 +436,7 @@ export const useAgentStore = defineStore('agent', () => {
   }
 
   function clearAll() {
-    stopStreaming()
+    stopAllStreaming()
     conversations.value = []
     activeId.value = null
     persistNow()
@@ -628,22 +712,191 @@ export const useAgentStore = defineStore('agent', () => {
     })
   }
 
-  function stopStreaming() {
-    const stoppedAssistantId = streamingId.value
-    if (stoppedAssistantId) {
-      const conversation = conversations.value.find((item) =>
-        item.messages.some((message) => message.id === stoppedAssistantId))
+  function runTarget(run: ConversationRun) {
+    const conversation = findConversation(run.conversationId)
+    const assistant = conversation?.messages.find((message) => message.id === run.assistantId) || null
+    return { conversation, assistant }
+  }
+
+  /** 上游并发满时把本轮放回队首；不启动新请求，也不重复执行已经发生的工具。 */
+  function requeueAssistantRun(run: ConversationRun) {
+    run.requeue = false
+    run.requeues += 1
+    if (run.requeues > AGENT_RATE_LIMIT_MAX_REQUEUES) return false
+    const { assistant } = runTarget(run)
+    if (!assistant || assistant.status !== 'streaming') return false
+    // 已经流出的文字或执行过的工具不能重来，否则会重复扣费/重复落轨。
+    if (assistant.content.trim() || assistant.reasoning?.trim() || assistant.run?.activities?.length) {
+      return false
+    }
+    assistant.queued = true
+    assistant.run = undefined
+    assistant.logs = [
+      assistant.logs,
+      run.notBefore > Date.now()
+        ? `上游并发已满，已自动排队，约 ${Math.max(1, Math.round((run.notBefore - Date.now()) / 1000))} 秒后重试（第 ${run.requeues} 次）。`
+        : `上游并发已满，已自动排队重试（第 ${run.requeues} 次）。`,
+    ].filter(Boolean).join('\n')
+    queuedRuns.push(run)
+    schedulePersist()
+    pumpConversationQueue()
+    return true
+  }
+
+  /** 只释放自己占的名额：收尾期间同一会话可能已经启动了下一轮。 */
+  function releaseRunningRun(run: ConversationRun) {
+    if (runningRuns.get(run.conversationId) === run) {
+      runningRuns.delete(run.conversationId)
+    }
+  }
+
+  function startConversationRun(run: ConversationRun) {
+    const { conversation, assistant } = runTarget(run)
+    if (!conversation || !assistant || assistant.status !== 'streaming') {
+      if (assistant) assistant.queued = undefined
+      run.resolve()
+      return
+    }
+    run.started = true
+    runningRuns.set(run.conversationId, run)
+    assistant.queued = undefined
+    if (run.wasQueued) {
+      assistant.logs = [
+        assistant.logs,
+        `已获得并行名额，开始执行（${runningRuns.size}/${AGENT_CONVERSATION_CONCURRENCY}）。`,
+      ].filter(Boolean).join('\n')
+    }
+    schedulePersist()
+    void (async () => {
+      try {
+        await requestAssistant(conversation, assistant, run)
+      } catch (error: any) {
+        // requestAssistant 内部已兜底；这里只防止意外异常把队列卡死。
+        if (assistant.status === 'streaming') {
+          assistant.status = 'error'
+          assistant.error = error?.message || '生成中断，请重试。'
+        }
+      } finally {
+        releaseRunningRun(run)
+        if (run.requeue && assistant.status === 'streaming') {
+          assistant.queued = true
+          if (!requeueAssistantRun(run)) {
+            assistant.queued = undefined
+            assistant.status = 'error'
+            assistant.error = '上游并发持续满载，排队多次仍未获得名额；请稍后重试。'
+            run.resolve()
+          }
+        } else {
+          assistant.queued = undefined
+          run.resolve()
+        }
+        schedulePersist()
+        pumpConversationQueue()
+      }
+    })()
+  }
+
+  /** 按先进先出补位；等待重试的任务到点后再启动。 */
+  function pumpConversationQueue() {
+    if (queuePumpTimer !== null) {
+      window.clearTimeout(queuePumpTimer)
+      queuePumpTimer = null
+    }
+    const now = Date.now()
+    while (runningRuns.size < AGENT_CONVERSATION_CONCURRENCY) {
+      const index = queuedRuns.findIndex((run) => run.notBefore <= now)
+      if (index < 0) break
+      const [run] = queuedRuns.splice(index, 1)
+      startConversationRun(run)
+    }
+    // 只有「有空位但任务还在退避」才需要定时器；满载时由任务结束时补位。
+    if (queuedRuns.length && runningRuns.size < AGENT_CONVERSATION_CONCURRENCY) {
+      const earliest = Math.min(...queuedRuns.map((run) => run.notBefore))
+      if (earliest > now) {
+        queuePumpTimer = window.setTimeout(() => {
+          queuePumpTimer = null
+          pumpConversationQueue()
+        }, Math.max(250, earliest - now))
+      }
+    }
+  }
+
+  /** 把一轮回复放进并行队列；名额够时立即启动，不够时排队等待。 */
+  function scheduleAssistantRun(
+    conversation: AgentConversation,
+    assistant: AgentMessage,
+  ): Promise<void> {
+    const run = createConversationRun(conversation.id, assistant.id)
+    assistant.status = 'streaming'
+    assistant.queued = true
+    queuedRuns.push(run)
+    pumpConversationQueue()
+    run.wasQueued = !run.started
+    if (run.wasQueued) {
+      assistant.logs = [
+        assistant.logs,
+        `并发已满（最多 ${AGENT_CONVERSATION_CONCURRENCY} 个对话同时执行），本轮已排队。`,
+      ].filter(Boolean).join('\n')
+    }
+    schedulePersist()
+    return run.promise
+  }
+
+  /**
+   * 停止单个会话：默认停当前前台会话。
+   * 排队中的任务直接出队；运行中的任务发 abort，等请求释放后再让出名额。
+   */
+  function stopStreaming(conversationId?: string | null) {
+    // 默认只停前台会话；后台会话在跑时不会被误伤。
+    const target = conversationId ?? activeId.value
+    if (!target) return
+    const queuedIndex = queuedRuns.findIndex((run) => run.conversationId === target)
+    if (queuedIndex >= 0) {
+      const [run] = queuedRuns.splice(queuedIndex, 1)
+      const { assistant } = runTarget(run)
+      if (assistant) {
+        assistant.queued = undefined
+        assistant.status = 'stopped'
+        if (!assistant.content.trim()) assistant.error = '已取消排队。'
+      }
+      run.resolve()
+      schedulePersist()
+      pumpConversationQueue()
+      return
+    }
+    const run = runningRuns.get(target)
+    if (!run) return
+    const conversation = findConversation(target)
+    const production = conversation?.production
+    if (production?.engine === 'animation' && activeProductionRuns.has(production.id)) {
+      cancelledAnimationRuns.add(production.id)
+    }
+    run.controller.abort()
+    // 不立即删除 runningRuns：等请求 finally 释放，避免同一会话马上启动第二轮造成重叠。
+  }
+
+  /** 退出登录/清空会话时停止所有并行任务。 */
+  function stopAllStreaming() {
+    for (const run of [...queuedRuns]) {
+      const { assistant } = runTarget(run)
+      if (assistant) {
+        assistant.queued = undefined
+        assistant.status = 'stopped'
+        if (!assistant.content.trim()) assistant.error = '已取消排队。'
+      }
+      run.resolve()
+    }
+    queuedRuns.splice(0)
+    for (const run of [...runningRuns.values()]) {
+      const conversation = findConversation(run.conversationId)
       const production = conversation?.production
       if (production?.engine === 'animation' && activeProductionRuns.has(production.id)) {
         cancelledAnimationRuns.add(production.id)
       }
+      run.controller.abort()
     }
-    if (abortController) {
-      abortController.abort()
-      abortController = null
-    }
-    // 同步释放会话切换/新对话；旧请求 finally 只会清理属于自己的运行状态。
-    streamingId.value = null
+    schedulePersist()
+    pumpConversationQueue()
   }
 
   /** 创作对话里生成成功的素材自动进入关联项目的时间轴。 */
@@ -788,11 +1041,12 @@ export const useAgentStore = defineStore('agent', () => {
 
   /** 用户确认后才切换同一对话、创建/关联项目，并带着交接任务继续。 */
   function acceptCreativeHandoff(messageId: string) {
-    if (streamingId.value) return null
     const conversation = conversations.value.find((item) => item.messages.some((msg) => msg.id === messageId))
     const message = conversation?.messages.find((msg) => msg.id === messageId)
     const handoff = message?.creativeHandoff
-    if (!conversation || !handoff || handoff.status !== 'pending') return null
+    if (!conversation || !handoff || handoff.status !== 'pending' || isConversationBusy(conversation.id)) {
+      return null
+    }
 
     for (const item of conversation.messages) {
       if (item.creativeHandoff?.status === 'pending') item.creativeHandoff.status = 'dismissed'
@@ -821,10 +1075,9 @@ export const useAgentStore = defineStore('agent', () => {
 
   /** 用户点选卡片：先记录答案，再把答案作为一条用户消息发给模型。 */
   function answerAsk(messageId: string, optionId: string, label: string) {
-    if (streamingId.value) return
     const conversation =
       conversations.value.find((item) => item.messages.some((msg) => msg.id === messageId)) || null
-    if (!conversation) return
+    if (!conversation || isConversationBusy(conversation.id)) return
     const message = conversation.messages.find((msg) => msg.id === messageId)
     const ask = message?.ask
     if (!message || !ask || ask.answerId) return
@@ -1011,7 +1264,15 @@ export const useAgentStore = defineStore('agent', () => {
       generation.attempt = attempt
       generation.lastAttemptAt = Date.now()
       generation.queued = false
-      await withAccountGenerationSlot(() => executeGeneration(generation))
+      await withAccountGenerationSlot(
+        () => executeGeneration(generation),
+        () => {
+          // 账号级并发槽位已被其他项目占满：卡片显示排队，不再假装正在渲染。
+          generation.queued = true
+          persistNow()
+        },
+      )
+      generation.queued = false
       if (generation.status === 'succeeded' || authExpired.value) break
       if (attempt < AGENT_GENERATION_MAX_ATTEMPTS) {
         generation.autoRetryCount = attempt
@@ -1599,7 +1860,7 @@ export const useAgentStore = defineStore('agent', () => {
 
   /** 单镜 AI 重做仍走完整工具协议，但宿主只允许目标镜号发生变化。 */
   async function regenerateStoryboardShot(conversationId: string, shotId: string, instruction: string) {
-    if (streamingId.value) throw new Error('请等当前 AI 任务结束后再重做分镜。')
+    if (isConversationBusy(conversationId)) throw new Error('请等当前对话的 AI 任务结束后再重做分镜。')
     const conversation = findConversation(conversationId)
     const plan = conversation?.storyboard
     const shot = plan?.shots.find((item) => item.id === shotId)
@@ -1989,7 +2250,7 @@ export const useAgentStore = defineStore('agent', () => {
 
   /** 剪辑台确认是唯一执行入口：两种引擎都交给宿主逐镜队列。 */
   function confirmStoryboard(conversationId: string) {
-    if (streamingId.value) return null
+    if (isConversationBusy(conversationId)) return null
     const conversation = findConversation(conversationId)
     const plan = conversation?.storyboard
     if (!conversation || !plan || plan.status !== 'draft' || !conversation.projectId) return null
@@ -2062,7 +2323,7 @@ export const useAgentStore = defineStore('agent', () => {
 
   /** 失败或刷新暂停后只续跑未完成镜头；成功工程与片段绝不重建。 */
   function resumeProduction(conversationId: string) {
-    if (streamingId.value) return null
+    if (isConversationBusy(conversationId)) return null
     const conversation = findConversation(conversationId)
     const production = conversation?.production
     if (!conversation || !production || !['failed', 'paused'].includes(production.status)) return null
@@ -2773,15 +3034,24 @@ export const useAgentStore = defineStore('agent', () => {
     }
 
     if (call.name === 'open_voice' || call.name === 'open_3d') {
-      routeToStudio(call)
-      return { ok: true, status: 'opened', workspace: call.name === 'open_voice' ? 'voice' : 'model3d' }
+      const opened = routeToStudio(call, conversation)
+      return {
+        ok: true,
+        status: opened ? 'opened' : 'deferred',
+        workspace: call.name === 'open_voice' ? 'voice' : 'model3d',
+        ...(opened ? {} : { message: '该对话在后台运行，未抢走当前页面；切回该对话后可直接打开对应工作台。' }),
+      }
     }
 
     throw new Error(`未知或当前不可用的工具：${call.name}`)
   }
 
-  async function requestAssistant(conversation: AgentConversation, assistant: AgentMessage) {
-    const controller = new AbortController()
+  async function requestAssistant(
+    conversation: AgentConversation,
+    assistant: AgentMessage,
+    run: ConversationRun,
+  ) {
+    const controller = run.controller
     const targetUser = latestUserMessage(conversation.messages)
     const selectedClips = targetUser?.clips || []
     const selectedRoute = routeSelectedClips(selectedClips)
@@ -2802,8 +3072,6 @@ export const useAgentStore = defineStore('agent', () => {
       conversation.mode === 'create' && conversation.projectId
         ? useEditProjectStore().revisionOf(conversation.projectId)
         : undefined
-    abortController = controller
-    streamingId.value = assistant.id
     authExpired.value = false
     let pendingTool: AgentToolCall | null = null
     let pendingMediaClips: AgentClipRef[] | null = null
@@ -3051,7 +3319,20 @@ export const useAgentStore = defineStore('agent', () => {
         }
       }
     } catch (error: any) {
-      if (error?.name === 'AbortError' || controller.signal.aborted) {
+      const aborted = error?.name === 'AbortError' || controller.signal.aborted
+      // 只有「一个字都没流出、也没有执行工具」的 429 才能安全重排；
+      // 否则重试会重复扣费或重复改工程。
+      const cleanToRequeue = !assistant.content.trim() &&
+        !assistant.reasoning?.trim() &&
+        !assistant.run?.activities?.length
+      if (!aborted && cleanToRequeue && isRequeueableRateLimit(error) &&
+        run.requeues <= AGENT_RATE_LIMIT_MAX_REQUEUES) {
+        run.requeue = true
+        run.notBefore = Date.now() + rateLimitDelayMs(error, run.requeues)
+        assistant.queued = true
+        assistant.error = undefined
+        assistant.status = 'streaming'
+      } else if (aborted) {
         assistant.status = 'stopped'
         if (!assistant.content.trim()) {
           assistant.content = ''
@@ -3069,31 +3350,41 @@ export const useAgentStore = defineStore('agent', () => {
         assistant.error = error?.message || '生成失败，请稍后重试。'
       }
     } finally {
-      if (abortController === controller) abortController = null
-      if (streamingId.value === assistant.id) streamingId.value = null
-      if (assistant.run?.status === 'running') {
-        assistant.run.status = assistant.status === 'error'
-          ? 'error'
-          : assistant.status === 'stopped'
-            ? 'stopped'
-            : 'done'
-        assistant.run.phase = 'done'
-        for (const activity of assistant.run.activities) {
-          if (activity.status !== 'running') continue
-          activity.status = assistant.status === 'stopped' ? 'stopped' : 'failed'
-          activity.summary = activity.summary || '执行未正常闭合'
-          activity.finishedAt = Date.now()
+      // 模型请求已经结束，先释放并行名额，收尾（预览刷新/自动确认）不再占用槽位。
+      releaseRunningRun(run)
+      pumpConversationQueue()
+      if (run.requeue) {
+        // 保持 streaming 状态等待名额；执行轨迹与预览留到真正结束时再收口。
+        conversation.updatedAt = Date.now()
+        persistNow()
+      } else {
+        if (assistant.run?.status === 'running') {
+          assistant.run.status = assistant.status === 'error'
+            ? 'error'
+            : assistant.status === 'stopped'
+              ? 'stopped'
+              : 'done'
+          assistant.run.phase = 'done'
+          for (const activity of assistant.run.activities) {
+            if (activity.status !== 'running') continue
+            activity.status = assistant.status === 'stopped' ? 'stopped' : 'failed'
+            activity.summary = activity.summary || '执行未正常闭合'
+            activity.finishedAt = Date.now()
+          }
+          touchRun(assistant)
         }
-        touchRun(assistant)
-      }
-      conversation.updatedAt = Date.now()
-      persistNow()
-      // 本机 Agent 会直接改工程文件：每轮结束都重读一次，
-      // 剪辑区预览必须显示这一轮之后的画面，而不是停在上一版。
-      if (conversation.mode === 'create') {
-        await refreshMotionPreviews(conversation).catch(() => {})
+        conversation.updatedAt = Date.now()
+        persistNow()
+        // 本机 Agent 会直接改工程文件：每轮结束都重读一次，
+        // 剪辑区预览必须显示这一轮之后的画面，而不是停在上一版。
+        if (conversation.mode === 'create') {
+          await refreshMotionPreviews(conversation).catch(() => {})
+        }
       }
     }
+
+    // 已决定重新排队：这一轮没有结果可收尾，等名额释放后从头执行。
+    if (run.requeue) return
 
     if (pendingMediaClips) {
       void runSelectedMediaRevisions(conversation, assistant, pendingMediaClips, startRevision)
@@ -3114,7 +3405,11 @@ export const useAgentStore = defineStore('agent', () => {
       // 配音 / 3D：本地没有对应的生成卡片，转到对应工作台并把参数填好，
       // 用户在确认过细节后直接就能开始，不必再复述一遍需求。
       if (pendingTool.name === 'open_voice' || pendingTool.name === 'open_3d') {
-        routeToStudio(pendingTool)
+        // 后台会话不能把用户正在看的页面抢走；把提示留在该会话里。
+        if (!routeToStudio(pendingTool, conversation)) {
+          assistant.content = `${assistant.content.trim()}\n\n配音 / 3D 工作台没有自动打开：该对话在后台运行，切回后再继续即可。`.trim()
+          persistNow()
+        }
         return
       }
       void runGeneration(conversation, assistant, pendingTool)
@@ -3222,8 +3517,9 @@ export const useAgentStore = defineStore('agent', () => {
     }
   }
 
-  /** 把配音 / 3D 的请求带到对应工作台，参数预先填好。 */
-  function routeToStudio(call: AgentToolCall) {
+  /** 把配音 / 3D 的请求带到对应工作台；后台会话只提示，不抢当前页面。 */
+  function routeToStudio(call: AgentToolCall, conversation?: AgentConversation): boolean {
+    if (conversation && conversation.id !== activeId.value) return false
     const text = typeof call.args.text === 'string' ? call.args.text : ''
     const prompt = typeof call.args.prompt === 'string' ? call.args.prompt : ''
     const target =
@@ -3231,6 +3527,7 @@ export const useAgentStore = defineStore('agent', () => {
         ? { path: '/voice', query: text ? { text } : {} }
         : { path: '/model3d', query: prompt ? { prompt } : {} }
     void import('@/router').then(({ default: router }) => router.push(target))
+    return true
   }
 
   async function sendMessage(rawContent: string, options: AgentSendOptions = {}): Promise<boolean> {
@@ -3238,12 +3535,14 @@ export const useAgentStore = defineStore('agent', () => {
     const attachments = (options.attachments || []).slice(0, MAX_ATTACHMENTS)
     const templates = options.templates?.length ? options.templates : undefined
     const clips = options.clips?.length ? options.clips : undefined
-    if ((!content && !attachments.length && !templates?.length && !clips?.length) || streamingId.value) return false
+    if (!content && !attachments.length && !templates?.length && !clips?.length) return false
 
     let conversation = options.conversationId
       ? findConversation(options.conversationId)
       : activeConversation.value
     if (!conversation) conversation = createConversation(true)
+    // 只拦同一会话的重复发送；其他会话正在运行不影响这里排队或立即启动。
+    if (isConversationBusy(conversation.id)) return false
     activeId.value = conversation.id
     if (options.mode) conversation.mode = options.mode
     if (options.automation) conversation.automation = options.automation
@@ -3288,13 +3587,13 @@ export const useAgentStore = defineStore('agent', () => {
 
     // 受理即回调：长任务的模型请求可能要几十分钟，输入框不能等到跑完才清空。
     options.onAccepted?.()
-    await requestAssistant(conversation, assistantMessage)
+    await scheduleAssistantRun(conversation, assistantMessage)
     return true
   }
 
   async function regenerate() {
     const conversation = activeConversation.value
-    if (!conversation || streamingId.value) return
+    if (!conversation || isConversationBusy(conversation.id)) return
 
     let lastUserIndex = -1
     for (let index = conversation.messages.length - 1; index >= 0; index -= 1) {
@@ -3323,7 +3622,7 @@ export const useAgentStore = defineStore('agent', () => {
     conversation.updatedAt = Date.now()
     persistNow()
 
-    await requestAssistant(conversation, assistantMessage)
+    await scheduleAssistantRun(conversation, assistantMessage)
   }
 
   function renameConversation(id: string, title: string) {
@@ -3347,6 +3646,12 @@ export const useAgentStore = defineStore('agent', () => {
     activeConversation,
     isStreaming,
     streamingId,
+    runningConversationCount,
+    queuedConversationCount,
+    isConversationStreaming,
+    isConversationQueued,
+    isConversationBusy,
+    conversationQueuePosition,
     authExpired,
     createConversation,
     attachProject,
@@ -3366,6 +3671,7 @@ export const useAgentStore = defineStore('agent', () => {
     regenerate,
     retryGeneration,
     stopStreaming,
+    stopAllStreaming,
     renameConversation,
     flush,
   }

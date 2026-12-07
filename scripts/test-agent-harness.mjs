@@ -974,6 +974,19 @@ try {
       const request = JSON.parse(init.body)
       modelRequests.push(request)
       const payload = queuedResponses.shift() || { content: '完成。', toolCalls: [] }
+      // 并行测试用 gate 卡住响应，观察谁真正占用了运行槽位。
+      if (payload.gate) await payload.gate
+      if (payload.status === 429) {
+        return new Response(JSON.stringify({
+          error: { message: payload.message || '当前多模态并发已满' },
+        }), {
+          status: 429,
+          headers: {
+            'Content-Type': 'application/json',
+            ...(payload.retryAfter ? { 'Retry-After': String(payload.retryAfter) } : {}),
+          },
+        })
+      }
       if (payload.waitForAbort) {
         const stream = new ReadableStream({
           start(controller) {
@@ -1984,9 +1997,100 @@ try {
   assert.match(planNote.content, /不要新建计划/, '必须明确告诉模型不要重建计划')
   assert.match(planNote.content, /不要整份重读/, '已完成的读取步骤不应重复执行')
 
+  // 多会话并行：最多 3 个真正运行，第 4 个排队；名额释放后自动补位。
+  const { AGENT_CONVERSATION_CONCURRENCY } = await server.ssrLoadModule('/src/stores/agentStore.ts')
+  assert.equal(AGENT_CONVERSATION_CONCURRENCY, 3)
+  const deferred = () => {
+    let release
+    const promise = new Promise((resolve) => { release = resolve })
+    return { promise, release }
+  }
+  const parallelStart = modelRequests.length
+  const firstGate = deferred()
+  const parallelConversations = []
+  const parallelSends = []
+  for (let index = 0; index < 4; index += 1) {
+    const conversation = store.createConversation(false)
+    parallelConversations.push(conversation)
+    queuedResponses.push({ content: `并行回复 ${index + 1}`, gate: firstGate.promise })
+    parallelSends.push(store.sendMessage(`并行任务 ${index + 1}`, {
+      conversationId: conversation.id,
+      mode: 'chat',
+    }))
+  }
+  await waitFor(() => store.runningConversationCount === AGENT_CONVERSATION_CONCURRENCY)
+  assert.equal(store.queuedConversationCount, 1)
+  const queuedConversation = parallelConversations.find((conversation) =>
+    store.isConversationQueued(conversation.id))
+  assert.ok(queuedConversation, '第 4 个会话应排队')
+  assert.equal(store.isConversationStreaming(queuedConversation.id), false)
+  assert.equal(store.conversationQueuePosition(queuedConversation.id), 1)
+  assert.equal(queuedConversation.messages.at(-1).queued, true)
+  assert.equal(modelRequests.length, parallelStart + 3, '排队队列不能提前发起第 4 个请求')
+  assert.equal(store.isStreaming, true)
+
+  firstGate.release()
+  await Promise.all(parallelSends)
+  assert.equal(store.runningConversationCount, 0)
+  assert.equal(store.queuedConversationCount, 0)
+  assert.equal(store.isStreaming, false)
+  assert.equal(modelRequests.length, parallelStart + 4)
+  for (const [index, conversation] of parallelConversations.entries()) {
+    assert.equal(conversation.messages.at(-1).content, `并行回复 ${index + 1}`)
+    assert.equal(conversation.messages.at(-1).queued, undefined)
+  }
+
+  // 排队中的会话可以直接取消，不占用请求，也不会影响正在运行的 3 个会话。
+  const secondGate = deferred()
+  const cancelConversations = []
+  const cancelSends = []
+  for (let index = 0; index < 4; index += 1) {
+    const conversation = store.createConversation(false)
+    cancelConversations.push(conversation)
+    queuedResponses.push({ content: `取消测试回复 ${index + 1}`, gate: secondGate.promise })
+    cancelSends.push(store.sendMessage(`取消测试 ${index + 1}`, {
+      conversationId: conversation.id,
+      mode: 'chat',
+    }))
+  }
+  await waitFor(() => store.queuedConversationCount === 1)
+  const cancelledConversation = cancelConversations.find((conversation) =>
+    store.isConversationQueued(conversation.id))
+  assert.ok(cancelledConversation)
+  store.stopStreaming(cancelledConversation.id)
+  await waitFor(() => store.queuedConversationCount === 0)
+  assert.equal(cancelledConversation.messages.at(-1).status, 'stopped')
+  assert.match(cancelledConversation.messages.at(-1).error, /取消排队/)
+  secondGate.release()
+  await Promise.all(cancelSends)
+  assert.equal(store.runningConversationCount, 0)
+  assert.equal(store.isStreaming, false)
+
+  // 上游 429 不把整轮判死：没有输出与工具副作用时自动排队，并可按 Retry-After 退避。
+  queuedResponses.length = 0
+  const rateLimitConversation = store.createConversation(false)
+  queuedResponses.push({ status: 429, message: '当前多模态并发已满', retryAfter: 1 })
+  const rateLimitSend = store.sendMessage('并发满了也要排队', {
+    conversationId: rateLimitConversation.id,
+    mode: 'chat',
+  })
+  await waitFor(() => store.isConversationQueued(rateLimitConversation.id))
+  const rateLimitedMessage = rateLimitConversation.messages.at(-1)
+  assert.equal(rateLimitedMessage.status, 'streaming')
+  assert.equal(rateLimitedMessage.queued, true)
+  assert.match(rateLimitedMessage.logs, /上游并发已满，已自动排队/)
+  store.stopStreaming(rateLimitConversation.id)
+  await rateLimitSend
+  assert.equal(rateLimitedMessage.status, 'stopped')
+  assert.equal(rateLimitedMessage.queued, undefined)
+
   // 并发上限按创作引擎隔离：只有 AIGC 模式放行到 4 路，动画模式最多 2 路。
-  const { generationConcurrencyForEngine, setAccountGenerationLimit, accountGenerationConcurrency } =
-    await server.ssrLoadModule('/src/features/agent/production.ts')
+  const {
+    generationConcurrencyForEngine,
+    setAccountGenerationLimit,
+    accountGenerationConcurrency,
+    withAccountGenerationSlot,
+  } = await server.ssrLoadModule('/src/features/agent/production.ts')
   assert.equal(generationConcurrencyForEngine('aigc'), 4)
   assert.equal(generationConcurrencyForEngine('animation'), 2)
   assert.equal(generationConcurrencyForEngine(undefined), 2)
@@ -1997,7 +2101,24 @@ try {
   assert.equal(setAccountGenerationLimit(0), 1)
   assert.equal(setAccountGenerationLimit(4), 4)
 
-  console.log('✓ Agent Harness：SSE、多步回注、普通/创作切换、双引擎确认与持久化、取消、CLI 门禁、刷新恢复、六镜全片、按引擎分配并发（AIGC 4 / 动画 2）、失败重试、定位入轨、改稿原位替换、轮询幂等、续跑跳镜、计划续跑与完全模式自动确认全部通过（全部为本地 mock）')
+  // 账号级生成槽位满时，第三个任务要明确进入排队，并在名额释放后自动补位。
+  setAccountGenerationLimit(2)
+  const generationGate = deferred()
+  let generationQueueNotices = 0
+  const generationTasks = [
+    withAccountGenerationSlot(() => generationGate.promise),
+    withAccountGenerationSlot(() => generationGate.promise),
+    withAccountGenerationSlot(async () => {}, () => { generationQueueNotices += 1 }),
+  ]
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(generationQueueNotices, 1, '第 3 个生成任务必须收到排队通知')
+  generationGate.release()
+  await Promise.all(generationTasks)
+  assert.equal(accountGenerationConcurrency(), 2)
+  setAccountGenerationLimit(4)
+
+  console.log('✓ Agent Harness：SSE、多步回注、普通/创作切换、双引擎确认与持久化、取消、CLI 门禁、刷新恢复、六镜全片、三会话并行与排队、429 自动排队、按引擎分配并发（AIGC 4 / 动画 2）、失败重试、定位入轨、改稿原位替换、轮询幂等、续跑跳镜、计划续跑与完全模式自动确认全部通过（全部为本地 mock）')
 } finally {
   globalThis.fetch = originalFetch
   await server.close()

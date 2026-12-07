@@ -12,12 +12,20 @@ export type AgentErrorKind = 'auth' | 'rate_limit' | 'network' | 'server' | 'unk
 export class AgentApiError extends Error {
   kind: AgentErrorKind
   status?: number
+  /** 上游 429 建议的等待时间（Retry-After），没有该响应头时为空。 */
+  retryAfterMs?: number
 
-  constructor(message: string, kind: AgentErrorKind = 'unknown', status?: number) {
+  constructor(
+    message: string,
+    kind: AgentErrorKind = 'unknown',
+    status?: number,
+    retryAfterMs?: number,
+  ) {
     super(message)
     this.name = 'AgentApiError'
     this.kind = kind
     this.status = status
+    this.retryAfterMs = retryAfterMs
   }
 }
 
@@ -109,15 +117,15 @@ function extractErrorMessage(payload: unknown, fallback: string): string {
   return typeof raw === 'string' && raw.trim() ? raw.trim() : fallback
 }
 
-function toAgentError(status: number, message: string): AgentApiError {
+function toAgentError(status: number, message: string, retryAfterMs?: number): AgentApiError {
   if (status === 401 || status === 403) {
     return new AgentApiError('登录状态已失效，请重新连接 AIPing API Key。', 'auth', status)
   }
   if (status === 429) {
     if (/rpm|频率|rate/i.test(message)) {
-      return new AgentApiError('请求太频繁了，已触发频率限制，请稍后再试。', 'rate_limit', status)
+      return new AgentApiError('请求太频繁了，已触发频率限制，请稍后再试。', 'rate_limit', status, retryAfterMs)
     }
-    return new AgentApiError('当前额度或并发已达上限，请稍后再试。', 'rate_limit', status)
+    return new AgentApiError('当前额度或并发已达上限，请稍后再试。', 'rate_limit', status, retryAfterMs)
   }
   if (status >= 500) {
     return new AgentApiError('模型服务暂时不可用，请稍后重试。', 'server', status)
@@ -139,7 +147,12 @@ async function readErrorResponse(response: Response): Promise<AgentApiError> {
   } catch {
     // 忽略读取错误，使用默认提示。
   }
-  return toAgentError(response.status, message)
+  // Retry-After 可能是秒数，也可能是 HTTP 日期；只接受可用的秒数。
+  const retryAfter = Number(response.headers.get('retry-after'))
+  const retryAfterMs = Number.isFinite(retryAfter) && retryAfter > 0
+    ? Math.min(120_000, retryAfter * 1000)
+    : undefined
+  return toAgentError(response.status, message, retryAfterMs)
 }
 
 function parseToolArguments(raw: string): Pick<AgentToolCall, 'args' | 'argumentError'> {
