@@ -287,7 +287,11 @@ export function createGatewayService({
     const report = pipelineJob.report || {}
     const visual = report.visual || pipelineJob.visual || null
     const degraded = (pipelineJob.stages || []).filter((stage) => stage.status === 'degraded' || stage.status === 'skipped')
-    const issues = Array.isArray(report.issues) ? report.issues.slice(0, 40) : []
+    // 明确声明不要旁白时，「音轨静音」是预期结果，不该混进 issues 让外部 Agent 误判。
+    const silentByDesign = job.plan?.voice?.mode === 'none'
+    const issues = (Array.isArray(report.issues) ? report.issues : [])
+      .filter((issue) => !(silentByDesign && /静音|没有旁白|无声/i.test(String(issue))))
+      .slice(0, 40)
     return {
       ok: pipelineJob.status === 'done' && visual?.status !== 'fail',
       status: pipelineJob.status,

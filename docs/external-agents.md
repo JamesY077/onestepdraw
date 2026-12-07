@@ -180,6 +180,8 @@ curl -o final.mp4 "$BASE/local/v1/jobs/gw_xxx/artifacts/final.mp4" -H "Authoriza
 
 `degradedStages` 非空或 `visual.status != "pass"` 时，外部 Agent 必须如实告诉用户，不能当成完全成功。
 
+> `voice.mode=none` 时，转写阶段会标记为 `degraded`（字幕按分镜文案兜底，没有真实语音时间），这是预期行为；「音轨静音」不会被当成缺陷写进 `issues`。
+
 ## 7. 幂等、取消、超时
 
 - **幂等**：`Idempotency-Key`（或 `clientRequestId`）相同就返回同一个任务，不会重复扣费。重试时请复用同一个 key。
