@@ -330,6 +330,13 @@ async function handleMessage(message) {
 }
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
+let pending = 0
+let inputClosed = false
+
+function maybeExit() {
+  if (inputClosed && pending === 0) process.exit(0)
+}
+
 rl.on('line', (line) => {
   const trimmed = line.trim()
   if (!trimmed) return
@@ -340,11 +347,21 @@ rl.on('line', (line) => {
     log('收到非 JSON 行，已忽略。')
     return
   }
-  void handleMessage(message).catch((error) => {
-    log(`处理消息失败：${error?.message || error}`)
-    if (message?.id !== undefined) replyError(message.id, -32603, String(error?.message || error))
-  })
+  pending += 1
+  void handleMessage(message)
+    .catch((error) => {
+      log(`处理消息失败：${error?.message || error}`)
+      if (message?.id !== undefined) replyError(message.id, -32603, String(error?.message || error))
+    })
+    .finally(() => {
+      pending -= 1
+      maybeExit()
+    })
 })
-rl.on('close', () => process.exit(0))
+// 客户端关闭 stdin 后先把在途请求答完再退出，避免 tools/call 被吞掉。
+rl.on('close', () => {
+  inputClosed = true
+  maybeExit()
+})
 
 log('已启动（stdio）。等待 MCP 客户端调用…')
