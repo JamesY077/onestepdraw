@@ -312,6 +312,17 @@ check('视觉审查：黑边与空帧能从抽帧指标里识别', () => {
   const letterboxed = frameMetrics(barred, width, height)
   assert.ok(letterboxed.bars.top > 0.15, JSON.stringify(letterboxed.bars))
 
+  // 深色主题底（#0d0f12 亮度约 14）有内容，不是黑边；否则自动裁切会切掉底部字幕。
+  const darkTheme = Buffer.alloc(width * height * 3)
+  for (let index = 0; index < darkTheme.length; index += 3) {
+    darkTheme[index] = 13
+    darkTheme[index + 1] = 15
+    darkTheme[index + 2] = 18
+  }
+  const dark = frameMetrics(darkTheme, width, height)
+  assert.equal(dark.bars.top, 0, JSON.stringify(dark.bars))
+  assert.equal(dark.bars.bottom, 0, JSON.stringify(dark.bars))
+
   const black = frameMetrics(Buffer.alloc(width * height * 3, 0), width, height)
   assert.ok(black.mean < 8 && black.std < 6, JSON.stringify(black))
 })

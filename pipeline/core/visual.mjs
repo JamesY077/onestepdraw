@@ -115,7 +115,13 @@ export function normalizeCueFonts(cues, { width = 1920, height = 1080 } = {}) {
 }
 
 /** 判断一整条竖/横带里，从边缘开始连续多少比例是「暗且平」的黑边。 */
-function barFraction(means, stds, limit = 22, flat = 12) {
+/**
+ * 黑边比例：只有「接近纯黑且几乎无纹理」的边才算黑边。
+ *
+ * 阈值必须比「深色主题背景」更黑：深色底（#0d0f12，亮度约 14）如果被当成黑边，
+ * 自动裁切会把底部字幕一起切掉。真实黑边经解码后接近 0，因此 10 足够区分。
+ */
+function barFraction(means, stds, limit = 10, flat = 4) {
   let count = 0
   for (let index = 0; index < means.length; index += 1) {
     if (means[index] <= limit && stds[index] <= flat) count += 1
