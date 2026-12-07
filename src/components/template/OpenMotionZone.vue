@@ -8,6 +8,21 @@
           从 OpenMotion 的 {{ OPENMOTION_TEMPLATES.length }} 个动效模板直接复刻：保留镜头顺序、节奏与动效语言，
           换成你的品牌和文案。产物是可编辑工程，不是一次性视频。
         </p>
+        <div class="om-intro-links">
+          <a
+            class="om-official"
+            href="https://open-design.ai/zh/templates/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>打开 OpenMotion 官网</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 17 17 7" />
+              <path d="M9 7h8v8" />
+            </svg>
+          </a>
+          <span class="om-sync">官网可查看最新模板与用法</span>
+        </div>
       </div>
       <form class="om-remake" @submit.prevent="startRemake">
         <input
@@ -378,6 +393,50 @@ async function createProject() {
   font-size: 12.5px;
   line-height: 1.7;
   color: #7a6a60;
+}
+
+.om-intro-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.om-official {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid #e4d5cb;
+  border-radius: 999px;
+  background: #fff;
+  color: #b45f3c;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.om-official svg {
+  width: 13px;
+  height: 13px;
+}
+
+.om-official:hover {
+  border-color: #d08a68;
+  background: #fff4ee;
+  color: #93482a;
+}
+
+.om-official:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(208, 138, 104, 0.2);
+}
+
+.om-sync {
+  font-size: 11.5px;
+  color: #a4938a;
 }
 
 .om-remake {

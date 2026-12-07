@@ -113,6 +113,47 @@ for (const [id, record] of records) {
   })
 }
 
+/**
+ * 黑五营销精选不在 hosted 快照里，随应用以 shared/black-friday-references.json 发布。
+ * 这些条目同样只有参考视频与 motion.md，映射成与 hosted 模板一致的字段。
+ */
+const blackFridayFile = path.join(appDir, 'shared/black-friday-references.json')
+if (fs.existsSync(blackFridayFile)) {
+  const collection = JSON.parse(fs.readFileSync(blackFridayFile, 'utf8'))
+  for (const references of Object.values(collection.stages || {})) {
+    if (!Array.isArray(references)) continue
+    for (const reference of references) {
+      if (!reference?.id || records.has(reference.id)) continue
+      const zh = reference.zh || {}
+      const name = str(zh.title)
+      if (!name) continue
+      const styles = Array.isArray(zh.styles) ? zh.styles.filter((style) => typeof style === 'string') : []
+      templates.push({
+        id: reference.id,
+        name,
+        summary: str(zh.description),
+        style: styles.join('、'),
+        reviewFocus: str(zh.description),
+        useCase: '黑五营销',
+        presentation: styles.join('、'),
+        brand: str(reference.brand) || str(reference.author) || 'Black Friday',
+        duration: Math.round(num(reference.duration) * 1000) / 1000,
+        width: num(reference.width) || 1280,
+        height: num(reference.height) || 720,
+        colors: [],
+        cover: str(reference.posterUrl),
+        video: str(reference.previewUrl),
+        motionDoc: str(reference.motionDocumentUrl),
+        motionGuide: str(reference.motionGuideUrl),
+        sourceUrl: str(reference.sourceUrl),
+        editable: false,
+        indexUrl: '',
+        files: [],
+      })
+    }
+  }
+}
+
 templates.sort((a, b) => Number(b.editable) - Number(a.editable) || a.name.localeCompare(b.name, 'zh-CN'))
 
 /** 没有封面、参考视频或可编辑工程的条目无法稳定复现，不进入模板库。 */
@@ -135,6 +176,7 @@ const header = `/**
  *
  * 由 scripts/import-openmotion-templates.mjs 生成，请勿手改。
  * 来源：OpenMotion（https://github.com/nexu-io/openmotion，Apache-2.0）。
+ * 含 hosted 目录与随应用发布的黑五营销精选（Black Friday references）。
  * 参考视频、品牌、截图与字体的原始权利归各自作者，导出目录不代表重新授权；
  * 每条模板保留 sourceUrl 署名，复刻产物属于独立的再创作。
  * 生成时间：${new Date().toISOString().slice(0, 10)}，共 ${usableTemplates.length} 条。

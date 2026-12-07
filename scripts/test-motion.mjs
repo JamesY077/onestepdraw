@@ -105,9 +105,16 @@ try {
   const { flashComposerPrompt, consumeComposerPromptContext } = await vite.ssrLoadModule('/src/features/template/navigation.ts')
 
   // 1. 目录快照完整、ID 唯一、可编辑工程带文件清单。
-  assert.ok(OPENMOTION_TEMPLATES.length >= 280, `模板数量异常：${OPENMOTION_TEMPLATES.length}`)
+  assert.ok(OPENMOTION_TEMPLATES.length >= 340, `模板数量异常：${OPENMOTION_TEMPLATES.length}`)
   assert.equal(new Set(OPENMOTION_TEMPLATES.map((item) => item.id)).size, OPENMOTION_TEMPLATES.length)
-  assert.ok(OPENMOTION_TEMPLATES.every((item) => item.name && item.id.startsWith('motion-')))
+  assert.ok(
+    OPENMOTION_TEMPLATES.every((item) => item.name && /^(motion|black-friday)-/.test(item.id)),
+    '模板 ID 必须来自 hosted 目录或黑五精选',
+  )
+  assert.ok(
+    OPENMOTION_TEMPLATES.filter((item) => item.id.startsWith('black-friday-')).length >= 50,
+    '黑五营销精选应已并入模板库',
+  )
   const editable = OPENMOTION_TEMPLATES.filter((item) => item.editable)
   assert.ok(editable.length >= 4, '可编辑工程模板不应为空')
   assert.ok(editable.every((item) => item.files.length > 0))
