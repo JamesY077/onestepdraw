@@ -101,6 +101,18 @@ class StageSkip extends Error {
   }
 }
 
+/** 外部 Agent 取消任务：阶段之间只通过产物交接，所以在这里停下是安全的。 */
+class CancelledError extends Error {
+  constructor() {
+    super('任务已取消。')
+    this.name = 'CancelledError'
+  }
+}
+
+function assertNotCancelled(job) {
+  if (job?.cancelRequested) throw new CancelledError()
+}
+
 /**
  * 内置语音模型（步帧语音模型 v1）：只有一个版本，校验完整大小，
  * 下载中断的残片只有前缀，直接跑会触发断言。
@@ -402,6 +414,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     const deadline = Date.now() + 20 * 60 * 1000
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 2500))
+      assertNotCancelled(job)
       const state = await fetch(`${base}/local/motion/render/status?jobId=${encodeURIComponent(started.jobId)}`, {
         signal: AbortSignal.timeout(30_000),
       })
@@ -1162,21 +1175,35 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
   }
 
   async function runJob(job, body) {
+    if (job.cancelRequested) {
+      markCancelled(job)
+      return
+    }
     job.status = 'running'
     saveJob(job)
     try {
       await stageStoryboard(job, body)
+      assertNotCancelled(job)
       await stageTranscribe(job, body)
+      assertNotCancelled(job)
       await stageSources(job)
+      assertNotCancelled(job)
       await stageRough(job)
+      assertNotCancelled(job)
       await stageRemotion(job, body)
+      assertNotCancelled(job)
       await stagePolish(job, body)
+      assertNotCancelled(job)
       await stageReview(job, body)
       job.status = job.stages.some((stage) => stage.status === 'failed') ? 'failed' : 'done'
       job.stage = ''
       if (!job.outputs.final && job.outputs.remotion) job.outputs.final = job.outputs.remotion
       saveJob(job)
     } catch (error) {
+      if (error?.name === 'CancelledError' || job.cancelRequested) {
+        markCancelled(job)
+        return
+      }
       const stage = job.stages.find((item) => item.status === 'running')
       if (stage) {
         stage.status = 'failed'
@@ -1187,6 +1214,24 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       job.error = String(error?.message || error).slice(0, 1000)
       saveJob(job)
     }
+  }
+
+  /** 取消是「阶段边界生效」：正在跑的 ffmpeg/浏览器不会被打断，但绝不进入下一阶段。 */
+  function markCancelled(job) {
+    for (const stage of job.stages) {
+      if (stage.status === 'running') {
+        stage.status = 'cancelled'
+        stage.detail = '已按外部请求取消'
+        stage.finishedAt = Date.now()
+      } else if (stage.status === 'pending') {
+        stage.status = 'skipped'
+        stage.detail = '任务已取消'
+      }
+    }
+    job.status = 'cancelled'
+    job.stage = ''
+    job.error = '任务已取消。'
+    saveJob(job)
   }
 
   function enqueue(job, body) {
@@ -1364,5 +1409,32 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     sendJson(res, 404, { ok: false, error: '未知的流水线接口' })
   }
 
-  return { handle, runtimeReport, PIPELINE_STAGES }
+  /** 程序内提交（外部 Agent 网关直接调用，不经过 HTTP）。 */
+  function submit(body) {
+    const job = makeJob(body)
+    saveJob(job)
+    enqueue(job, body)
+    return snapshot(job)
+  }
+
+  /** 取消：排队中立即出队，运行中在下一个阶段边界停下。 */
+  function cancel(id) {
+    const job = readJob(id)
+    if (!job) return null
+    if (['done', 'failed', 'cancelled'].includes(job.status)) return snapshot(job)
+    job.cancelRequested = true
+    if (job.status === 'queued') markCancelled(job)
+    else saveJob(job)
+    return snapshot(job)
+  }
+
+  return {
+    handle,
+    runtimeReport,
+    submit,
+    cancel,
+    getJob: (id) => readJob(id),
+    jobDirectory: (id) => jobDir(id),
+    PIPELINE_STAGES,
+  }
 }

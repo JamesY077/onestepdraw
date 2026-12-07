@@ -20,6 +20,7 @@ import os from 'node:os'
 import { exec } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { buildCustomAgent, buildRunPrompt, detectAgents, getInstalledAgent, runAgent } from './agents.mjs'
+import { createGatewayService } from './gateway.mjs'
 import { createMotionService } from './motion.mjs'
 import { createPipelineService, transcribeAudioFile } from './pipeline.mjs'
 import { createPublicUploadService } from './publicUpload.mjs'
@@ -549,8 +550,27 @@ const pipelineService = createPipelineService({
   sendFile,
   getServerUrl: () => `http://127.0.0.1:${server.address()?.port || process.env.PORT || 41739}`,
 })
+/**
+ * 外部 Agent 网关：Codex / dsh 等超级 Agent 通过 /local/v1 调用步帧出片。
+ * 只监听本机 + Bearer Token，规范校验与渲染都复用现有流水线。
+ */
+const gatewayService = createGatewayService({
+  dataDir,
+  rootDir,
+  sendJson,
+  sendFile,
+  getServerUrl: () => `http://127.0.0.1:${server.address()?.port || process.env.PORT || 41739}`,
+  pipelineService,
+})
 
 const server = http.createServer((req, res) => {
+  if ((req.url || '').startsWith('/local/v1/')) {
+    void gatewayService.handle(req, res).catch((error) => {
+      sendJson(res, 500, { ok: false, error: { code: 'E_INTERNAL', message: String(error?.message || error) } })
+    })
+    return
+  }
+
   if ((req.url || '').startsWith('/local/pipeline/')) {
     void pipelineService.handle(req, res).catch((error) => {
       sendJson(res, 400, { ok: false, error: String(error?.message || error) })
@@ -664,6 +684,12 @@ const server = http.createServer((req, res) => {
         documentsDir,
         defaultWorkspacePath,
         defaultWorkspaceExists: fs.existsSync(defaultWorkspacePath),
+        // 外部 Agent 接入：Agent 只需要知道 manifest 与 token 文件位置。
+        gateway: {
+          manifest: '/local/v1/manifest',
+          tokenFile: gatewayService.tokenFile,
+          hasToken: !!gatewayService.token,
+        },
       }),
     )
     return
@@ -777,6 +803,10 @@ export function startServer({
             console.log(`  端口 ${startPort} 已被占用，已自动切换到 ${actualPort}`)
           }
           console.log('  按 Ctrl+C 停止服务')
+          console.log('')
+          // 外部 Agent（Codex / dsh / MCP 客户端）通过固定入口接入；token 只写在本机。
+          console.log(`  外部 Agent 网关：${url}/local/v1/manifest`)
+          console.log(`  接入 Token：${gatewayService.tokenFile}`)
           console.log('')
         }
         if (open) openBrowser(url)

@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "test": "npm run test:clip-revision && npm run test:agent-harness && npm run test:motion && npm run test:documents && npm run test:pipeline && npm run test:templates",
+    "test": "npm run test:clip-revision && npm run test:agent-harness && npm run test:gateway && npm run test:motion && npm run test:documents && npm run test:pipeline && npm run test:templates",
     "test:clip-revision": "node scripts/test-clip-revision.mjs",
     "test:agent-harness": "node scripts/test-agent-harness.mjs",
     "test:motion": "node scripts/test-motion.mjs",
@@ -27,7 +27,10 @@
     "test:pipeline:integration": "node scripts/test-pipeline.mjs --integration",
     "bundle:film": "cd pipeline/remotion && node node_modules/@remotion/cli/remotion-cli.js bundle src/index.ts --out-dir=bundle --log=error",
     "prepare:pipeline": "node scripts/prepare-pipeline-runtime.mjs",
-    "test:documents": "node scripts/test-documents.mjs"
+    "test:documents": "node scripts/test-documents.mjs",
+    "test:gateway": "node scripts/test-gateway.mjs",
+    "stepframe": "node scripts/stepframe.mjs",
+    "mcp:stepframe": "node server/mcp/stepframe-mcp.mjs"
   },
   "dependencies": {
     "@remotion/renderer": "4.0.548",

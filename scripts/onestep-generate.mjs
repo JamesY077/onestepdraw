@@ -28,16 +28,8 @@ const API_KEY = process.env.AIPING_API_KEY || process.env.AIPING_KEY || ''
 
 const IMAGE_MODEL = process.env.ONESTEP_IMAGE_MODEL || 'MiniMax-H3-Image'
 const VIDEO_MODEL = process.env.ONESTEP_VIDEO_MODEL || 'MiniMax-H3'
-const SPEECH_MODEL = process.env.ONESTEP_SPEECH_MODEL || 'MiniMax-Speech-2.8-hd'
-
-/** 旁白音色：按 tone 给 2-3 个候选，最终取第一个；也可用 --voice 指定。 */
-const NARRATION_VOICES = {
-  narration: ['Chinese (Mandarin)_Gentleman', 'Chinese (Mandarin)_Male_Announcer', 'Chinese (Mandarin)_News_Anchor'],
-  commercial: ['Chinese (Mandarin)_Reliable_Executive', 'Chinese (Mandarin)_Sweet_Lady', 'Chinese (Mandarin)_Crisp_Girl'],
-  gentle: ['Chinese (Mandarin)_Warm_Girl', 'Chinese (Mandarin)_Gentle_Youth', 'Chinese (Mandarin)_Warm_Bestie'],
-  bright: ['Chinese (Mandarin)_Crisp_Girl', 'Chinese (Mandarin)_Sweet_Lady', 'Chinese (Mandarin)_Straightforward_Boy'],
-  news: ['Chinese (Mandarin)_News_Anchor', 'Chinese (Mandarin)_Male_Announcer', 'Chinese (Mandarin)_Reliable_Executive'],
-}
+// 旁白模型与音色表跟外部 Agent 网关共用一份，避免两套提示词选出不同声音。
+const { SPEECH_MODEL, NARRATION_VOICES } = await import('../server/local/speech.mjs')
 
 const IMAGE_SIZES = {
   '21:9': '3136x1344',

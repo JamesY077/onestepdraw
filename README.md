@@ -371,6 +371,53 @@ node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --r
 
 选择 DeepSeek Harness（`dsh`）时，本地服务会生成一份临时 dsh patch，把当前 AIPing 地址、密钥和所选模型接成 dsh 的 provider，因此桌面端安装的 dsh 也可以直接用步帧的配置执行。
 
+## 让外部 Agent 直接调用步帧出片
+
+除了在界面里对话，Codex、dsh、Claude Code 这类超级 Agent 还可以把步帧当成一个工具直接调用。入口有三层，执行仍然是同一套流程：
+
+| 入口 | 适合 |
+| --- | --- |
+| HTTP `/local/v1/*` | 任意编排系统、你自己的服务 |
+| CLI `node scripts/stepframe.mjs` | 只会用 shell 的 Agent |
+| MCP `server/mcp/stepframe-mcp.mjs` | 支持 MCP 的客户端（Codex / Claude Code 等） |
+
+外部 Agent 只负责「意图 + 素材 + 约束」：写逐镜文案、准备素材、选风格；步帧负责校验规范、合成旁白、规范化分镜、粗剪调色、字幕/逐字高亮、动效与成片审查。流程固定为 **validate → plan（预演，不花钱）→ render（文案 → 配音 → 动画 → 审查）→ verdict**。
+
+跑偏的请求会被明确拒绝并给出可修正原因，而不是静默改参数：
+
+- 缺旁白 → `E_NARRATION_MISSING`（不想配音就 `voice.mode=none` 并给字幕）；
+- 想跳转写/审查 → `E_STAGE_SKIP`；
+- 想换模型/量化 → `E_MODEL_OVERRIDE`；
+- 自造模板 → `E_TEMPLATE_UNKNOWN`（先检索模板库）；
+- 8K / 120fps → `E_RESOLUTION_INVALID` / `E_FPS_INVALID`（默认 2K/60，最高 4K）。
+
+```bash
+# 桌面版启动后，token 在应用数据目录里
+TOKEN=$(cat ~/Library/Application\ Support/Stepframe/data/generated/gateway/token)
+BASE=http://127.0.0.1:41739
+
+curl -s $BASE/local/v1/manifest -H "Authorization: Bearer $TOKEN"          # 规范与错误码
+node scripts/stepframe.mjs validate --brief brief.json                     # 只校验
+node scripts/stepframe.mjs plan   --brief brief.json                       # 预演分镜/EDL/字幕
+node scripts/stepframe.mjs render --brief brief.json --wait 900            # 真正出片
+```
+
+MCP 配置：
+
+```json
+{
+  "mcpServers": {
+    "stepframe": {
+      "command": "node",
+      "args": ["/绝对路径/onestepdraw/server/mcp/stepframe-mcp.mjs"],
+      "env": { "STEPFRAME_BASE_URL": "http://127.0.0.1:41739" }
+    }
+  }
+}
+```
+
+网关只监听 `127.0.0.1`，除 `/local/v1/health` 外都需要 Bearer Token；AIPing Key 只在单次请求内使用、不落盘。完整字段、产物清单、幂等与取消语义见 [`docs/external-agents.md`](docs/external-agents.md)。
+
 ## 技术栈
 
 - Vue 3 + TypeScript + Vite
@@ -411,6 +458,11 @@ skills/video-script/SKILL.md # 一句话 → 可执行分镜脚本，前端与 S
 skills/library/           # Skill 专区的内置蒸馏 Skill（10 份）
 server/local/server.mjs   # 本地静态服务 + API 代理 + Agent 运行接口
 server/local/agents.mjs   # Agent 预设、PATH 扫描与进程流式输出
+server/local/gateway.mjs  # 外部 Agent 网关：/local/v1 校验、排队、SSE、产物与取消
+server/local/gatewayPolicy.mjs # 成片规范（stepframe-film/v1）：校验、归一化、计划产物
+server/local/speech.mjs   # 旁白合成（MiniMax Speech），网关与 CLI 共用
+server/mcp/stepframe-mcp.mjs # MCP stdio 服务：把 /local/v1 暴露成 stepframe_* 工具
+scripts/stepframe.mjs     # 外部 Agent CLI（manifest / validate / plan / render / fetch）
 scripts/onestep-generate.mjs # 供 Agent 调用的图片 / 视频生成脚本
 start-macos.command       # macOS 一键启动
 start-windows.bat         # Windows 一键启动
@@ -421,6 +473,7 @@ start-windows.bat         # Windows 一键启动
 ```bash
 npm test                   # Agent Harness + 素材/项目事务回归
 npm run test:agent-harness # 原生工具 SSE、多步回注、取消与刷新恢复（全 mock）
+npm run test:gateway       # 外部 Agent 网关：鉴权、规范拦截、预演产物、幂等、CLI 与 MCP
 npm run test:clip-revision # 固定片段、附件、模板、Skill 与原素材优先级
 npm run build              # TypeScript 类型检查 + 生产构建
 ```

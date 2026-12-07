@@ -1,0 +1,380 @@
+/**
+ * 外部 Agent 网关回归（/local/v1）。
+ *
+ * 只跑「不花钱」的路径：manifest、鉴权、规范校验、预演产物、幂等、取消语义、
+ * MCP 协议与 CLI 输出。真正渲染耗时且依赖 ffmpeg/Remotion，由 test:pipeline 覆盖。
+ */
+
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const projectRoot = path.resolve(__dirname, '..')
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stepframe-gateway-'))
+process.env.ONESTEP_DATA_DIR = dataDir
+process.env.ONESTEP_GATEWAY_TOKEN = ''
+delete process.env.ONESTEP_GATEWAY_TOKEN
+
+const { startServer } = await import('../server/local/server.mjs')
+
+// 预置一个动效工程，验证 motionId 必须真实存在（列表来自 motion-projects 目录）。
+fs.mkdirSync(path.join(dataDir, 'motion-projects', 'motion_test'), { recursive: true })
+fs.writeFileSync(
+  path.join(dataDir, 'motion-projects', 'motion_test', 'project.json'),
+  JSON.stringify({ id: 'motion_test', name: '测试动效', width: 1920, height: 1080, duration: 6, updatedAt: Date.now() }),
+)
+
+const server = await startServer({ port: 0, open: false, quiet: true })
+const base = server.url
+const tokenFile = path.join(dataDir, 'generated', 'gateway', 'token')
+const token = fs.readFileSync(tokenFile, 'utf8').trim()
+
+const headers = (extra = {}) => ({ Authorization: `Bearer ${token}`, ...extra })
+
+async function request(pathname, { method = 'GET', body, auth = true, extraHeaders = {} } = {}) {
+  const response = await fetch(`${base}${pathname}`, {
+    method,
+    headers: {
+      ...(auth ? headers() : {}),
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...extraHeaders,
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  const text = await response.text()
+  let data = {}
+  try {
+    data = text ? JSON.parse(text) : {}
+  } catch {
+    data = { raw: text }
+  }
+  return { status: response.status, data }
+}
+
+const brief = {
+  title: '示例：并行创作',
+  resolution: '2K',
+  shots: [
+    { id: 'S01', narration: '先说清楚问题，再动手。', caption: '先说清楚问题', duration: 4 },
+    { id: 'S02', narration: '第二步才是画面。', duration: 3 },
+  ],
+}
+
+const codes = (result) => (result.data.violations || []).map((item) => item.code)
+
+try {
+  // 1. 健康检查不需要 Token；manifest / 任务接口必须带 Token。
+  const health = await request('/local/v1/health', { auth: false })
+  assert.equal(health.status, 200)
+  assert.equal(health.data.ok, true)
+  assert.equal(health.data.authRequired, true)
+  assert.equal(health.data.auth, false)
+  assert.equal(health.data.runtime.ffmpeg, true)
+
+  const unauth = await request('/local/v1/manifest', { auth: false })
+  assert.equal(unauth.status, 401)
+  assert.equal(unauth.data.error.code, 'E_UNAUTHORIZED')
+
+  const wrong = await request('/local/v1/manifest', { extraHeaders: { Authorization: 'Bearer nope' }, auth: false })
+  assert.equal(wrong.status, 401)
+
+  const blocked = await request('/local/v1/manifest', { extraHeaders: { Origin: 'https://evil.example.com' } })
+  assert.equal(blocked.status, 403)
+  assert.equal(blocked.data.error.code, 'E_ORIGIN_REJECTED')
+
+  // 2. manifest 是外部 Agent 的唯一说明书：流程、规则、限制、示例都要在。
+  const manifest = await request('/local/v1/manifest')
+  assert.equal(manifest.status, 200)
+  assert.equal(manifest.data.name, 'Stepframe')
+  assert.equal(manifest.data.policy, 'stepframe-film/v1')
+  assert.ok(manifest.data.rules.length >= 6)
+  assert.ok(manifest.data.rules.some((rule) => rule.code === 'E_NARRATION_MISSING'))
+  assert.ok(manifest.data.flow.some((step) => step.id === 'validate'))
+  assert.equal(manifest.data.defaults.resolution, '2K')
+  assert.equal(manifest.data.defaults.fps, 60)
+  assert.equal(manifest.data.limits.maxShots, 60)
+  assert.ok(manifest.data.entrypoints.mcp.includes('stepframe'))
+  assert.ok(manifest.data.agentPrompt.length >= 5)
+  assert.match(manifest.data.examples.render, /\/local\/v1\/films/)
+
+  // 3. 规范校验：合格 brief 直接给出可核对的计划。
+  const good = await request('/local/v1/validate', { method: 'POST', body: brief })
+  assert.equal(good.status, 200)
+  assert.equal(good.data.ok, true)
+  assert.equal(good.data.plan.width, 2560)
+  assert.equal(good.data.plan.height, 1440)
+  assert.equal(good.data.plan.duration, 7)
+  assert.equal(good.data.plan.shotCount, 2)
+  assert.equal(good.data.plan.voice.mode, 'auto')
+
+  // 4. 跑偏的请求必须被拦住，并给出可修正的 code / fix。
+  const noShots = await request('/local/v1/validate', { method: 'POST', body: { title: 'x' } })
+  assert.equal(noShots.status, 422)
+  assert.ok(codes(noShots).includes('E_SHOTS_MISSING'))
+
+  const modelOverride = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { ...brief, model: 'gpt-video', quantize: 'int8' },
+  })
+  assert.equal(modelOverride.status, 422)
+  assert.equal(codes(modelOverride).filter((code) => code === 'E_MODEL_OVERRIDE').length, 2)
+  assert.ok(modelOverride.data.violations.every((item) => item.fix))
+
+  const skipStage = await request('/local/v1/validate', { method: 'POST', body: { ...brief, skipReview: true } })
+  assert.equal(skipStage.status, 422)
+  assert.ok(codes(skipStage).includes('E_STAGE_SKIP'))
+
+  const badResolution = await request('/local/v1/validate', { method: 'POST', body: { ...brief, resolution: '8K' } })
+  assert.equal(badResolution.status, 422)
+  assert.ok(codes(badResolution).includes('E_RESOLUTION_INVALID'))
+
+  const badFps = await request('/local/v1/validate', { method: 'POST', body: { ...brief, fps: 120 } })
+  assert.equal(badFps.status, 422)
+  assert.ok(codes(badFps).includes('E_FPS_INVALID'))
+
+  const missingNarration = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { title: 'x', shots: [{ id: 'S01', duration: 4 }, { id: 'S02', narration: '有', duration: 3 }] },
+  })
+  assert.equal(missingNarration.status, 422)
+  assert.ok(codes(missingNarration).includes('E_NARRATION_MISSING'))
+  assert.match(missingNarration.data.violations[0].message, /S01/)
+
+  const missingSource = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { ...brief, shots: [{ id: 'S01', narration: '旁白', duration: 4, source: '/nope/missing.mp4' }] },
+  })
+  assert.equal(missingSource.status, 422)
+  assert.ok(codes(missingSource).includes('E_SOURCE_MISSING'))
+
+  // 应用内地址由本地服务托管，不需要按文件路径存在（否则上传后的素材会被误杀）。
+  const appSource = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { ...brief, shots: [{ id: 'S01', narration: '旁白', duration: 4, source: '/generated/uploads/clip.mp4' }] },
+  })
+  assert.equal(appSource.status, 200)
+
+  const duplicate = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { ...brief, shots: [{ id: 'S01', narration: 'a', duration: 4 }, { id: 'S01', narration: 'b', duration: 4 }] },
+  })
+  assert.equal(duplicate.status, 422)
+  assert.ok(codes(duplicate).includes('E_SHOT_ID_DUPLICATE'))
+
+  const silent = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { title: 'x', voice: { mode: 'none' }, shots: [{ id: 'S01', duration: 4 }] },
+  })
+  assert.equal(silent.status, 422)
+  assert.ok(codes(silent).includes('E_CAPTION_MISSING'))
+
+  // 模板 id 必须来自模板库：先登记一份测试目录，再试一个不存在的 id。
+  await request('/local/motion/templates', {
+    method: 'POST',
+    body: { builtin: [{ id: 'test', code: 'test', name: '测试模板' }], openmotion: [] },
+  })
+  const badTemplate = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { ...brief, shots: [{ id: 'S01', narration: '旁白', duration: 4, template: 'builtin:not-real' }] },
+  })
+  assert.equal(badTemplate.status, 422)
+  assert.ok(codes(badTemplate).includes('E_TEMPLATE_UNKNOWN'))
+
+  const goodTemplate = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { ...brief, shots: [{ id: 'S01', narration: '旁白', duration: 4, template: 'builtin:test' }] },
+  })
+  assert.equal(goodTemplate.status, 200)
+
+  // 动效工程同样必须来自本机工程目录，外部不能凭空引用。
+  const motions = await request('/local/v1/motions')
+  assert.equal(motions.status, 200)
+  assert.ok(motions.data.items.some((item) => item.id === 'motion_test'))
+
+  const badMotion = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { ...brief, shots: [{ id: 'S01', narration: '旁白', duration: 4, motionId: 'motion_missing' }] },
+  })
+  assert.equal(badMotion.status, 422)
+  assert.ok(codes(badMotion).includes('E_MOTION_UNKNOWN'))
+
+  const goodMotion = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { ...brief, shots: [{ id: 'S01', narration: '旁白', duration: 4, motionId: 'motion_test' }] },
+  })
+  assert.equal(goodMotion.status, 200)
+
+  // 5. 需要旁白但没给 Key：film 直接拒绝（plan 只给 warning，不合成）。
+  const needsKey = await request('/local/v1/films', { method: 'POST', body: brief })
+  assert.equal(needsKey.status, 422)
+  assert.ok(codes(needsKey).includes('E_VOICE_KEY_MISSING'))
+
+  const planNoKey = await request('/local/v1/plans', { method: 'POST', body: brief })
+  assert.equal(planNoKey.status, 202)
+  assert.equal(planNoKey.data.job.status, 'succeeded')
+  assert.equal(planNoKey.data.job.dryRun, true)
+
+  // 6. 预演产物可以下载、可以追溯、可以幂等重放。
+  const planJob = planNoKey.data.job
+  const names = planJob.artifacts.map((item) => item.name).sort()
+  assert.deepEqual(names, ['brief.json', 'edl.json', 'storyboard.json', 'subtitles.srt'])
+
+  const storyboard = await fetch(`${base}/local/v1/jobs/${planJob.id}/artifacts/storyboard.json`, { headers: headers() })
+  assert.equal(storyboard.status, 200)
+  const storyboardJson = await storyboard.json()
+  assert.equal(storyboardJson.shots.length, 2)
+  assert.equal(storyboardJson.shots[0].narration, brief.shots[0].narration)
+  assert.equal(storyboardJson.width, 2560)
+
+  const srt = await fetch(`${base}/local/v1/jobs/${planJob.id}/artifacts/subtitles.srt`, { headers: headers() })
+  assert.equal(srt.status, 200)
+  const srtText = await srt.text()
+  assert.match(srtText, /先说清楚问题/)
+  assert.match(srtText, /00:00:00[.,]000 --> /)
+
+  const missingArtifact = await fetch(`${base}/local/v1/jobs/${planJob.id}/artifacts/nope.mp4`, { headers: headers() })
+  assert.equal(missingArtifact.status, 404)
+
+  const replay = await request('/local/v1/plans', {
+    method: 'POST',
+    body: brief,
+    extraHeaders: { 'Idempotency-Key': 'gateway-test-1' },
+  })
+  const replayAgain = await request('/local/v1/plans', {
+    method: 'POST',
+    body: brief,
+    extraHeaders: { 'Idempotency-Key': 'gateway-test-1' },
+  })
+  assert.equal(replayAgain.data.job.id, replay.data.job.id)
+  assert.equal(replayAgain.data.replayed, true)
+
+  // 7. dryRun 出片：只出计划，明确告诉外部 Agent 下一步做什么。
+  const dry = await request('/local/v1/films', { method: 'POST', body: { ...brief, dryRun: true } })
+  assert.equal(dry.status, 202)
+  assert.equal(dry.data.job.dryRun, true)
+  assert.equal(dry.data.job.status, 'succeeded')
+  assert.match(dry.data.job.next, /预演/)
+
+  // 8. 取消语义：已结束的任务不重复取消；未知任务 404。
+  const cancelDone = await request(`/local/v1/jobs/${planJob.id}/cancel`, { method: 'POST', body: {} })
+  assert.equal(cancelDone.status, 200)
+  assert.match(cancelDone.data.note, /无需取消/)
+
+  const unknownJob = await request('/local/v1/jobs/gw_doesnotexist')
+  assert.equal(unknownJob.status, 404)
+
+  const jobs = await request('/local/v1/jobs?limit=10')
+  assert.equal(jobs.status, 200)
+  assert.ok(jobs.data.jobs.length >= 3)
+  assert.ok(jobs.data.jobs.every((job) => job.artifacts.every((artifact) => artifact.url.startsWith('/local/v1/jobs/'))))
+
+  const templates = await request('/local/v1/templates?query=test')
+  assert.equal(templates.status, 200)
+  assert.ok(Array.isArray(templates.data.items))
+
+  // 9. CLI：stdout 必须是可解析的 JSON，方便外层 Agent 直接消费。
+  const cliManifest = await runNode(['scripts/stepframe.mjs', 'manifest', '--base-url', base, '--token', token])
+  assert.equal(cliManifest.code, 0, cliManifest.stderr)
+  const cliJson = JSON.parse(cliManifest.stdout)
+  assert.equal(cliJson.policy, 'stepframe-film/v1')
+
+  const cliValidate = await runNode([
+    'scripts/stepframe.mjs',
+    'validate',
+    '--base-url',
+    base,
+    '--token',
+    token,
+    '--json',
+    JSON.stringify(brief),
+  ])
+  assert.equal(cliValidate.code, 0, cliValidate.stderr)
+  const cliValidateJson = JSON.parse(cliValidate.stdout)
+  assert.equal(cliValidateJson.ok, true)
+
+  const cliBad = await runNode([
+    'scripts/stepframe.mjs',
+    'validate',
+    '--base-url',
+    base,
+    '--token',
+    token,
+    '--json',
+    '{"title":"x","model":"other"}',
+  ])
+  assert.equal(cliBad.code, 1)
+  const cliBadJson = JSON.parse(cliBad.stdout)
+  assert.equal(cliBadJson.ok, false)
+  assert.ok((cliBadJson.violations || []).some((item) => item.code === 'E_MODEL_OVERRIDE'))
+
+  // 10. MCP：initialize → tools/list → 真调一次 guide。
+  const mcp = await runMcp([
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1' } } },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'stepframe_guide', arguments: {} } },
+  ])
+  const byId = new Map(mcp.messages.filter((item) => item.id).map((item) => [item.id, item]))
+  assert.equal(byId.get(1).result.serverInfo.name, 'stepframe')
+  const toolNames = byId.get(2).result.tools.map((tool) => tool.name)
+  for (const name of ['stepframe_guide', 'stepframe_validate', 'stepframe_plan', 'stepframe_render', 'stepframe_status', 'stepframe_cancel', 'stepframe_templates', 'stepframe_motions']) {
+    assert.ok(toolNames.includes(name), `MCP 缺少工具 ${name}`)
+  }
+  const guide = JSON.parse(byId.get(3).result.content[0].text)
+  assert.equal(guide.policy, 'stepframe-film/v1')
+
+  console.log('✓ 外部 Agent 网关：鉴权/Origin、manifest、规范拦截（模型覆盖/跳阶段/分辨率/帧率/缺旁白/缺素材/重复镜号/未知模板/未知动效）、应用内素材地址、预演产物、幂等、dryRun、取消语义、CLI 与 MCP 全部通过（不发起付费渲染）')
+} finally {
+  await server.close()
+  fs.rmSync(dataDir, { recursive: true, force: true })
+}
+
+function runNode(args) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, args, { cwd: projectRoot, env: { ...process.env, STEPFRAME_TOKEN: token } })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (chunk) => (stdout += chunk))
+    child.stderr.on('data', (chunk) => (stderr += chunk))
+    child.on('close', (code) => resolve({ code, stdout, stderr }))
+  })
+}
+
+function runMcp(messages) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['server/mcp/stepframe-mcp.mjs'], {
+      cwd: projectRoot,
+      env: { ...process.env, STEPFRAME_BASE_URL: base, STEPFRAME_TOKEN: token },
+    })
+    const collected = []
+    let buffer = ''
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM')
+      reject(new Error('MCP 测试超时'))
+    }, 20_000)
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || ''
+      for (const line of lines) {
+        if (!line.trim()) continue
+        collected.push(JSON.parse(line))
+      }
+      if (collected.length >= messages.filter((item) => item.id).length) {
+        clearTimeout(timer)
+        child.kill('SIGTERM')
+        resolve({ messages: collected })
+      }
+    })
+    child.stderr.on('data', () => {})
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    for (const message of messages) child.stdin.write(`${JSON.stringify(message)}\n`)
+  })
+}
