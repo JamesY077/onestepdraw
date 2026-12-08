@@ -24,6 +24,8 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 
+import { createLocalKnowledgeStore } from './knowledgeStore.mjs'
+
 const execFileAsync = promisify(execFile)
 
 const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -311,7 +313,7 @@ async function extractPdfText(buffer) {
   return { text: lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(), pages: totalPages }
 }
 
-async function extractText(buffer, { title = '', url = '', file = '' } = {}) {
+export async function extractDocumentText(buffer, { title = '', url = '', file = '' } = {}) {
   const lower = String(title || url || '').toLowerCase()
   const ext = (lower.match(/\.([a-z0-9]{1,8})(?:$|[?#])/) || [])[1] || ''
   if (ext === 'pdf' || buffer.subarray(0, 5).toString('latin1') === '%PDF-') {
@@ -372,16 +374,18 @@ export function createKnowledgeService({ dataDir, sendJson }) {
 
   async function status({ probe = true } = {}) {
     const credentials = resolveKnowledgeCredentials({ dataDir })
+    const local = localStore.stats()
     if (!credentials) {
       return {
         ok: true,
         configured: false,
         baseUrl: knowledgeBaseUrl(),
         fix: KNOWLEDGE_FIX_UNCONFIGURED,
+        local,
       }
     }
     if (!probe) {
-      return { ok: true, configured: true, source: credentials.source, baseUrl: knowledgeBaseUrl() }
+      return { ok: true, configured: true, source: credentials.source, baseUrl: knowledgeBaseUrl(), local }
     }
     if (Date.now() - statusCache.at < CACHE_TTL_MS && statusCache.value) return statusCache.value
     const startedAt = Date.now()
@@ -398,6 +402,7 @@ export function createKnowledgeService({ dataDir, sendJson }) {
         end: data?.is_end !== false,
         latencyMs: Date.now() - startedAt,
         sample: items.slice(0, 5).map((item) => ({ id: item.id, name: item.name })),
+        local,
       }
       statusCache.at = Date.now()
       statusCache.value = value
@@ -411,6 +416,7 @@ export function createKnowledgeService({ dataDir, sendJson }) {
         reachable: false,
         latencyMs: Date.now() - startedAt,
         error: { code: error?.code || 'E_KNOWLEDGE', message: String(error?.message || error), fix: error?.fix || '' },
+        local,
       }
     }
   }
@@ -614,7 +620,7 @@ export function createKnowledgeService({ dataDir, sendJson }) {
     const headers = info?.url_info?.headers && typeof info.url_info.headers === 'object' ? info.url_info.headers : {}
     const downloaded = await downloadToTemp(url, headers)
     try {
-      const extracted = await extractText(downloaded.buffer, {
+      const extracted = await extractDocumentText(downloaded.buffer, {
         title: String(info?.title || info?.file_name || ''),
         url,
         file: downloaded.file,
@@ -638,6 +644,170 @@ export function createKnowledgeService({ dataDir, sendJson }) {
   async function read(payload = {}) {
     const credentials = credentialsOrThrow()
     return readMedia(credentials, { mediaId: payload.mediaId || payload.media_id, maxChars: payload.maxChars })
+  }
+
+  /** 本机「我的知识库」：独立存储，不需要凭证，断网也能用。 */
+  const localStore = createLocalKnowledgeStore({ dataDir })
+
+  function imaConfigPath() {
+    return path.join(dataDir, 'generated', 'knowledge', 'ima.json')
+  }
+
+  /**
+   * 保存 ima 授权：先真调一次接口验证，通了才落盘（600），失败不覆盖旧凭证。
+   * 这就是 ima 官方的授权方式，没有第三方 OAuth 回调。
+   */
+  async function connectIma({ clientId, apiKey } = {}) {
+    const id = String(clientId || '').trim()
+    const key = String(apiKey || '').trim()
+    if (!id || !key) {
+      throw new KnowledgeError(
+        'E_KNOWLEDGE_CREDENTIALS',
+        '需要 Client ID 和 API Key。',
+        '在 ima.qq.com/agent-interface 登录后点「获取 API Key」，两个值都要。',
+      )
+    }
+    const credentials = { clientId: id, apiKey: key, source: 'connect' }
+    const data = await imaPost(credentials, 'openapi/wiki/v1/search_knowledge_base', { query: '', cursor: '', limit: 20 })
+    const bases = asList(data).map(normalizeBase).filter(Boolean)
+    const file = imaConfigPath()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify({ clientId: id, apiKey: key, savedAt: new Date().toISOString() }, null, 2), {
+      mode: 0o600,
+    })
+    try {
+      fs.chmodSync(file, 0o600)
+    } catch {
+      // 个别文件系统不支持改权限，不影响功能。
+    }
+    statusCache.at = 0
+    statusCache.value = null
+    searchCache.clear()
+    return {
+      ok: true,
+      connected: true,
+      source: file,
+      bases: bases.map((base) => ({ id: base.id, name: base.name, contentCount: base.contentCount })),
+    }
+  }
+
+  function disconnectIma() {
+    const file = imaConfigPath()
+    let removed = false
+    try {
+      fs.rmSync(file, { force: true })
+      removed = true
+    } catch {
+      removed = false
+    }
+    statusCache.at = 0
+    statusCache.value = null
+    searchCache.clear()
+    const stillConfigured = Boolean(resolveKnowledgeCredentials({ dataDir }))
+    return {
+      ok: true,
+      disconnected: removed,
+      stillConfigured,
+      note: stillConfigured
+        ? '本地配置文件已删除，但环境变量或 ~/.config/ima 里还有凭证，仍然会用它。'
+        : '',
+    }
+  }
+
+  /** ima 知识库目录浏览：给选择器用，列出文件夹与条目。 */
+  async function browseIma({ baseId, folderId = '', cursor = '', limit = 20 } = {}) {
+    const credentials = credentialsOrThrow()
+    if (!baseId) {
+      throw new KnowledgeError('E_KNOWLEDGE_BASE', '浏览需要 baseId。', '先列库并选择一个知识库。')
+    }
+    const data = await imaPost(credentials, 'openapi/wiki/v1/get_knowledge_list', {
+      knowledge_base_id: String(baseId),
+      ...(folderId ? { folder_id: String(folderId) } : {}),
+      cursor: String(cursor || ''),
+      limit: Math.max(1, Math.min(50, Number(limit) || 20)),
+    })
+    const items = asList(data)
+      .map((item) => {
+        const normalized = normalizeItem(item, null)
+        if (!normalized) return null
+        return {
+          ...normalized,
+          isFolder: item?.media_type === 0 || item?.is_folder === true || String(item?.media_id || '').startsWith('folder'),
+        }
+      })
+      .filter(Boolean)
+    return {
+      ok: true,
+      baseId,
+      folderId,
+      items,
+      path: Array.isArray(data?.current_path) ? data.current_path : [],
+      isEnd: data?.is_end !== false,
+      nextCursor: data?.is_end === false ? String(data?.next_cursor || '') : '',
+    }
+  }
+
+  /**
+   * 选择知识库后的自动取证：把最相关的原文拼成一段提示词。
+   * 本机知识库同步返回；ima 每条 ref 并发搜一次，失败就只给标题不阻塞写作。
+   */
+  async function buildContext({ query, refs = [], maxChars = 3000, perRef = 3 } = {}) {
+    const text = String(query || '').trim()
+    const list = Array.isArray(refs) ? refs : []
+    if (!text || !list.length) return { ok: true, text: '', items: [], notes: [] }
+
+    const blocks = []
+    const items = []
+    const notes = []
+    let budget = Math.max(500, Math.min(8000, Number(maxChars) || 3000))
+
+    const local = localStore.buildContext({ query: text, refs: list, maxChars: budget, perRef })
+    if (local.text) {
+      blocks.push(local.text)
+      budget = Math.max(400, budget - local.text.length)
+    }
+    for (const note of local.notes) notes.push(note)
+    items.push(...local.items)
+
+    const imaRefs = list.filter((ref) => ref?.source === 'ima' && ref.baseId)
+    if (imaRefs.length) {
+      const credentials = resolveKnowledgeCredentials({ dataDir })
+      if (!credentials) {
+        notes.push('ima 未连接，本次只参考了本机知识库')
+      } else {
+        const results = await Promise.allSettled(
+          imaRefs.map(async (ref) => {
+            const found = await search({ query: text, baseId: ref.baseId, limit: Math.max(1, perRef), read: 1, maxChars: 1600 })
+            return { ref, found }
+          }),
+        )
+        for (const result of results) {
+          if (result.status !== 'fulfilled') {
+            notes.push(`ima 检索失败：${String(result.reason?.message || result.reason).slice(0, 120)}`)
+            continue
+          }
+          const { ref, found } = result.value
+          const baseName = ref.baseName || found.bases?.[0]?.name || 'ima 知识库'
+          for (const item of found.items || []) {
+            const body = String(item.text || item.snippet || '').trim()
+            if (!body) continue
+            const block = `### ${baseName} · ${item.title}\n${body}`
+            if (blocks.join('\n\n').length + block.length > budget && items.length) break
+            blocks.push(block)
+            items.push({
+              source: 'ima',
+              baseId: ref.baseId,
+              baseName,
+              docId: item.mediaId,
+              title: item.title,
+            })
+          }
+          if (!(found.items || []).length) notes.push(`${baseName} 没有命中相关内容`)
+        }
+      }
+    }
+
+    return { ok: true, text: blocks.join('\n\n'), items, notes }
   }
 
   function readBody(req) {
@@ -693,9 +863,14 @@ export function createKnowledgeService({ dataDir, sendJson }) {
     if (!(error instanceof KnowledgeError)) return 500
     if (error.code === 'E_KNOWLEDGE_UNCONFIGURED') return 409
     if (error.code === 'E_KNOWLEDGE_AUTH') return 401
-    if (error.code === 'E_BODY_TOO_LARGE') return 413
+    if (error.code === 'E_BODY_TOO_LARGE' || error.code === 'E_KB_TOO_LARGE') return 413
+    if (error.code === 'E_KB_NOT_FOUND') return 404
+    if (error.code === 'E_KB_DUPLICATE') return 409
+    if (error.code.startsWith('E_KB_')) {
+      return ['E_KB_FULL', 'E_KB_NO_TEXT', 'E_KB_UNSUPPORTED', 'E_KB_EMPTY'].includes(error.code) ? 422 : 400
+    }
     if (error.code === 'E_JSON' || error.code.startsWith('E_KNOWLEDGE_QUERY')) return 400
-    if (['E_KNOWLEDGE_NO_CONTENT', 'E_KNOWLEDGE_UNSUPPORTED', 'E_KNOWLEDGE_TOO_LARGE'].includes(error.code)) return 422
+    if (['E_KNOWLEDGE_NO_CONTENT', 'E_KNOWLEDGE_UNSUPPORTED', 'E_KNOWLEDGE_TOO_LARGE', 'E_KNOWLEDGE_CREDENTIALS'].includes(error.code)) return 422
     return 502
   }
 
@@ -728,9 +903,119 @@ export function createKnowledgeService({ dataDir, sendJson }) {
         sendJson(res, 200, await read(await readBody(req)))
         return
       }
+
+      // ---- 我的知识库（本机文件） ----
+      if (pathname === '/local/knowledge/local/bases' && req.method === 'GET') {
+        sendJson(res, 200, { ok: true, items: localStore.listBases() })
+        return
+      }
+      if (pathname === '/local/knowledge/local/bases' && req.method === 'POST') {
+        sendJson(res, 200, { ok: true, base: localStore.createBase(await readBody(req)) })
+        return
+      }
+      if (pathname === '/local/knowledge/local/bases/update' && req.method === 'POST') {
+        const body = await readBody(req)
+        sendJson(res, 200, { ok: true, base: localStore.updateBase({ ...body, baseId: body.baseId || body.id }) })
+        return
+      }
+      if (pathname === '/local/knowledge/local/bases/delete' && req.method === 'POST') {
+        const body = await readBody(req)
+        sendJson(res, 200, localStore.removeBase({ baseId: body.baseId || body.id }))
+        return
+      }
+      if (pathname === '/local/knowledge/local/items' && req.method === 'GET') {
+        const baseId = url.searchParams.get('baseId') || ''
+        sendJson(res, 200, { ok: true, baseId, ...localStore.listFolders({ baseId }) })
+        return
+      }
+      if (pathname === '/local/knowledge/local/folders' && req.method === 'POST') {
+        const body = await readBody(req)
+        const action = String(body.action || 'create')
+        if (action === 'rename') {
+          sendJson(res, 200, { ok: true, folder: localStore.renameFolder(body) })
+          return
+        }
+        if (action === 'delete') {
+          sendJson(res, 200, localStore.removeFolder(body))
+          return
+        }
+        sendJson(res, 200, { ok: true, folder: localStore.createFolder(body) })
+        return
+      }
+      if (pathname === '/local/knowledge/local/import' && req.method === 'POST') {
+        const body = await readBody(req)
+        const uploadsRoot = path.resolve(dataDir, 'generated', 'uploads')
+        const file = path.resolve(String(body.filePath || body.path || ''))
+        if (!file.startsWith(`${uploadsRoot}${path.sep}`) || !fs.existsSync(file)) {
+          throw new KnowledgeError(
+            'E_KB_PATH',
+            '只能导入刚刚上传到本机的文件。',
+            '先用 POST /local/upload 上传，再把返回的 path 传给 import。',
+          )
+        }
+        const stat = fs.statSync(file)
+        const buffer = fs.readFileSync(file)
+        sendJson(
+          res,
+          200,
+          await localStore.saveDocument({
+            baseId: body.baseId,
+            folderId: body.folderId || '',
+            filePath: file,
+            name: body.name || path.basename(file),
+            buffer,
+            size: stat.size,
+          }),
+        )
+        return
+      }
+      if (pathname === '/local/knowledge/local/documents' && req.method === 'POST') {
+        const body = await readBody(req)
+        const action = String(body.action || 'move')
+        if (action === 'delete') {
+          sendJson(res, 200, localStore.removeDocument(body))
+          return
+        }
+        sendJson(res, 200, localStore.moveDocument(body))
+        return
+      }
+      if (pathname === '/local/knowledge/local/search' && req.method === 'POST') {
+        sendJson(res, 200, localStore.search(await readBody(req)))
+        return
+      }
+      if (pathname === '/local/knowledge/local/read' && req.method === 'POST') {
+        sendJson(res, 200, localStore.readDocument(await readBody(req)))
+        return
+      }
+
+      // ---- ima 授权与浏览 ----
+      if (pathname === '/local/knowledge/ima/connect' && req.method === 'POST') {
+        const body = await readBody(req)
+        sendJson(res, 200, await connectIma({ clientId: body.clientId, apiKey: body.apiKey }))
+        return
+      }
+      if (pathname === '/local/knowledge/ima/disconnect' && req.method === 'POST') {
+        sendJson(res, 200, disconnectIma())
+        return
+      }
+      if (pathname === '/local/knowledge/ima/browse' && req.method === 'POST') {
+        sendJson(res, 200, await browseIma(await readBody(req)))
+        return
+      }
+
+      // ---- 选择知识库后的自动取证 ----
+      if (pathname === '/local/knowledge/context' && req.method === 'POST') {
+        sendJson(res, 200, await buildContext(await readBody(req)))
+        return
+      }
+
       sendJson(res, 404, {
         ok: false,
-        error: { code: 'E_NOT_FOUND', message: '未知的知识库接口。', fix: '可用：status / bases / search / read。' },
+        error: {
+          code: 'E_NOT_FOUND',
+          message: '未知的知识库接口。',
+          fix: '可用：status / bases / search / read / local/* / ima/* / context。',
+        },
       })
     } catch (error) {
       fail(res, statusFor(error), error)
@@ -743,6 +1028,11 @@ export function createKnowledgeService({ dataDir, sendJson }) {
     listBases,
     search,
     read,
+    local: localStore,
+    browseIma,
+    buildContext,
+    connectIma,
+    disconnectIma,
     describe: () => describeKnowledge({ dataDir }),
     clearCache: () => {
       statusCache.at = 0

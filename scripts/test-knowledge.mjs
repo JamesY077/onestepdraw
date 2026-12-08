@@ -336,7 +336,108 @@ try {
   assert.equal(JSON.parse(byId.get(3).result.content[0].text).configured, true)
   assert.equal(JSON.parse(byId.get(4).result.content[0].text).items.length, 3)
 
+  // 11. 我的知识库：建库 → 上传原件 → 解析入库 → 文件夹 → 检索 → 读原文 → 自动取证。
+  const created = await request('/local/knowledge/local/bases', {
+    method: 'POST',
+    auth: false,
+    body: { name: '品牌资料', description: '对外口径' },
+  })
+  assert.equal(created.status, 200, JSON.stringify(created.data))
+  assert.equal(created.data.base.name, '品牌资料')
+  const kbId = created.data.base.id
+
+  const duplicated = await request('/local/knowledge/local/bases', {
+    method: 'POST',
+    auth: false,
+    body: { name: '品牌资料' },
+  })
+  assert.equal(duplicated.status, 409)
+  assert.equal(duplicated.data.error.code, 'E_KB_DUPLICATE')
+
+  const sample = '# 星尘 Pro\n\n星尘 Pro 于 2025 年 3 月发布，主打低功耗与离线运行。\n\n续航 18 小时，支持 4K 60 帧。'
+  const uploadResponse = await fetch(`${base}/local/upload`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/markdown', 'X-File-Name': encodeURIComponent('产品手册.md') },
+    body: sample,
+  })
+  assert.equal(uploadResponse.status, 200)
+  const uploaded = await uploadResponse.json()
+  assert.ok(uploaded.path, JSON.stringify(uploaded))
+
+  const folderCreated = await request('/local/knowledge/local/folders', {
+    method: 'POST',
+    auth: false,
+    body: { action: 'create', baseId: kbId, name: '产品资料' },
+  })
+  assert.equal(folderCreated.status, 200, JSON.stringify(folderCreated.data))
+  const folderId = folderCreated.data.folder.id
+
+  const imported = await request('/local/knowledge/local/import', {
+    method: 'POST',
+    auth: false,
+    body: { baseId: kbId, folderId, filePath: uploaded.path, name: '产品手册.md' },
+  })
+  assert.equal(imported.status, 200, JSON.stringify(imported.data))
+  assert.equal(imported.data.document.title, '产品手册.md')
+  assert.ok(imported.data.document.chunkCount >= 1)
+  assert.equal(imported.data.document.folderId, folderId)
+  const docId = imported.data.document.id
+
+  const items = await request(`/local/knowledge/local/items?baseId=${encodeURIComponent(kbId)}`, { auth: false })
+  assert.equal(items.status, 200)
+  assert.equal(items.data.folders.length, 1)
+  assert.equal(items.data.folders[0].docCount, 1)
+
+  const localSearch = await request('/local/v1/knowledge/local/search', {
+    method: 'POST',
+    body: { query: '什么时候发布', baseIds: [kbId] },
+  })
+  assert.equal(localSearch.status, 200, JSON.stringify(localSearch.data))
+  assert.ok(localSearch.data.items.length >= 1)
+  assert.ok(localSearch.data.items[0].text.includes('2025 年 3 月'))
+
+  const localRead = await request('/local/v1/knowledge/local/read', {
+    method: 'POST',
+    body: { baseId: kbId, docId },
+  })
+  assert.equal(localRead.status, 200)
+  assert.ok(localRead.data.text.includes('续航 18 小时'))
+
+  const context = await request('/local/v1/knowledge/context', {
+    method: 'POST',
+    body: { query: '发布时间与续航', refs: [{ source: 'local', baseId: kbId, baseName: '品牌资料' }] },
+  })
+  assert.equal(context.status, 200, JSON.stringify(context.data))
+  assert.ok(context.data.text.includes('2025 年 3 月'))
+  assert.equal(context.data.items[0].source, 'local')
+
+  const moved = await request('/local/knowledge/local/documents', {
+    method: 'POST',
+    auth: false,
+    body: { action: 'move', baseId: kbId, docId, folderId: '' },
+  })
+  assert.equal(moved.status, 200)
+  assert.equal(moved.data.folderId, '')
+
+  const removedDoc = await request('/local/knowledge/local/documents', {
+    method: 'POST',
+    auth: false,
+    body: { action: 'delete', baseId: kbId, docId },
+  })
+  assert.equal(removedDoc.status, 200)
+
+  const removedBase = await request('/local/knowledge/local/bases/delete', {
+    method: 'POST',
+    auth: false,
+    body: { baseId: kbId },
+  })
+  assert.equal(removedBase.status, 200)
+  assert.equal(removedBase.data.removed, kbId)
+  const afterDelete = await request('/local/knowledge/local/bases', { auth: false })
+  assert.equal(afterDelete.data.items.length, 0)
+
   console.log('✓ ima 知识库：凭证解析、状态、列库、检索、读笔记/网页、超限与文件夹、参数校验、Origin、CLI 与 MCP 全部通过（mock 服务，不访问真实账号）')
+  console.log('✓ 我的知识库：建库/查重、上传解析、文件夹、检索、读原文、自动取证、移动/删除全部通过（本机文件，不联网）')
 } finally {
   mock.close()
   server.close?.()

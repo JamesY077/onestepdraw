@@ -523,6 +523,7 @@ function send(payload: ComposerSubmit, acknowledge: ComposerSendAck) {
       projectId: props.projectId,
       attachments: payload.attachments,
       templates: payload.templates,
+      knowledge: payload.knowledge,
       clips: enriched?.length ? enriched : undefined,
       // 受理即清空输入框与选中的元素，不让已发送的内容在长任务期间继续占着界面。
       onAccepted: () => {

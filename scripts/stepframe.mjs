@@ -216,6 +216,9 @@ async function main() {
         '  knowledge status | bases [--query 库名]',
         '  knowledge search --query "事实" [--read 1] [--base kb_id] [--limit 8]',
         '  knowledge read --media media_id [--chars 6000]',
+        '  knowledge local-bases（列出用户上传的本机知识库）',
+        '  knowledge local-search --query "事实" [--base kb_id] [--limit 8]',
+        '  knowledge local-read --base kb_id --doc doc_id [--chars 6000]',
         '',
         '公共参数：--base-url、--token、--api-key、--json',
       ].join('\n'),
@@ -399,7 +402,37 @@ async function main() {
       if (status !== 200) process.exit(1)
       return
     }
-    fail(`未知的知识库子命令：${action}`, { hint: '可用：status / bases / search / read。' })
+    if (action === 'local-bases') {
+      const { status, data } = await client.call('/local/v1/knowledge/local/bases')
+      print({ ok: status === 200 && data.ok !== false, ...data })
+      if (status !== 200) process.exit(1)
+      return
+    }
+    if (action === 'local-search') {
+      const query = typeof options.query === 'string' ? options.query : String(options._[1] || '')
+      if (!query.trim()) fail('需要 --query "关键词"。')
+      const body = {
+        query,
+        limit: Math.max(1, Math.min(30, Number(options.limit) || 8)),
+      }
+      if (typeof options.base === 'string') body.baseIds = [options.base]
+      const { status, data } = await client.call('/local/v1/knowledge/local/search', { method: 'POST', body })
+      print({ ok: status === 200 && data.ok !== false, ...data })
+      if (status !== 200) process.exit(1)
+      return
+    }
+    if (action === 'local-read') {
+      const baseId = typeof options.base === 'string' ? options.base : ''
+      const docId = typeof options.doc === 'string' ? options.doc : ''
+      if (!baseId.trim() || !docId.trim()) fail('需要 --base kb_id 和 --doc doc_id。')
+      const body = { baseId, docId }
+      if (options.chars) body.maxChars = Number(options.chars)
+      const { status, data } = await client.call('/local/v1/knowledge/local/read', { method: 'POST', body })
+      print({ ok: status === 200 && data.ok !== false, ...data })
+      if (status !== 200) process.exit(1)
+      return
+    }
+    fail(`未知的知识库子命令：${action}`, { hint: '可用：status / bases / search / read / local-bases / local-search / local-read。' })
   }
 
   if (command === 'voice') {

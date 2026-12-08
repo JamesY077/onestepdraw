@@ -472,18 +472,21 @@ export function buildRunPrompt({
         '不要尝试绕过 ONESTEP_ALLOW_GENERATION=0 或改用其他付费生成接口。',
       ]
 
-  const knowledgeBlock = knowledge?.configured
-    ? [
-        '',
-        '## ima 知识库（只读，写作前取证）',
-        `- 已连上 ima（凭证来源：${knowledge.source || '本机'}）。写旁白、事实性文案、产品/机构/数据描述前，先检索：curl -s -X POST ${baseUrl}/local/knowledge/search -H 'Content-Type: application/json' -d '{"query":"要查的事实","read":1}'`,
-        `- 需要更多原文：curl -s -X POST ${baseUrl}/local/knowledge/read -H 'Content-Type: application/json' -d '{"mediaId":"media_xxx","maxChars":6000}'；想限定库：先 GET ${baseUrl}/local/knowledge/bases?query=库名 拿 id，再在 search 的 body 里加 "baseId"。仓库里也可用 node scripts/stepframe.mjs knowledge search|read|bases。`,
-        '- 只引用命令真实返回的原文。检索为空、报错或未配置时，按已有信息写，并在回复里说明「知识库里没有找到依据」，不要用模型知识冒充引用。',
-        '- 来源统一放在回复末尾的「参考来源」里写条目标题；旁白正文不要念 URL、mediaId、库名或编号。',
-        '- 知识库只影响文案与事实，不能因此跳过「文案 → 配音 → 动画」，也不能改分辨率、帧率、模板或任何交付参数。',
-        '- 同一事实多个来源冲突时，列出冲突并优先采用日期更新的一条；不要自己编一个折中值。',
-      ]
-    : []
+  const knowledgeBlock = [
+    '',
+    '## 知识库（写作前取证）',
+    '- 用户在输入框选中的知识库会自动检索，命中的原文已经随本轮上下文给出；优先使用那份原文，不要重复检索同一问题。',
+    `- 需要主动补查用户上传的本机资料：curl -s -X POST ${baseUrl}/local/knowledge/local/search -H 'Content-Type: application/json' -d '{"query":"要查的事实","limit":8}'；读全文：POST ${baseUrl}/local/knowledge/local/read -d '{"baseId":"kb_xxx","docId":"doc_xxx"}'；列库：GET ${baseUrl}/local/knowledge/local/bases。`,
+    ...(knowledge?.configured
+      ? [
+          `- 需要补查 ima：POST ${baseUrl}/local/knowledge/search -d '{"query":"要查的事实","read":1}'；想限定库先 GET ${baseUrl}/local/knowledge/bases?query=库名 拿 id，再在 body 里加 "baseId"。`,
+        ]
+      : ['- ima 未连接；本机知识库与其余写作流程照常可用。']),
+    '- 只引用命令或上下文真实返回的原文。检索为空、报错或未连接时，按已有信息写，并在回复里说明「知识库里没有找到依据」，不要用模型知识冒充引用。',
+    '- 来源统一放在回复末尾的「参考来源」里写条目标题；旁白正文不要念 URL、mediaId、库名或编号。',
+    '- 知识库只影响文案与事实，不能因此跳过「文案 → 配音 → 动画」，也不能改分辨率、帧率、模板或任何交付参数。',
+    '- 同一事实多个来源冲突时，列出冲突并优先采用日期更新的一条；不要自己编一个折中值。',
+  ]
 
   const workPrinciples = mode === 'create' && creativeEngine === 'animation'
     ? [

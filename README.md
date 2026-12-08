@@ -418,12 +418,14 @@ MCP 配置：
 
 网关只监听 `127.0.0.1`，除 `/local/v1/health` 外都需要 Bearer Token；AIPing Key 只在单次请求内使用、不落盘。完整字段、产物清单、幂等与取消语义见 [`docs/external-agents.md`](docs/external-agents.md)。
 
-### 先查自己的 ima 知识库再写旁白
+### 先查知识库再写旁白
 
-模型最容易出错的地方不是画风，而是「客户叫什么、产品什么时候发布、参数是多少」这类事实。接入 [ima](https://ima.qq.com/) 知识库后，写旁白/文案前先检索一遍，把凭印象编的内容换成可核对的原文：
+模型最容易出错的地方不是画风，而是「客户叫什么、产品什么时候发布、参数是多少」这类事实。接入知识库后，写旁白/文案前先检索一遍，把凭印象编的内容换成可核对的原文。现在支持两种来源：
 
-- 对话里模型可以直接调用 `search_knowledge` / `read_knowledge`；外部 Agent 用 `/local/v1/knowledge/*`、CLI `knowledge search` 或 MCP 的 `stepframe_knowledge_*`；
-- 只读，不新建、不导入、不修改条目；凭证留在本机（环境变量、数据目录或 `~/.config/ima`），不进项目、不回传前端；
+- **我的知识库**：在对话输入框的知识库面板里新建库、上传 PDF / Word / PPT / Excel / Markdown / TXT，本机解析、离线可用；
+- **[ima](https://ima.qq.com/) 知识库**：在面板里填入 Client ID / API Key 连接，勾选账号里的库；
+- 对话里模型可以直接调用 `search_knowledge` / `read_knowledge`；外部 Agent 用 `/local/v1/knowledge/*`、CLI `knowledge ...` 或 MCP 的 `stepframe_knowledge_*`；
+- ima 只读，不新建、不导入、不修改条目；凭证留在本机（环境变量、数据目录或 `~/.config/ima`），不进项目、不回传前端；
 - 支持笔记、网页、PDF（前 40 页）、Word / PPT / Excel、txt / md / csv / json；
 - 只用真实返回的内容，来源写成条目标题放在回复末尾；**查不到就说查不到**，不能拿模型知识冒充引用；
 - 知识库只影响「写什么」，不改交付参数、也不能跳过「文案 → 配音 → 动画」。
@@ -431,10 +433,10 @@ MCP 配置：
 ```bash
 node scripts/stepframe.mjs knowledge status                      # 是否配置、能否连通
 node scripts/stepframe.mjs knowledge search --query "产品发布时间" --read 1
-node scripts/stepframe.mjs knowledge read  --media media_xxx
+node scripts/stepframe.mjs knowledge local-search --query "续航"
 ```
 
-没配置时写作流程照常，只是回复里会说明没有知识库依据。凭证获取与放置、支持格式与排错见 [`docs/knowledge.md`](docs/knowledge.md)。
+没配置 ima 时写作流程照常，本机知识库也照常可用，只是回复里会说明没有 ima 依据。凭证获取与放置、支持格式与排错见 [`docs/knowledge.md`](docs/knowledge.md)。
 
 ## 技术栈
 
@@ -492,7 +494,7 @@ start-windows.bat         # Windows 一键启动
 npm test                   # Agent Harness + 素材/项目事务回归
 npm run test:agent-harness # 原生工具 SSE、多步回注、取消与刷新恢复（全 mock）
 npm run test:gateway       # 外部 Agent 网关：鉴权、规范拦截、预演产物、幂等、CLI 与 MCP
-npm run test:knowledge     # ima 知识库：凭证、检索、读笔记/网页/PDF、超限、CLI 与 MCP（本地 mock）
+npm run test:knowledge     # 知识库：ima（mock）+ 我的知识库（本机文件）
 npm run test:clip-revision # 固定片段、附件、模板、Skill 与原素材优先级
 npm run build              # TypeScript 类型检查 + 生产构建
 ```

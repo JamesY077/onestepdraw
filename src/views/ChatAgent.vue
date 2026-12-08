@@ -399,7 +399,7 @@ function handleEngineChange(engine: CreativeEngineMode) {
 }
 
 async function handleSend(payload: ComposerSubmit, acknowledge: ComposerSendAck) {
-  const { content, attachments, templates } = payload
+  const { content, attachments, templates, knowledge } = payload
   stickToBottom.value = true
   if (chatMode.isCreate) {
     const conversation = store.activeConversation || store.createConversation(true)
@@ -416,6 +416,7 @@ async function handleSend(payload: ComposerSubmit, acknowledge: ComposerSendAck)
       creativeEngine: chatMode.creativeEngine,
       attachments,
       templates,
+      knowledge,
       // 受理即清空输入框；后面还有十几个任务在排队时也不必等它跑完。
       onAccepted: () => acknowledge(true),
     }).then(acknowledge)
@@ -431,6 +432,7 @@ async function handleSend(payload: ComposerSubmit, acknowledge: ComposerSendAck)
     automation: chatMode.automation,
     attachments,
     templates,
+    knowledge,
     onAccepted: () => acknowledge(true),
   })
   acknowledge(accepted)

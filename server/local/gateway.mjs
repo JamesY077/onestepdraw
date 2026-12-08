@@ -633,9 +633,13 @@ export function createGatewayService({
             purpose:
               '写旁白 / 文案前的事实依据。只读，不参与渲染；有知识库内容也不能跳过「文案 → 配音 → 动画」。',
             status: 'GET /local/v1/knowledge/status',
-            bases: 'GET /local/v1/knowledge/bases?query=…',
+            bases: 'GET /local/v1/knowledge/bases?query=…（ima 知识库）',
             search: 'POST /local/v1/knowledge/search {"query":"…","baseId":"可选","limit":8,"read":1}',
             read: 'POST /local/v1/knowledge/read {"mediaId":"…","maxChars":4000}',
+            localBases: 'GET /local/v1/knowledge/local/bases（用户上传的本机知识库）',
+            localSearch: 'POST /local/v1/knowledge/local/search {"query":"…","baseIds":["kb_…"],"limit":8}',
+            localRead: 'POST /local/v1/knowledge/local/read {"baseId":"kb_…","docId":"doc_…","maxChars":8000}',
+            context: 'POST /local/v1/knowledge/context {"query":"…","refs":[{"source":"local","baseId":"kb_…"},{"source":"ima","baseId":"…"}]}',
             rules: [
               '只引用返回条目里的原文；检索为空就明说没有找到依据，不要用模型知识假装引用。',
               '旁白里不要念 URL、mediaId 或知识库名；来源标题放在回复末尾的「参考来源」。',
@@ -760,13 +764,19 @@ export function createGatewayService({
         ? 409
         : code === 'E_KNOWLEDGE_AUTH'
           ? 401
-          : code === 'E_BODY_TOO_LARGE'
+          : code === 'E_BODY_TOO_LARGE' || code === 'E_KB_TOO_LARGE'
             ? 413
-            : code === 'E_JSON' || code === 'E_KNOWLEDGE_QUERY'
-              ? 400
-              : ['E_KNOWLEDGE_NO_CONTENT', 'E_KNOWLEDGE_UNSUPPORTED', 'E_KNOWLEDGE_TOO_LARGE'].includes(code)
-                ? 422
-                : 502
+            : code === 'E_KB_NOT_FOUND'
+              ? 404
+              : code === 'E_KB_DUPLICATE'
+                ? 409
+                : code === 'E_JSON' || code === 'E_KNOWLEDGE_QUERY' || code.startsWith('E_KB_')
+                  ? ['E_KB_FULL', 'E_KB_NO_TEXT', 'E_KB_UNSUPPORTED', 'E_KB_EMPTY'].includes(code)
+                    ? 422
+                    : 400
+                  : ['E_KNOWLEDGE_NO_CONTENT', 'E_KNOWLEDGE_UNSUPPORTED', 'E_KNOWLEDGE_TOO_LARGE', 'E_KNOWLEDGE_CREDENTIALS'].includes(code)
+                    ? 422
+                    : 502
     sendJson(res, status, {
       ok: false,
       error: {
@@ -1018,6 +1028,75 @@ export function createGatewayService({
         return
       }
       sendJson(res, 200, await knowledgeService.status())
+      return
+    }
+
+    if (pathname === '/local/v1/knowledge/local/bases' && req.method === 'GET') {
+      if (!knowledgeService) {
+        fail(res, 501, 'E_KNOWLEDGE_DISABLED', '当前构建没有启用知识库。')
+        return
+      }
+      sendJson(res, 200, { ok: true, items: knowledgeService.local.listBases() })
+      return
+    }
+
+    if (pathname === '/local/v1/knowledge/local/search' && req.method === 'POST') {
+      if (!knowledgeService) {
+        fail(res, 501, 'E_KNOWLEDGE_DISABLED', '当前构建没有启用知识库。')
+        return
+      }
+      let body
+      try {
+        body = await readBody(req)
+      } catch (error) {
+        fail(res, error.code === 'E_BODY_TOO_LARGE' ? 413 : 400, error.code || 'E_JSON', error.message)
+        return
+      }
+      try {
+        sendJson(res, 200, knowledgeService.local.search(body))
+      } catch (error) {
+        failKnowledge(res, error)
+      }
+      return
+    }
+
+    if (pathname === '/local/v1/knowledge/local/read' && req.method === 'POST') {
+      if (!knowledgeService) {
+        fail(res, 501, 'E_KNOWLEDGE_DISABLED', '当前构建没有启用知识库。')
+        return
+      }
+      let body
+      try {
+        body = await readBody(req)
+      } catch (error) {
+        fail(res, error.code === 'E_BODY_TOO_LARGE' ? 413 : 400, error.code || 'E_JSON', error.message)
+        return
+      }
+      try {
+        sendJson(res, 200, knowledgeService.local.readDocument(body))
+      } catch (error) {
+        failKnowledge(res, error)
+      }
+      return
+    }
+
+    if (pathname === '/local/v1/knowledge/context' && req.method === 'POST') {
+      if (!knowledgeService) {
+        fail(res, 501, 'E_KNOWLEDGE_DISABLED', '当前构建没有启用知识库。')
+        return
+      }
+      let body
+      try {
+        body = await readBody(req)
+      } catch (error) {
+        fail(res, error.code === 'E_BODY_TOO_LARGE' ? 413 : 400, error.code || 'E_JSON', error.message)
+        return
+      }
+      try {
+        sendJson(res, 200, await knowledgeService.buildContext(body))
+      } catch (error) {
+        failKnowledge(res, error)
+      }
       return
     }
 

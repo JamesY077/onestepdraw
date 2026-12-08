@@ -13,7 +13,7 @@
 
     <div class="message-main">
       <div
-        v-if="message.role === 'user' && (message.templates?.length || message.attachments?.length || message.clips?.length)"
+        v-if="message.role === 'user' && (message.templates?.length || message.attachments?.length || message.clips?.length || message.knowledge?.length)"
         class="message-refs"
       >
         <div
@@ -61,6 +61,12 @@
             </span>
             <span class="ref-asset-name">{{ item.name }}</span>
           </component>
+        </div>
+        <div v-if="message.knowledge?.length" class="ref-knowledge">
+          <span v-for="kbRef in message.knowledge" :key="`${kbRef.source}-${kbRef.baseId}`" class="ref-knowledge-chip">
+            <span class="ref-knowledge-dot" :class="kbRef.source" aria-hidden="true">{{ kbRef.source === 'ima' ? 'i' : '库' }}</span>
+            {{ kbRef.baseName }}
+          </span>
         </div>
         <div v-if="message.clips?.length" class="ref-clips">
           <span v-for="clip in message.clips" :key="clip.id" class="ref-clip">
@@ -111,6 +117,18 @@
         </details>
 
         <MarkdownView v-if="displayContent" :content="displayContent" />
+
+        <div v-if="!isStreaming && message.knowledgeItems?.length" class="knowledge-sources">
+          <span class="knowledge-sources-label">知识库命中</span>
+          <span
+            v-for="item in message.knowledgeItems"
+            :key="`${item.source}-${item.baseId}-${item.docId}`"
+            class="knowledge-source"
+            :title="`${item.baseName} · ${item.title}`"
+          >
+            {{ item.title }}
+          </span>
+        </div>
         <div
           v-if="isStreaming && message.queued"
           class="message-queued"
@@ -388,6 +406,73 @@ async function copyContent() {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 5px;
+}
+
+.ref-knowledge {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.ref-knowledge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 5px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 8px;
+  background: var(--sf-surface-2);
+  color: var(--sf-ink-2);
+  font-size: 9.5px;
+}
+
+.ref-knowledge-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  background: var(--sf-surface-3);
+  color: var(--sf-ink-3);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.ref-knowledge-dot.ima {
+  background: var(--sf-terra-wash);
+  color: var(--sf-terra);
+}
+
+.knowledge-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--sf-line-soft);
+}
+
+.knowledge-sources-label {
+  color: var(--sf-ink-4);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.knowledge-source {
+  max-width: 220px;
+  overflow: hidden;
+  padding: 2px 7px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 999px;
+  background: var(--sf-surface-2);
+  color: var(--sf-ink-3);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ref-clip {

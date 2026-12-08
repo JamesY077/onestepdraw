@@ -125,6 +125,25 @@ export interface ComposerSubmit {
   attachments: AgentAttachment[]
   /** 本轮引用的模板，可以多个，互不覆盖。 */
   templates?: AgentTemplateRef[]
+  /** 本轮选中的知识库；写作前会自动取证并把原文带进上下文。 */
+  knowledge?: AgentKnowledgeRef[]
+}
+
+/** 用户选中的知识库来源：本机上传的，或 ima 账号里的。 */
+export interface AgentKnowledgeRef {
+  source: 'local' | 'ima'
+  baseId: string
+  baseName: string
+  description?: string
+}
+
+/** 自动取证命中的具体资料，用于在消息下方标注来源。 */
+export interface AgentKnowledgeItem {
+  source: 'local' | 'ima'
+  baseId: string
+  baseName: string
+  docId: string
+  title: string
 }
 
 /** 只有 store 已真正受理消息，输入框才可以清理本次草稿。 */
@@ -381,6 +400,12 @@ export interface AgentMessage {
   attachments?: AgentAttachment[]
   /** 用户这一轮引用的模板，可以多个。 */
   templates?: AgentTemplateRef[]
+  /** 用户这一轮选中的知识库（整库引用，跨轮保留）。 */
+  knowledge?: AgentKnowledgeRef[]
+  /** 本次自动检索到的知识库原文，随消息持久化，重跑时复现同一份依据。 */
+  knowledgeContext?: string
+  /** 命中的具体资料标题，用于在消息下方展示来源。 */
+  knowledgeItems?: AgentKnowledgeItem[]
   /** 用户这一轮选中的时间轴片段；有值表示只针对这些片段修改。 */
   clips?: AgentClipRef[]
   /** 内置 Agent 的 Turn/Step 与工具执行投影；本机 CLI Agent 不使用。 */

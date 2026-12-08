@@ -108,6 +108,30 @@
         </button>
       </div>
 
+      <div v-if="knowledgeStore.refs.length" class="applied-knowledge" aria-label="已引用知识库">
+        <span class="applied-knowledge-label">知识库</span>
+        <span
+          v-for="kbRef in knowledgeStore.refs"
+          :key="`kb-${kbRef.source}-${kbRef.baseId}`"
+          class="applied-knowledge-chip"
+          :title="`${kbRef.baseName} · ${kbRef.source === 'ima' ? 'ima 知识库' : '我的知识库'}（写作前自动检索原文）`"
+        >
+          <span class="applied-knowledge-dot" :class="kbRef.source" aria-hidden="true">{{ kbRef.source === 'ima' ? 'i' : '库' }}</span>
+          <span class="applied-knowledge-name">{{ kbRef.baseName }}</span>
+          <button
+            type="button"
+            class="applied-knowledge-remove"
+            :aria-label="`移除知识库 ${kbRef.baseName}`"
+            title="移除这个知识库"
+            @click="knowledgeStore.removeRef(kbRef.source, kbRef.baseId)"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </span>
+      </div>
+
       <div v-if="attachments.length || pendingCount > 0" class="attach-tray" aria-live="polite">
         <div v-for="item in attachments" :key="item.id" class="attach-chip">
           <img
@@ -216,6 +240,8 @@
               <rect x="13.4" y="14.4" width="7.2" height="5.2" rx="2" />
             </svg>
           </button>
+
+          <KnowledgePicker />
 
           <input
             ref="fileInputRef"
@@ -468,6 +494,7 @@ import AgentMark from '@/components/agent/AgentMark.vue'
 import CreativeEngineSwitch from '@/components/agent/CreativeEngineSwitch.vue'
 import MentionMenu, { type MentionGroup, type MentionItem } from '@/components/agent/MentionMenu.vue'
 import MentionInput from '@/components/agent/MentionInput.vue'
+import KnowledgePicker from '@/components/agent/KnowledgePicker.vue'
 import WorkspacePicker from '@/components/workspace/WorkspacePicker.vue'
 import { useMentionRefs } from '@/composables/useMentionRefs'
 import { BUILTIN_AGENT_NAME, BUILTIN_ENGINE_ID, useLocalAgentStore } from '@/stores/localAgentStore'
@@ -475,6 +502,7 @@ import { useModelStore } from '@/stores/modelStore'
 import { useChatModeStore, type CreativeEngineMode } from '@/stores/chatModeStore'
 import { useTemplateStore } from '@/stores/templateStore'
 import { useSkillStore } from '@/stores/skillStore'
+import { useKnowledgeStore } from '@/stores/knowledgeStore'
 import {
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
@@ -525,6 +553,7 @@ const modelStore = useModelStore()
 const chatMode = useChatModeStore()
 const templateStore = useTemplateStore()
 const skillStore = useSkillStore()
+const knowledgeStore = useKnowledgeStore()
 const composerDrafts = useComposerDraftStore()
 /** tone=auto 跟随模式开关；剪辑台里固定为创作色。 */
 const isCreateTone = computed(() =>
@@ -662,6 +691,7 @@ const canSend = computed(
     (!!text.value.trim() ||
       attachments.value.length > 0 ||
       templateStore.applied.length > 0 ||
+      knowledgeStore.refs.length > 0 ||
       props.canSendExtra),
 )
 
@@ -998,6 +1028,8 @@ function submit() {
     content,
     attachments: [...attachments.value],
     templates: [...templateStore.applied],
+    // 知识库是长期引用：发出去之后继续挂着，方便连续改稿。
+    knowledge: [...knowledgeStore.refs],
   }
   let acknowledged = false
   const acknowledge: ComposerSendAck = (accepted) => {
@@ -1417,6 +1449,95 @@ defineExpose({ focus })
 
 .applied-skills-add:hover {
   border-color: var(--sf-terra);
+  color: var(--sf-terra);
+}
+
+.applied-knowledge {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 7px 12px 0;
+  padding: 4px 7px;
+  overflow-x: auto;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 9px;
+  background: var(--sf-surface-2);
+  scrollbar-width: none;
+}
+
+.applied-knowledge::-webkit-scrollbar {
+  display: none;
+}
+
+.applied-knowledge-label {
+  flex: none;
+  color: var(--sf-ink-3);
+  font-size: 8.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.applied-knowledge-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 3px 2px 5px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 999px;
+  background: var(--sf-surface);
+}
+
+.applied-knowledge-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
+  background: var(--sf-surface-3);
+  color: var(--sf-ink-3);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.applied-knowledge-dot.ima {
+  background: var(--sf-terra-wash);
+  color: var(--sf-terra);
+}
+
+.applied-knowledge-name {
+  max-width: 150px;
+  overflow: hidden;
+  color: var(--sf-ink-2);
+  font-size: 9.5px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.applied-knowledge-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--sf-ink-4);
+  cursor: pointer;
+}
+
+.applied-knowledge-remove svg {
+  width: 9px;
+  height: 9px;
+}
+
+.applied-knowledge-remove:hover {
+  background: #fdf2ef;
   color: var(--sf-terra);
 }
 
