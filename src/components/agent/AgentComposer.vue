@@ -691,7 +691,6 @@ const canSend = computed(
     (!!text.value.trim() ||
       attachments.value.length > 0 ||
       templateStore.applied.length > 0 ||
-      knowledgeStore.refs.length > 0 ||
       props.canSendExtra),
 )
 

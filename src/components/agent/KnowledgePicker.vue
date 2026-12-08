@@ -186,10 +186,9 @@ function positionPanel() {
   const button = rootRef.value?.getBoundingClientRect()
   const panel = panelRef.value
   if (!button || !panel) return
-  const anchor = rootRef.value?.parentElement?.getBoundingClientRect() || button
   panelStyle.value = (placePopover({
     button,
-    anchorLeft: anchor.left,
+    anchorLeft: button.left,
     menuWidth: panel.offsetWidth || 330,
     menuHeight: panel.offsetHeight || 360,
     viewportWidth: window.innerWidth,
