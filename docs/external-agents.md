@@ -219,6 +219,7 @@ curl -s "$BASE/local/v1/knowledge/context" -H "Authorization: Bearer $TOKEN" \
 ```
 
 - 只影响「写什么」：`validate → plan → render` 一步都不能少，交付参数也不许因为查到了资料而变。
+- 知识库操作按随包安装的官方 `ima-skill` 1.1.10 执行，接口决策表映射见 `skills/library/ima-knowledge.md`；官方完整规范在 `skills/ima-skill/`。
 - 只引用真实返回的原文；检索为空或报错时，在回复里写「知识库没有找到依据」，不要用模型知识冒充引用。
 - 来源写条目标题，放在回复末尾的「参考来源」；旁白正文不要念 URL、`mediaId` 或库名。
 - ima 未配置时 `/local/v1/knowledge/status` 返回 `configured: false` 与 `fix`，本机知识库仍照常可用，其余流程不受影响。

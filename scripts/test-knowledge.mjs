@@ -436,8 +436,21 @@ try {
   const afterDelete = await request('/local/knowledge/local/bases', { auth: false })
   assert.equal(afterDelete.data.items.length, 0)
 
+  // 官方 ima-skill 随包安装，知识库规范由 Skill 提供而不是散落在提示词里。
+  const imaSkillDir = path.join(projectRoot, 'skills', 'ima-skill')
+  for (const file of ['SKILL.md', 'meta.json', 'ima_api.cjs', 'knowledge-base/SKILL.md', 'notes/SKILL.md']) {
+    assert.ok(fs.existsSync(path.join(imaSkillDir, file)), `缺少 ima-skill/${file}`)
+  }
+  const imaMeta = JSON.parse(fs.readFileSync(path.join(imaSkillDir, 'meta.json'), 'utf8'))
+  assert.equal(imaMeta.version, '1.1.10')
+  const bridgeSkill = fs.readFileSync(path.join(projectRoot, 'skills', 'library', 'ima-knowledge.md'), 'utf8')
+  for (const needle of ['search_knowledge', 'get_media_info', '/local/knowledge/local/search', '参考来源']) {
+    assert.ok(bridgeSkill.includes(needle), `知识库取证 Skill 缺少 ${needle}`)
+  }
+
   console.log('✓ ima 知识库：凭证解析、状态、列库、检索、读笔记/网页、超限与文件夹、参数校验、Origin、CLI 与 MCP 全部通过（mock 服务，不访问真实账号）')
   console.log('✓ 我的知识库：建库/查重、上传解析、文件夹、检索、读原文、自动取证、移动/删除全部通过（本机文件，不联网）')
+  console.log('✓ 官方 ima-skill 1.1.10 随包安装，知识库取证按 skills/library/ima-knowledge.md 执行')
 } finally {
   mock.close()
   server.close?.()

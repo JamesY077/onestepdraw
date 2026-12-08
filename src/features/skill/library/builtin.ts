@@ -223,6 +223,18 @@ const BUILTIN_META: BuiltinMeta[] = [
     domains: ['知识视频', '图解', '实验'],
     file: 'gif-mechanism-explainer.md',
   },
+  {
+    id: 'ima-knowledge',
+    name: '知识库取证',
+    summary: '写旁白或事实性文案前先查选中的知识库，只引用真实原文，来源放文末。',
+    sourceType: 'github',
+    sourceTitle: 'ima-skill 1.1.10',
+    origin: 'https://ima.qq.com',
+    license: '官方 ima Skill 1.1.10（随包安装）',
+    channels: ['chat', 'copy'],
+    domains: ['知识库', '事实核查', '写作'],
+    file: 'ima-knowledge.md',
+  },
 ]
 
 export const BUILTIN_DISTILLED_SKILLS: DistilledSkill[] = BUILTIN_META.map((meta) => ({

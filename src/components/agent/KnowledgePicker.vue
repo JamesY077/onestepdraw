@@ -101,7 +101,13 @@
           <p class="kb-empty">
             ima 官方没有第三方网页授权，需要在本机 ima 客户端里取一次 API Key。连接后只在本机保存，不会上传到项目。
           </p>
-          <button type="button" class="kb-link" @click="openImaPage">打开 ima 获取 API Key ↗</button>
+          <a
+            class="kb-link"
+            href="https://ima.qq.com/agent-interface"
+            target="_blank"
+            rel="noopener noreferrer"
+          >打开 ima 获取 API Key ↗</a>
+          <span class="kb-skill">知识库操作按 ima-skill 1.1.10 执行</span>
           <input v-model="imaClientId" class="kb-input" type="text" placeholder="Client ID" autocomplete="off" spellcheck="false" @keydown.stop />
           <input v-model="imaApiKey" class="kb-input" type="password" placeholder="API Key" autocomplete="off" spellcheck="false" @keydown.stop />
           <button
@@ -307,10 +313,6 @@ async function removeBase(base: { id: string; name: string }) {
   } finally {
     busy.value = false
   }
-}
-
-function openImaPage() {
-  window.open('https://ima.qq.com/agent-interface', '_blank', 'noopener')
 }
 
 async function connectIma() {
@@ -646,12 +648,22 @@ async function disconnectIma() {
   color: #7f7f77;
   font-family: inherit;
   font-size: 10px;
+  text-decoration: none;
   cursor: pointer;
 }
 
 .kb-link:hover:not(:disabled) {
   background: var(--sf-surface-3);
   color: #33332e;
+}
+
+.kb-skill {
+  align-self: flex-start;
+  margin: -2px 5px 2px;
+  color: var(--sf-ink-3);
+  font-size: 9px;
+  line-height: 1.4;
+  opacity: 0.75;
 }
 
 .kb-hint {

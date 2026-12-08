@@ -472,20 +472,17 @@ export function buildRunPrompt({
         '不要尝试绕过 ONESTEP_ALLOW_GENERATION=0 或改用其他付费生成接口。',
       ]
 
+  const knowledgeSkill = readSkillBody(rootDir, 'skills/library/ima-knowledge.md')
   const knowledgeBlock = [
     '',
-    '## 知识库（写作前取证）',
+    '## 知识库 Skill（ima-skill 1.1.10）',
+    '- 知识库相关操作按下面这份 Skill 执行；官方完整规范（接口字段、上传、笔记）在 `skills/ima-skill/`，需要细节时再读 `skills/ima-skill/knowledge-base/SKILL.md`。',
     '- 用户在输入框选中的知识库会自动检索，命中的原文已经随本轮上下文给出；优先使用那份原文，不要重复检索同一问题。',
-    `- 需要主动补查用户上传的本机资料：curl -s -X POST ${baseUrl}/local/knowledge/local/search -H 'Content-Type: application/json' -d '{"query":"要查的事实","limit":8}'；读全文：POST ${baseUrl}/local/knowledge/local/read -d '{"baseId":"kb_xxx","docId":"doc_xxx"}'；列库：GET ${baseUrl}/local/knowledge/local/bases。`,
+    `- 平台已把官方接口封装成本机 HTTP：本机检索 POST ${baseUrl}/local/knowledge/local/search、读原文 POST ${baseUrl}/local/knowledge/local/read、列库 GET ${baseUrl}/local/knowledge/local/bases；ima 检索 POST ${baseUrl}/local/knowledge/search、读原文 POST ${baseUrl}/local/knowledge/read、列库 GET ${baseUrl}/local/knowledge/bases?query=。`,
     ...(knowledge?.configured
-      ? [
-          `- 需要补查 ima：POST ${baseUrl}/local/knowledge/search -d '{"query":"要查的事实","read":1}'；想限定库先 GET ${baseUrl}/local/knowledge/bases?query=库名 拿 id，再在 body 里加 "baseId"。`,
-        ]
-      : ['- ima 未连接；本机知识库与其余写作流程照常可用。']),
-    '- 只引用命令或上下文真实返回的原文。检索为空、报错或未连接时，按已有信息写，并在回复里说明「知识库里没有找到依据」，不要用模型知识冒充引用。',
-    '- 来源统一放在回复末尾的「参考来源」里写条目标题；旁白正文不要念 URL、mediaId、库名或编号。',
-    '- 知识库只影响文案与事实，不能因此跳过「文案 → 配音 → 动画」，也不能改分辨率、帧率、模板或任何交付参数。',
-    '- 同一事实多个来源冲突时，列出冲突并优先采用日期更新的一条；不要自己编一个折中值。',
+      ? ['- ima 已连接，可按 Skill 的接口决策表检索用户 ima 账号里的知识库。']
+      : ['- ima 未连接；本机知识库与其余写作流程照常可用，需要 ima 时提示用户在知识库面板里连接。']),
+    ...(knowledgeSkill ? ['', knowledgeSkill] : []),
   ]
 
   const workPrinciples = mode === 'create' && creativeEngine === 'animation'

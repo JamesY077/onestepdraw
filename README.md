@@ -423,7 +423,8 @@ MCP 配置：
 模型最容易出错的地方不是画风，而是「客户叫什么、产品什么时候发布、参数是多少」这类事实。接入知识库后，写旁白/文案前先检索一遍，把凭印象编的内容换成可核对的原文。现在支持两种来源：
 
 - **我的知识库**：在对话输入框的知识库面板里新建库、上传 PDF / Word / PPT / Excel / Markdown / TXT，本机解析、离线可用；
-- **[ima](https://ima.qq.com/) 知识库**：在面板里填入 Client ID / API Key 连接，勾选账号里的库；
+- **[ima](https://ima.qq.com/) 知识库**：在面板里填入 Client ID / API Key 连接（「打开 ima 获取 API Key ↗」是可点击超链接），勾选账号里的库；
+- **官方 ima Skill 随包安装**：`skills/ima-skill/` 是官方 `ima-skills-1.1.10` 原样文件，知识库与笔记操作按 `skills/library/ima-knowledge.md` 的接口决策表执行；模板库「Skill 专区」也能单独启用「知识库取证」；
 - 对话里模型可以直接调用 `search_knowledge` / `read_knowledge`；外部 Agent 用 `/local/v1/knowledge/*`、CLI `knowledge ...` 或 MCP 的 `stepframe_knowledge_*`；
 - ima 只读，不新建、不导入、不修改条目；凭证留在本机（环境变量、数据目录或 `~/.config/ima`），不进项目、不回传前端；
 - 支持笔记、网页、PDF（前 40 页）、Word / PPT / Excel、txt / md / csv / json；
