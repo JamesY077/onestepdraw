@@ -43,7 +43,7 @@ import { normalizeStoryboard, fallbackCues } from '../../pipeline/core/storyboar
 import { correctWithNarration, findMidWordCuts, parseAsrJson } from '../../pipeline/core/transcript.mjs'
 import { alignShotsToNarration, narrationTotalDuration } from '../../pipeline/core/align.mjs'
 import { reviewVisual } from '../../pipeline/core/visual.mjs'
-import { bundledBrowserPath, bundledToolPath } from './motion.mjs'
+import { archDirName, bundledBrowserPath, bundledToolPath } from './motion.mjs'
 
 const require = createRequire(import.meta.url)
 // Remotion 默认会发匿名遥测；桌面版必须能离线跑，直接关掉。
@@ -149,6 +149,22 @@ export function resolveFfprobeBin(rootDir = MODULE_ROOT) {
   return process.env.STEPFRAME_FFPROBE || bundledToolPath('ffprobe', { rootDir }) || resolveTool('ffprobe', 'ffprobe')
 }
 
+/**
+ * Remotion 合成器（Rust 二进制 + 自带 ffmpeg/libav）。
+ *
+ * 默认情况下 @remotion/renderer 会去 node_modules 里找
+ * @remotion/compositor-<平台>-<架构>，但打包版按架构只带一套，放在
+ * Resources/compositor。不同架构最低系统不同，也不能混用。
+ */
+export function resolveCompositorBinaries(rootDir = MODULE_ROOT) {
+  const candidates = [
+    process.env.STEPFRAME_COMPOSITOR_DIR,
+    process.resourcesPath ? path.join(process.resourcesPath, 'compositor') : '',
+    path.join(rootDir, '.runtime', 'compositor', archDirName()),
+  ].filter(Boolean)
+  return candidates.find((dir) => fs.existsSync(path.join(dir, 'remotion'))) || ''
+}
+
 export function resolveAsrRuntime({ rootDir = MODULE_ROOT } = {}) {
   const binaryCandidates = [
     process.env.STEPFRAME_ASR_BIN,
@@ -251,12 +267,14 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     // 运行时只依赖体积很小的 @remotion/renderer。
     const bundle = path.join(remotionRoot, 'bundle')
     const browser = process.env.REMOTION_BROWSER_EXECUTABLE || bundledBrowserPath({ rootDir }) || ''
+    const compositor = resolveCompositorBinaries(rootDir)
     const apiReady = !!resolveRenderer() && fs.existsSync(path.join(bundle, 'index.html')) && !!browser
     const cliReady = fs.existsSync(cli) && !!browser
     return {
       cli,
       bundle,
       browser,
+      compositor,
       apiReady,
       installed: apiReady || fs.existsSync(cli),
       ready: apiReady || cliReady,
@@ -268,6 +286,9 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     const remotion = remotionRuntime()
     return {
       ok: true,
+      platform: process.platform,
+      arch: process.arch,
+      systemVersion: typeof process.getSystemVersion === 'function' ? process.getSystemVersion() : os.release(),
       ffmpeg: ffmpegBin(),
       ffprobe: ffprobeBin(),
       asr: { ...asr, model: asr.model || '', binary: asr.binary || '' },
@@ -818,6 +839,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         inputProps: finalSpec,
         browserExecutable: runtime.browser,
         logLevel: 'error',
+        ...(runtime.compositor ? { binariesDirectory: runtime.compositor } : {}),
       })
       await renderMedia({
         composition,
@@ -828,6 +850,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         outputLocation: outFile,
         browserExecutable: runtime.browser,
         concurrency,
+        ...(runtime.compositor ? { binariesDirectory: runtime.compositor } : {}),
         // 首次渲染要冷启动 Chromium 与媒体代理：默认 30s 在长片上会误判超时，
         // 触发「字幕与基础动画整体丢失」的降级。
         timeoutInMilliseconds,

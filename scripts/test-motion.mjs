@@ -225,6 +225,16 @@ try {
     '打包后必须优先使用 App 内自带的 Chromium',
   )
   assert.equal(bundledBrowserPath({ rootDir: runtimeRoot, resourcesPath: path.join(runtimeRoot, 'missing') }), path.join(devRuntime, binaryName))
+  // 新布局按架构分目录：同一份 .runtime 可以同时放 arm64 与 x64，按当前进程挑。
+  const archFolder = path.join(devRuntime, process.arch === 'x64' ? 'x64' : 'arm64')
+  fs.mkdirSync(archFolder, { recursive: true })
+  fs.writeFileSync(path.join(archFolder, binaryName), '')
+  assert.equal(
+    bundledBrowserPath({ rootDir: runtimeRoot, resourcesPath: '' }),
+    path.join(archFolder, binaryName),
+    '存在分架构目录时必须优先用当前架构的 Chromium',
+  )
+  fs.rmSync(archFolder, { recursive: true, force: true })
   // 旧版本的 .runtime/chrome-headless-shell 布局仍要能找到，避免升级后失效。
   const legacyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'stepframe-browser-legacy-'))
   const legacyDir = path.join(legacyRoot, '.runtime', 'chrome-headless-shell')
@@ -246,6 +256,16 @@ try {
   fs.writeFileSync(path.join(ffmpegRuntime, ffmpegName), '')
   fs.writeFileSync(path.join(ffmpegRuntime, ffprobeName), '')
   assert.equal(bundledToolPath('ffmpeg', { rootDir: runtimeRoot, resourcesPath: '' }), path.join(ffmpegRuntime, ffmpegName))
+  const ffmpegArch = path.join(ffmpegRuntime, process.arch === 'x64' ? 'x64' : 'arm64')
+  fs.mkdirSync(ffmpegArch, { recursive: true })
+  fs.writeFileSync(path.join(ffmpegArch, ffmpegName), '')
+  fs.writeFileSync(path.join(ffmpegArch, ffprobeName), '')
+  assert.equal(
+    bundledToolPath('ffmpeg', { rootDir: runtimeRoot, resourcesPath: '' }),
+    path.join(ffmpegArch, ffmpegName),
+    '存在分架构目录时必须优先用当前架构的 ffmpeg',
+  )
+  fs.rmSync(ffmpegArch, { recursive: true, force: true })
   const bundledFfmpegEnv = motionRenderEnvironment({ PATH: '/mock/bin' }, { rootDir: runtimeRoot, resourcesPath: '' })
   assert.equal(bundledFfmpegEnv.HYPERFRAMES_FFMPEG_PATH, path.join(ffmpegRuntime, ffmpegName))
   assert.equal(bundledFfmpegEnv.HYPERFRAMES_FFPROBE_PATH, path.join(ffmpegRuntime, ffprobeName))

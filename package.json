@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "test": "npm run test:clip-revision && npm run test:agent-harness && npm run test:gateway && npm run test:knowledge && npm run test:motion && npm run test:documents && npm run test:pipeline && npm run test:templates",
+    "test": "npm run test:clip-revision && npm run test:agent-harness && npm run test:gateway && npm run test:knowledge && npm run test:motion && npm run test:documents && npm run test:pipeline && npm run test:templates && npm run test:macos",
     "test:clip-revision": "node scripts/test-clip-revision.mjs",
     "test:agent-harness": "node scripts/test-agent-harness.mjs",
     "test:motion": "node scripts/test-motion.mjs",
@@ -20,7 +20,7 @@
     "app": "npm run build && electron .",
     "app:run": "electron .",
     "prepare:runtime": "node scripts/prepare-runtime.mjs",
-    "app:pack": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && electron-builder --mac --dir",
+    "app:pack": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && electron-builder --mac --dir --arm64",
     "app:dmg": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && electron-builder --mac",
     "setup:pipeline": "node scripts/setup-animation-pipeline.mjs",
     "test:pipeline": "node scripts/test-pipeline.mjs",
@@ -31,13 +31,18 @@
     "test:gateway": "node scripts/test-gateway.mjs",
     "test:knowledge": "node scripts/test-knowledge.mjs",
     "stepframe": "node scripts/stepframe.mjs",
-    "mcp:stepframe": "node server/mcp/stepframe-mcp.mjs"
+    "mcp:stepframe": "node server/mcp/stepframe-mcp.mjs",
+    "app:pack:x64": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && electron-builder --mac --dir --x64",
+    "app:pack:all": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && electron-builder --mac --dir",
+    "test:macos": "node scripts/test-macos-compat.mjs"
   },
   "dependencies": {
-    "@remotion/renderer": "4.0.548",
+    "@remotion/renderer": "4.0.438",
     "gsap": "^3.15.1",
     "hyperframes": "0.9.7",
-    "pdfjs-dist": "^6.5.438"
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@ffprobe-installer/ffprobe": "^2.1.2",
@@ -101,15 +106,22 @@
     ],
     "extraResources": [
       {
-        "from": ".runtime/chromium",
+        "from": ".runtime/chromium/${arch}",
         "to": "chromium",
         "filter": [
           "**/*"
         ]
       },
       {
-        "from": ".runtime/ffmpeg",
+        "from": ".runtime/ffmpeg/${arch}",
         "to": "ffmpeg",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": ".runtime/compositor/${arch}",
+        "to": "compositor",
         "filter": [
           "**/*"
         ]
@@ -136,15 +148,16 @@
         {
           "target": "dmg",
           "arch": [
-            "arm64"
+            "arm64",
+            "x64"
           ]
         }
-      ]
+      ],
+      "minimumSystemVersion": "13.0"
     },
     "dmg": {
       "title": "Stepframe"
     },
-    "electronDist": "node_modules/electron/dist",
     "npmRebuild": false,
     "artifactName": "${productName}-${version}-${arch}.${ext}",
     "electronLanguages": [

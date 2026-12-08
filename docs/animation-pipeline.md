@@ -172,20 +172,22 @@ npm run setup:pipeline
 
 | 构建产物 | 进包位置 | 运行时解析 |
 | --- | --- | --- |
-| `stepframe-asr` | `Resources/asr/bin/stepframe-asr` | `process.resourcesPath/asr/bin` |
+| `stepframe-asr`（arm64 + x86_64 通用二进制） | `Resources/asr/bin/stepframe-asr` | `process.resourcesPath/asr/bin` |
 | `stepframe-asr-v1.bin`（约 190MB） | `Resources/asr/models/` | 同上，带文件头与体积校验 |
 | `THIRD-PARTY-NOTICES.txt` | `Resources/asr/` | MIT 许可声明（商用分发必须保留） |
 | Remotion 预编译 bundle（约 19MB） | `Resources/app/pipeline/remotion/bundle` | 只读加载，不写包体 |
-| `@remotion/renderer` + compositor | `Resources/app/node_modules/@remotion/renderer` | `require.resolve` |
-| `chrome-headless-shell` | `Resources/chromium` | 与 HyperFrames 共用 |
-| `ffmpeg` / `ffprobe` | `Resources/ffmpeg` | `bundledToolPath` |
+| `@remotion/renderer` + `Resources/compositor` | 同上 + 按架构的合成器 | `binariesDirectory` 显式指向 |
+| `chrome-headless-shell` | `Resources/chromium` | 与 HyperFrames 共用，按 `process.arch` 选目录 |
+| `ffmpeg` / `ffprobe` | `Resources/ffmpeg` | `bundledToolPath`，按 `process.arch` 选目录 |
 
 要点：
 
 - 第 4/5 步不再在运行时用 webpack 编译 TSX：打包时 `prepare:pipeline` 调 `remotion bundle` 生成静态 bundle，运行时走 `@remotion/renderer` 的 `selectComposition + renderMedia`，App 的 `node_modules` 只需要约 20MB 的 renderer。
+- `@remotion/renderer` 把 `react` / `react-dom` 声明成 peerDependency，但它的 dist 里直接 `require('react/jsx-runtime')`；这两个包必须写在 App 的 `dependencies` 里，否则安装包里缺模块、导出第一帧就报 `Cannot find module 'react/jsx-runtime'`。`npm run test:macos` 会检查这层依赖。
+- Remotion 固定在 **4.0.438**：再往上的版本自带的 ffmpeg 把最低系统抬到 macOS 15。合成器按架构放在 `Resources/compositor`，渲染时通过 `binariesDirectory` 指定，既不依赖 `node_modules` 里的可选包，也不会在 Intel 机器上误用 arm64 二进制。
 - 粗剪片不再复制到 `Resources/app/pipeline/remotion/public`（包体只读会失败）：渲染时通过本地服务的 `/local/pipeline/file` 以 http 地址喂给 `OffthreadVideo`。
-- 打包机需要先跑过一次 `setup:pipeline`（构建语音运行时就位和下载权重）；CI 缓存 `.runtime/` 可以跳过重复下载。
-- `prepare:pipeline -- --force` 强制重建 Remotion bundle，并自动剔除 sourcemap。
+- 打包机需要先跑过一次 `setup:pipeline`（构建语音运行时就位和下载权重）；CI 缓存 `.runtime/` 可以跳过重复下载。语音运行时必须同时包含 arm64 与 x86_64，且最低 macOS 不高于 13，`npm run test:macos` 会检查这两点。
+- `prepare:pipeline -- --force` 强制重建 Remotion bundle，并自动剔除 sourcemap；Remotion 版本变化时即使不加 `--force` 也会重建。
 - 模型用 **small 的 q5_1 量化版**（190MB，fp16 的 39%）：同一段中文实测与 fp16 输出一致，token 级时间戳完整保留，逐字高亮与镜头切点检查不受影响。base q5_1 只有 57MB，但实测会把「第一幕」听成「第一目」、「打着转」听成「打这转」，还会输出繁体，所以只作为可选项。
 - 运行时不联网：语音模型、Chromium、ffmpeg、Remotion bundle 都在安装包里；只有对话与 AIGC 生成需要访问 AIPing。
 

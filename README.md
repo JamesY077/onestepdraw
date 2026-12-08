@@ -84,9 +84,31 @@ npm run dev             # Vite 开发服务器，默认 http://127.0.0.1:5500
 
 ```bash
 npm run app             # 构建后在独立窗口里打开（开发用）
-npm run app:pack        # 打包成 release/mac-arm64/Stepframe.app
-npm run app:dmg         # 打包成 release/Stepframe-<version>-arm64.dmg
+npm run app:pack        # 打包本机架构：release/mac-arm64/Stepframe.app
+npm run app:pack:x64    # 打 Intel 版：release/mac/Stepframe.app
+npm run app:pack:all    # 两个架构都打
+npm run app:dmg         # 出两个 DMG：Stepframe-<version>-arm64.dmg / -x64.dmg
 ```
+
+**系统要求：macOS 13 Ventura 及以上**，Apple Silicon 与 Intel 都支持。两个架构分别出包（Intel 包不会因为构建机是 Apple Silicon 而变成 Rosetta），安装包文件名带 `-arm64` / `-x64`，用户按「关于本机 → 芯片」选择即可。
+
+两个架构的 Electron 本体由 electron-builder 现下现用，国内网络如果卡在 GitHub，换镜像即可（Chromium / ffmpeg / Remotion 合成器已自动优先走 npmmirror）：
+
+```bash
+ELECTRON_MIRROR=https://cdn.npmmirror.com/binaries/electron/ npm run app:pack:x64
+```
+
+随包的原生组件都按架构准备，并且最低系统统一压到 macOS 13：
+
+| 组件 | 准备方式 | 最低系统 |
+| --- | --- | --- |
+| Electron 窗口 | electron-builder 按架构下载 | 12.0 |
+| 无头 Chromium（导出渲染） | `.runtime/chromium/<arch>/` | 13.0 |
+| FFmpeg / FFprobe | `.runtime/ffmpeg/<arch>/` | ≤ 13.0 |
+| Remotion 合成器（含自带 ffmpeg） | `.runtime/compositor/<arch>/` | 13.0 |
+| 语音模型运行时 | 双架构通用二进制（lipo） | 13.0 |
+
+Remotion 固定在 4.0.438：从 4.0.44x 起它自带的 ffmpeg 把最低系统抬到了 macOS 15，会直接挡住 Ventura / Monterey 的 Intel 机器。`npm run test:macos` 会检查版本、架构与最低系统，防止升级依赖时悄悄把门槛抬回去。
 
 桌面版把同一套本地服务跑在 Electron 主进程里，窗口打开的是 `http://127.0.0.1:<随机端口>`，所以 `/api` 反代、对话、剪辑台和网页版完全一致。区别有三处：
 
@@ -96,7 +118,7 @@ npm run app:dmg         # 打包成 release/Stepframe-<version>-arm64.dmg
 
 素材与生成结果都在 `~/Library/Application Support/Stepframe/data/`；聊天记录、项目结构这类小数据仍在 localStorage 里。桌面版固定监听 `127.0.0.1:41739`（可用 `ONESTEP_APP_PORT` 改），因为浏览器数据按 origin 隔离，端口一变项目就会看起来「消失」。
 
-**渲染引擎不依赖用户装 Chrome。** 界面虽然跑在 Electron 里，但导出 MP4 时 HyperFrames 需要一个可被 CDP 驱动的独立 Chromium，Electron 主进程不能直接当无头浏览器用。`npm run app:pack` / `app:dmg` 会先执行 `prepare:runtime`，把官方锁定的 `chrome-headless-shell` 放进 `.runtime/`，再随安装包复制到 `Resources/chromium/`，运行时通过 `HYPERFRAMES_BROWSER_PATH` 指向它。因此：
+**渲染引擎不依赖用户装 Chrome。** 界面虽然跑在 Electron 里，但导出 MP4 时 HyperFrames 需要一个可被 CDP 驱动的独立 Chromium，Electron 主进程不能直接当无头浏览器用。`npm run app:pack` / `app:dmg` 会先执行 `prepare:runtime`，把官方锁定的 `chrome-headless-shell` 按 arm64 / x64 分别放进 `.runtime/chromium/<arch>/`，打包时只带当前目标架构，运行时通过 `HYPERFRAMES_BROWSER_PATH` 指向它。因此：
 
 - 首次导出不会再去 `~/.cache` 下载约 200MB 的浏览器，断网也能渲染；
 - 不会调用系统 Chrome / Edge，也不会受用户浏览器版本影响；
@@ -106,11 +128,11 @@ npm run app:dmg         # 打包成 release/Stepframe-<version>-arm64.dmg
 
 动画成片流水线（本地语音转写 + TV 级粗剪调色 + Remotion 字幕动效）同样全部内置：`npm run app:pack` / `app:dmg` 会先执行 `prepare:pipeline`，把步帧语音模型运行时、`stepframe-asr-v1.bin`（约 190MB）、预编译的 Remotion bundle 与 `@remotion/renderer` 一起打进 App。用户装完就能直接出片，不需要再下载模型、浏览器或 ffmpeg，动画流水线本身也不联网。细节见 [`docs/animation-pipeline.md`](docs/animation-pipeline.md)。
 
-导出还依赖 FFmpeg。默认构建会把 `ffmpeg-static` 与 `@ffprobe-installer/ffprobe` 复制到 `Resources/ffmpeg/`，用户机器不需要另装 FFmpeg；也可以用 `STEPFRAME_FFMPEG_DIR=/path/to/ffmpeg-bin`（目录里同时有 `ffmpeg` 和 `ffprobe`）替换成自己的构建。未内置时才回退到系统 PATH / Homebrew，并在缺失时给出明确提示。`ffmpeg-static` 是带 x264/libpostproc 的 GPL 构建，对外分发前请确认许可证合规；需要 LGPL 构建时用 `STEPFRAME_FFMPEG_DIR` 指定。
+导出还依赖 FFmpeg。默认构建会把 `ffmpeg-static` 与 `@ffprobe-installer/ffprobe` 按架构复制到 `Resources/ffmpeg/`，用户机器不需要另装 FFmpeg；也可以用 `STEPFRAME_FFMPEG_DIR=/path/to/ffmpeg-bin`（目录里同时有 `ffmpeg` 和 `ffprobe`）替换成自己的构建。未内置时才回退到系统 PATH / Homebrew，并在缺失时给出明确提示。`ffmpeg-static` 是带 x264/libpostproc 的 GPL 构建，对外分发前请确认许可证合规；需要 LGPL 构建时用 `STEPFRAME_FFMPEG_DIR` 指定。
 
 打包默认做 ad-hoc 签名（`mac.identity: "-"`），能保证 App 包内资源与签名一致，其他 Mac 上右键「打开」或在「系统设置 → 隐私与安全性」里放行即可运行。要彻底避免 Gatekeeper 提示，仍需 Apple Developer ID 签名并公证：准备好证书后用 `CSC_LINK` / `CSC_NAME` 重新执行 `npm run app:dmg`，再 `xcrun notarytool submit` + `xcrun stapler staple`。未做完这一步时，用户也可以先执行 `xattr -dr com.apple.quarantine /Applications/Stepframe.app`。
 
-打包产物约 800MB（Electron + 依赖 + 内置 Chromium + 190MB 语音模型），DMG 约 430MB。
+打包产物每个架构约 820MB（Electron + 依赖 + 内置 Chromium + 190MB 语音模型），DMG 约 430MB；两台架构的包分别产出，不合并成 universal，避免体积翻倍。
 
 ### 本地服务做了什么
 
@@ -497,6 +519,7 @@ npm run test:agent-harness # 原生工具 SSE、多步回注、取消与刷新�
 npm run test:gateway       # 外部 Agent 网关：鉴权、规范拦截、预演产物、幂等、CLI 与 MCP
 npm run test:knowledge     # 知识库：ima（mock）+ 我的知识库（本机文件）
 npm run test:clip-revision # 固定片段、附件、模板、Skill 与原素材优先级
+npm run test:macos         # macOS 兼容：双架构产物、最低系统 13、Remotion 版本对齐
 npm run build              # TypeScript 类型检查 + 生产构建
 ```
 

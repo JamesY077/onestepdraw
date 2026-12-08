@@ -26,6 +26,10 @@ const modelDir = path.join(runtime, 'asr', 'models')
 // 构建期从上游取权重；落到 .runtime 时用步帧自己的文件名，App 里不再出现上游名字。
 const ASR_MODEL_SOURCE = process.env.STEPFRAME_ASR_SOURCE || 'ggml-small-q5_1.bin'
 const ASR_MODEL_FILE = 'stepframe-asr-v1.bin'
+// 语音运行时同时支持 Apple Silicon 与 Intel，并把最低系统压到 Ventura：
+// 只在本机构建会带上本机 SDK 的最低版本（例如 26.0），装到旧 Mac 会直接无法启动。
+const ASR_ARCHS = ['arm64', 'x86_64']
+const ASR_MIN_MACOS = '13.0'
 const MODEL_SIZES = {
   'ggml-small-q5_1.bin': 190085487,
   'ggml-base-q5_1.bin': 59707625,
@@ -55,6 +59,58 @@ function commandAvailable(command) {
   return result.status === 0
 }
 
+/** `lipo -archs`：确认运行时同时包含 arm64 与 x86_64。 */
+function binaryArchs(file) {
+  if (process.platform !== 'darwin') return []
+  const result = spawnSync('lipo', ['-archs', file], { encoding: 'utf8' })
+  return result.status === 0 ? String(result.stdout || '').trim().split(/\s+/).filter(Boolean) : []
+}
+
+/** 读 Mach-O 的最低 macOS：新版是 LC_BUILD_VERSION/minos，老工具链是 LC_VERSION_MIN_MACOSX/version。 */
+function binaryMinMacos(file) {
+  if (process.platform !== 'darwin') return ''
+  const result = spawnSync('otool', ['-l', file], { encoding: 'utf8' })
+  const lines = String(result.stdout || '').split('\n')
+  let mode = ''
+  for (const line of lines) {
+    if (line.includes('cmd LC_BUILD_VERSION')) mode = 'minos'
+    else if (line.includes('cmd LC_VERSION_MIN_MACOSX')) mode = 'version'
+    else if (line.includes('Load command')) mode = ''
+    else if (mode === 'minos') {
+      const match = line.match(/\bminos\s+(\d+\.\d+(?:\.\d+)?)/)
+      if (match) return match[1]
+    } else if (mode === 'version') {
+      const match = line.match(/\bversion\s+(\d+\.\d+(?:\.\d+)?)/)
+      if (match) return match[1]
+    }
+  }
+  return ''
+}
+
+function versionAtMost(version, ceiling) {
+  const left = String(version).split('.').map(Number)
+  const right = String(ceiling).split('.').map(Number)
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const a = left[index] || 0
+    const b = right[index] || 0
+    if (a !== b) return a < b
+  }
+  return true
+}
+
+/**
+ * 已存在的运行时是否真的可用：既要双架构，也要最低系统不高于目标。
+ * 旧版本只按「文件存在」跳过，会把本机新 SDK 打出来的运行时一直沿用。
+ */
+function asrBinaryReady() {
+  if (!exists(asrBin)) return false
+  if (process.platform !== 'darwin') return true
+  const archs = binaryArchs(asrBin)
+  if (!ASR_ARCHS.every((arch) => archs.includes(arch))) return false
+  const minos = binaryMinMacos(asrBin)
+  return !!minos && versionAtMost(minos, ASR_MIN_MACOS)
+}
+
 async function ensureCmake() {
   const bundled = path.join(runtime, 'tools', 'cmake-pkg', 'bin', 'cmake')
   const pythonPath = path.join(runtime, 'tools', 'cmake-pkg')
@@ -75,8 +131,9 @@ async function ensureCmake() {
 }
 
 async function ensureAsr() {
-  if (exists(asrBin)) {
-    log('语音模型运行时已存在，跳过')
+  const forceBuild = process.argv.includes('--force')
+  if (!forceBuild && asrBinaryReady()) {
+    log('语音模型运行时已存在（arm64 + x86_64，最低 macOS 13），跳过')
     return
   }
   const cmake = await ensureCmake()
@@ -85,8 +142,9 @@ async function ensureAsr() {
     // 上游只在构建期出现：App 里不会有这个仓库名。
     run('git', ['clone', '--depth', '1', 'https://github.com/ggml-org/whisper.cpp.git', asrSrc])
   }
-  const build = path.join(asrSrc, 'build')
-  run(cmake.bin, [
+  // 单独目录，避免上一次单架构构建的 CMakeCache 把 universal 参数吞掉。
+  const build = path.join(asrSrc, 'build-universal')
+  const configure = [
     '-B', build,
     '-DCMAKE_BUILD_TYPE=Release',
     '-DBUILD_SHARED_LIBS=OFF',
@@ -94,13 +152,34 @@ async function ensureAsr() {
     '-DWHISPER_BUILD_SERVER=OFF',
     '-DWHISPER_SDL2=OFF',
     '-DGGML_METAL=ON',
-  ], { cwd: asrSrc, env: cmake.env })
+  ]
+  if (process.platform === 'darwin') {
+    // 双架构 + 固定最低系统；GGML_NATIVE 会把 -mcpu/-march 钉死在本机上，
+    // 交叉架构时必须在关闭状态。
+    configure.push(
+      `-DCMAKE_OSX_ARCHITECTURES=${ASR_ARCHS.join(';')}`,
+      `-DCMAKE_OSX_DEPLOYMENT_TARGET=${ASR_MIN_MACOS}`,
+      '-DGGML_NATIVE=OFF',
+    )
+  }
+  run(cmake.bin, configure, { cwd: asrSrc, env: cmake.env })
   run(cmake.bin, ['--build', build, '--config', 'Release', '-j', String(8), '--target', 'whisper-cli'], {
     cwd: asrSrc,
     env: cmake.env,
   })
   const built = path.join(build, 'bin', 'whisper-cli')
   if (!exists(built)) fail('构建完成但找不到推理可执行文件')
+  if (process.platform === 'darwin') {
+    const archs = binaryArchs(built)
+    const minos = binaryMinMacos(built)
+    if (!ASR_ARCHS.every((arch) => archs.includes(arch))) {
+      fail(`语音运行时架构不完整（${archs.join(', ') || '未知'}），需要 ${ASR_ARCHS.join(' + ')}`)
+    }
+    if (!minos || !versionAtMost(minos, ASR_MIN_MACOS)) {
+      fail(`语音运行时最低 macOS 为 ${minos || '未知'}，高于目标 ${ASR_MIN_MACOS}`)
+    }
+    log(`语音运行时：${archs.join(' + ')}，最低 macOS ${minos}`)
+  }
   fs.mkdirSync(path.dirname(asrBin), { recursive: true })
   fs.copyFileSync(built, asrBin)
   fs.chmodSync(asrBin, 0o755)

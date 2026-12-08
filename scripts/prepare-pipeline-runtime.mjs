@@ -85,8 +85,18 @@ function stripSourceMaps() {
 }
 
 function bundleFilm() {
-  if (!force && fs.existsSync(path.join(bundleDir, 'index.html'))) {
-    console.log('[prepare-pipeline] Remotion bundle 已存在，跳过编译（--force 可重建）')
+  const bundleMarker = path.join(root, '.runtime', 'remotion-bundle.json')
+  const bundleVersion = JSON.parse(fs.readFileSync(path.join(remotionDir, 'package.json'), 'utf8')).dependencies?.remotion || ''
+  const builtVersion = (() => {
+    try {
+      return JSON.parse(fs.readFileSync(bundleMarker, 'utf8')).version || ''
+    } catch {
+      return ''
+    }
+  })()
+  // bundle 是预编译产物，必须和 renderer/CLI 同一版本；否则渲染时字幕层会被静默跳过。
+  if (!force && fs.existsSync(path.join(bundleDir, 'index.html')) && builtVersion === bundleVersion) {
+    console.log('[prepare-pipeline] Remotion bundle 已存在且版本一致，跳过编译（--force 可重建）')
     stripSourceMaps()
     return
   }
@@ -94,6 +104,7 @@ function bundleFilm() {
     console.log('[prepare-pipeline] 安装 Remotion 编译依赖')
     run('npm', ['install', '--no-audit', '--no-fund'], { cwd: remotionDir })
   }
+  console.log(`[prepare-pipeline] 编译 Remotion bundle（${bundleVersion}）`)
   fs.rmSync(bundleDir, { recursive: true, force: true })
   run('node', [
     remotionCli,
@@ -103,6 +114,8 @@ function bundleFilm() {
     '--log=error',
   ], { cwd: remotionDir })
   if (!fs.existsSync(path.join(bundleDir, 'index.html'))) fail('bundle 生成后找不到 index.html')
+  fs.mkdirSync(path.dirname(bundleMarker), { recursive: true })
+  fs.writeFileSync(bundleMarker, `${JSON.stringify({ version: bundleVersion, builtAt: new Date().toISOString() }, null, 2)}\n`)
   stripSourceMaps()
   console.log('[prepare-pipeline] Remotion bundle 已生成')
 }

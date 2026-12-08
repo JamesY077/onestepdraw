@@ -65,16 +65,31 @@ function toolFileName(name, platform = process.platform) {
   return platform === 'win32' ? `${name}.exe` : name
 }
 
+/**
+ * 运行时按架构分目录（arm64 / x64）：同一个安装包只带本架构的原生工具，
+ * 开发机上的 .runtime 则可能同时存着两套。找不到分架构目录时回退到旧布局。
+ */
+export function archDirName(arch = process.arch) {
+  if (arch === 'x64') return 'x64'
+  if (arch === 'arm64') return 'arm64'
+  return arch
+}
+
+function archDirs(root, arch) {
+  return [path.join(root, archDirName(arch)), root]
+}
+
 /** 与 Chromium 一样，允许把 ffmpeg/ffprobe 随安装包放进 Resources/ffmpeg。 */
 export function bundledToolPath(name, {
   rootDir = MODULE_ROOT,
   resourcesPath = process.resourcesPath,
   platform = process.platform,
+  arch = process.arch,
 } = {}) {
   const file = toolFileName(name, platform)
   const roots = []
-  if (resourcesPath) roots.push(path.join(resourcesPath, 'ffmpeg'))
-  if (rootDir) roots.push(path.join(rootDir, '.runtime', 'ffmpeg'))
+  if (resourcesPath) roots.push(...archDirs(path.join(resourcesPath, 'ffmpeg'), arch))
+  if (rootDir) roots.push(...archDirs(path.join(rootDir, '.runtime', 'ffmpeg'), arch))
   for (const root of roots) {
     const candidate = path.join(root, file)
     if (fs.existsSync(candidate)) return candidate
@@ -113,15 +128,16 @@ export function bundledBrowserPath({
   rootDir = MODULE_ROOT,
   resourcesPath = process.resourcesPath,
   platform = process.platform,
+  arch = process.arch,
 } = {}) {
   const binary = platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell'
   const roots = []
   if (resourcesPath) {
-    roots.push(path.join(resourcesPath, 'chromium'))
+    roots.push(...archDirs(path.join(resourcesPath, 'chromium'), arch))
     roots.push(path.join(resourcesPath, 'chrome-headless-shell'))
   }
   if (rootDir) {
-    roots.push(path.join(rootDir, '.runtime', 'chromium'))
+    roots.push(...archDirs(path.join(rootDir, '.runtime', 'chromium'), arch))
     roots.push(path.join(rootDir, '.runtime', 'chrome-headless-shell'))
   }
   for (const root of roots) {

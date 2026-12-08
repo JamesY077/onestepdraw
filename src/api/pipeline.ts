@@ -88,10 +88,14 @@ export interface PipelineJob {
 
 export interface PipelineRuntime {
   ok: boolean
+  /** 运行时诊断：打包版用来确认架构与最低系统是否匹配。 */
+  platform?: string
+  arch?: string
+  systemVersion?: string
   ffmpeg: string
   ffprobe: string
   asr: { binary: string; model: string; ready: boolean }
-  remotion: { cli: string; browser: string; installed: boolean; ready: boolean }
+  remotion: { cli: string; browser: string; compositor?: string; installed: boolean; ready: boolean }
   stages: { id: PipelineStageId; name: string }[]
 }
 
