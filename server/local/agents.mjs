@@ -476,8 +476,8 @@ export function buildRunPrompt({
     ? [
         '',
         '## ima 知识库（只读，写作前取证）',
-        `- 已连上 ima（凭证来源：${knowledge.source || '本机'}）。写旁白、事实性文案、产品/机构/数据描述前，先检索：node scripts/stepframe.mjs knowledge search --query "要查的事实" --read 1`,
-        '- 需要更多原文：node scripts/stepframe.mjs knowledge read --media <mediaId> --chars 6000；想限定库：先 knowledge bases --query 库名 拿 id，再 search --base <id>。',
+        `- 已连上 ima（凭证来源：${knowledge.source || '本机'}）。写旁白、事实性文案、产品/机构/数据描述前，先检索：curl -s -X POST ${baseUrl}/local/knowledge/search -H 'Content-Type: application/json' -d '{"query":"要查的事实","read":1}'`,
+        `- 需要更多原文：curl -s -X POST ${baseUrl}/local/knowledge/read -H 'Content-Type: application/json' -d '{"mediaId":"media_xxx","maxChars":6000}'；想限定库：先 GET ${baseUrl}/local/knowledge/bases?query=库名 拿 id，再在 search 的 body 里加 "baseId"。仓库里也可用 node scripts/stepframe.mjs knowledge search|read|bases。`,
         '- 只引用命令真实返回的原文。检索为空、报错或未配置时，按已有信息写，并在回复里说明「知识库里没有找到依据」，不要用模型知识冒充引用。',
         '- 来源统一放在回复末尾的「参考来源」里写条目标题；旁白正文不要念 URL、mediaId、库名或编号。',
         '- 知识库只影响文案与事实，不能因此跳过「文案 → 配音 → 动画」，也不能改分辨率、帧率、模板或任何交付参数。',
