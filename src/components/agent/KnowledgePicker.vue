@@ -107,7 +107,6 @@
             target="_blank"
             rel="noopener noreferrer"
           >打开 ima 获取 API Key ↗</a>
-          <span class="kb-skill">知识库操作按 ima-skill 1.1.10 执行</span>
           <input v-model="imaClientId" class="kb-input" type="text" placeholder="Client ID" autocomplete="off" spellcheck="false" @keydown.stop />
           <input v-model="imaApiKey" class="kb-input" type="password" placeholder="API Key" autocomplete="off" spellcheck="false" @keydown.stop />
           <button
@@ -655,15 +654,6 @@ async function disconnectIma() {
 .kb-link:hover:not(:disabled) {
   background: var(--sf-surface-3);
   color: #33332e;
-}
-
-.kb-skill {
-  align-self: flex-start;
-  margin: -2px 5px 2px;
-  color: var(--sf-ink-3);
-  font-size: 9px;
-  line-height: 1.4;
-  opacity: 0.75;
 }
 
 .kb-hint {

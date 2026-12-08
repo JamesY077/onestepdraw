@@ -472,7 +472,7 @@ export function buildRunPrompt({
         '不要尝试绕过 ONESTEP_ALLOW_GENERATION=0 或改用其他付费生成接口。',
       ]
 
-  const knowledgeSkill = readSkillBody(rootDir, 'skills/library/ima-knowledge.md')
+  const knowledgeSkill = readSkillBody(rootDir, 'skills/internal/ima-knowledge.md')
   const knowledgeBlock = [
     '',
     '## 知识库 Skill（ima-skill 1.1.10）',

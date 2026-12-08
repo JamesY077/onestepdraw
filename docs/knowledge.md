@@ -25,11 +25,12 @@
 两个模块、接口文档和上传/预检脚本，不裁剪，方便核对与升级。
 
 平台不再维护另一套知识库提示词：对话 Agent 与外部 Agent 都按
-`skills/library/ima-knowledge.md` 执行，它是官方接口决策表在步帧 HTTP 端点上的映射。
+`skills/internal/ima-knowledge.md` 执行，它是官方接口决策表在步帧 HTTP 端点上的映射。
+这套 Skill 是内置能力，不出现在 Skill 专区，也不需要用户手动启用。
 
 - 完整规范：`skills/ima-skill/SKILL.md`
 - 知识库模块：`skills/ima-skill/knowledge-base/SKILL.md`
-- 模板库「Skill 专区」也可以单独启用「知识库取证」
+- 内置适配层：`skills/internal/ima-knowledge.md`（不出现在 Skill 专区，也不给用户展示）
 
 > 官方 notes 写入（新建/追加笔记）与知识库上传尚未在平台开放；当前只做只读引用，
 > 避免误改用户资料。需要写入时先让用户在 ima 客户端完成。

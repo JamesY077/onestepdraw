@@ -4,6 +4,7 @@
 
 - `grill-me/SKILL.md`、`video-script/SKILL.md`：对话 Agent 的创作流程规范，构建时以 `?raw` 注入系统提示词。
 - `ima-skill/`：官方 ima Skill 1.1.10 原样安装（知识库与笔记的 OpenAPI 决策表、脚本、接口文档），不裁剪，便于核对与升级。
+- `internal/*.md`：内置能力适配层，只注入系统提示词或服务端逻辑，不在「Skill 专区」展示，也不供用户启用。
 - `library/*.md`：模板库「Skill 专区」里的内置蒸馏 Skill，由 `src/features/skill/library/builtin.ts` 读取。
 
 ## 来源与许可
@@ -14,7 +15,7 @@
 | `animation-pipeline` | 五阶段成片流水线（HyperFrames → 语音转写 → video-use → Remotion → video-shotcraft）；运行代码在 `pipeline/` 与 `server/local/pipeline.mjs` | MIT |
 | `video-script` | 参考 [win4r/video-director](https://github.com/win4r/video-director) 的结构与时间观、`grill-me` 的提问协议，结合步帧单镜生成能力重写 | MIT |
 | `ima-skill` | 官方 [ima-skills-1.1.10.zip](https://app-dl.ima.qq.com/skills/ima-skills-1.1.10.zip)，原样安装 | 官方 ima Skill（随包分发） |
-| `library/ima-knowledge` | 按官方 ima-skill 的接口决策表改写成步帧 HTTP 端点可执行的取证规范 | 官方 ima Skill 1.1.10 |
+| `internal/ima-knowledge` | 按官方 ima-skill 的接口决策表改写成步帧 HTTP 端点可执行的取证规范 | 官方 ima Skill 1.1.10 |
 | `library/cangjie-distill` | 改编自 [cangjie-skill](https://github.com/kangarooking/cangjie-skill) 的 RIA-TV++ 方法 | MIT |
 | `library/system-prompt-design` | 参考 cangjie-skill 的 system-prompt-skills 蒸馏成果 | MIT |
 | 其余 `library/*` | 依据公开的方法论框架重写为可执行步骤，不复制原文 | MIT |
