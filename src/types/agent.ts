@@ -404,6 +404,8 @@ export interface AgentMessage {
   knowledge?: AgentKnowledgeRef[]
   /** 本次自动检索到的知识库原文，随消息持久化，重跑时复现同一份依据。 */
   knowledgeContext?: string
+  /** 检索备注（例如 ima 未连接、没有命中），重跑时一并复用。 */
+  knowledgeNotes?: string[]
   /** 命中的具体资料标题，用于在消息下方展示来源。 */
   knowledgeItems?: AgentKnowledgeItem[]
   /** 用户这一轮选中的时间轴片段；有值表示只针对这些片段修改。 */

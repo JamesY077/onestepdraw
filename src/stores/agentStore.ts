@@ -676,12 +676,13 @@ ${text}`
     if (latestUser?.knowledge?.length) {
       if (latestUser.knowledgeContext !== undefined) {
         knowledgeText = latestUser.knowledgeContext
-        if (!knowledgeText) knowledgeNotes = ['知识库里没有命中相关内容']
+        knowledgeNotes = latestUser.knowledgeNotes || (knowledgeText ? [] : ['知识库里没有命中相关内容'])
       } else {
         const fetched = await fetchKnowledgeContext(latestUser, signal)
         knowledgeText = fetched.text
         knowledgeNotes = fetched.notes
         latestUser.knowledgeContext = fetched.text
+        latestUser.knowledgeNotes = fetched.notes.length ? fetched.notes : undefined
         latestUser.knowledgeItems = fetched.items.length ? fetched.items : undefined
         persistNow()
       }
