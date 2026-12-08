@@ -458,7 +458,10 @@ export function createKnowledgeService({ dataDir, sendJson }) {
     }
     const credentials = credentialsOrThrow()
     const cappedLimit = Math.max(1, Math.min(20, Number(limit) || 8))
-    const cacheKey = `${baseId}\u0000${text}\u0000${cappedLimit}`
+    const wantsRead = Math.max(0, Math.min(3, Number(read) || 0))
+    const cappedChars = Math.max(200, Math.min(MAX_TEXT_CHARS, Number(maxChars) || 4000))
+    // 读原文条数与字数必须进 key：同一 query 用 read=0 过，再用 read=2 不能拿到没正文的缓存。
+    const cacheKey = `${baseId}\u0000${text}\u0000${cappedLimit}\u0000${wantsRead}\u0000${wantsRead ? cappedChars : 0}`
     const cached = searchCache.get(cacheKey)
     if (cached && Date.now() - cached.at < CACHE_TTL_MS) return { ...cached.value, cached: true }
 
@@ -499,10 +502,10 @@ export function createKnowledgeService({ dataDir, sendJson }) {
     }
 
     const selected = items.slice(0, cappedLimit)
-    const wantedReads = Math.max(0, Math.min(3, Number(read) || 0))
-    for (let index = 0; index < Math.min(wantedReads, selected.length); index += 1) {
+    const wantedReads = Math.min(wantsRead, selected.length)
+    for (let index = 0; index < wantedReads; index += 1) {
       try {
-        const detail = await readMedia(credentials, { mediaId: selected[index].mediaId, maxChars: maxChars || 4000 })
+        const detail = await readMedia(credentials, { mediaId: selected[index].mediaId, maxChars: cappedChars })
         selected[index].kind = detail.kind
         selected[index].text = detail.text
         selected[index].truncated = detail.truncated

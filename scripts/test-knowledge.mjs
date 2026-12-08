@@ -256,6 +256,20 @@ try {
   assert.equal(search.data.items[0].kind, 'note')
   assert.ok(search.data.items[0].text.includes('2025 年 3 月'))
 
+  // 4.1 缓存不能把 read=0 的结果当成 read=1 复用。
+  const cachedCold = await request('/local/v1/knowledge/search', {
+    method: 'POST',
+    body: { query: '发布时间2', limit: 3, read: 0 },
+  })
+  assert.equal(cachedCold.status, 200)
+  assert.equal(cachedCold.data.items[0].text, undefined)
+  const cachedWarm = await request('/local/v1/knowledge/search', {
+    method: 'POST',
+    body: { query: '发布时间2', limit: 3, read: 1 },
+  })
+  assert.equal(cachedWarm.status, 200)
+  assert.ok(cachedWarm.data.items[0].text, '同一 query 改 read 参数后必须真的读原文')
+
   // 5. 读网页：下载后按文本解析。
   const web = await request('/local/v1/knowledge/read', { method: 'POST', body: { mediaId: 'media_web' } })
   assert.equal(web.status, 200)
