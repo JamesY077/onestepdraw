@@ -101,14 +101,14 @@
           <p class="kb-empty">
             ima 官方没有第三方网页授权，需要在本机 ima 客户端里取一次 API Key。连接后只在本机保存，不会上传到项目。
           </p>
+          <input v-model="imaClientId" class="kb-input" type="text" placeholder="Client ID" autocomplete="off" spellcheck="false" @keydown.stop />
+          <input v-model="imaApiKey" class="kb-input" type="password" placeholder="API Key" autocomplete="off" spellcheck="false" @keydown.stop />
           <a
             class="kb-link"
             href="https://ima.qq.com/agent-interface"
             target="_blank"
             rel="noopener noreferrer"
-          >打开 ima 获取 API Key ↗</a>
-          <input v-model="imaClientId" class="kb-input" type="text" placeholder="Client ID" autocomplete="off" spellcheck="false" @keydown.stop />
-          <input v-model="imaApiKey" class="kb-input" type="password" placeholder="API Key" autocomplete="off" spellcheck="false" @keydown.stop />
+          >打开 ima 获取 Client ID 与 API Key ↗</a>
           <button
             type="button"
             class="kb-primary kb-full"
@@ -152,11 +152,13 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useKnowledgeStore } from '@/stores/knowledgeStore'
 import { placePopover } from '@/features/ui/popoverPlacement'
 
 const store = useKnowledgeStore()
+const route = useRoute()
 const rootRef = ref<HTMLElement | null>(null)
 const panelRef = ref<HTMLElement | null>(null)
 const open = ref(false)
@@ -215,7 +217,7 @@ function close() {
   uploading.value = ''
 }
 
-function onDocumentPointer(event: PointerEvent) {
+function onDocumentClick(event: MouseEvent) {
   if (!open.value) return
   const target = event.target as Node | null
   if (target && rootRef.value?.contains(target)) return
@@ -234,14 +236,22 @@ function onResize() {
 }
 
 onMounted(() => {
-  document.addEventListener('pointerdown', onDocumentPointer, true)
+  document.addEventListener('click', onDocumentClick)
   document.addEventListener('keydown', onKeydown, true)
   window.addEventListener('resize', onResize)
   void store.refresh()
 })
 
+// 同一路由组件内切换会话（/chat/a → /chat/b）不会卸载本组件，必须主动收起面板。
+watch(
+  () => route.fullPath,
+  () => {
+    if (open.value) close()
+  },
+)
+
 onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onDocumentPointer, true)
+  document.removeEventListener('click', onDocumentClick)
   document.removeEventListener('keydown', onKeydown, true)
   window.removeEventListener('resize', onResize)
   if (noticeTimer) window.clearTimeout(noticeTimer)
