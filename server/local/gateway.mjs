@@ -667,7 +667,9 @@ export function createGatewayService({
         '4) 先用 POST /local/v1/plans 预演，确认 storyboard/EDL 后再 POST /local/v1/films。',
         '5) 渲染完成后检查 verdict：visual 不通过或 degradedStages 非空时，如实告诉用户，不要当成完全成功。',
         '6) 用 Idempotency-Key 防重复提交；取消用 POST /local/v1/jobs/{id}/cancel。',
-        '7) 写旁白/文案前可先 POST /local/v1/knowledge/search 取证；只引用真实返回的内容，并在「参考来源」里写条目标题。',
+        ...(knowledgeService
+          ? ['7) 写旁白/文案前可先 POST /local/v1/knowledge/search 取证；只引用真实返回的内容，并在「参考来源」里写条目标题。']
+          : []),
       ],
       examples: {
         validate: `curl -s ${baseUrl}/local/v1/validate -H "Authorization: Bearer $STEPFRAME_TOKEN" -H 'Content-Type: application/json' -d '{"title":"…","shots":[{"id":"S01","narration":"…","duration":5}]}'`,
