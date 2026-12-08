@@ -73,6 +73,9 @@ node scripts/stepframe.mjs knowledge status
 
 ### 3.2 CLI（外部 Agent / 脚本）
 
+> 命令行方式依赖仓库里的 `scripts/stepframe.mjs`，在仓库目录或 `npm run dev` 环境里用。
+> 只装了打包版 App 时，用第 3.3 节的 HTTP / MCP，或在对话里让模型直接调工具。
+
 ```bash
 # 是否配置、能否连通、可读几个库
 node scripts/stepframe.mjs knowledge status
