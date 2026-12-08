@@ -1,23 +1,53 @@
 <script setup lang="ts">
 // 创作 Skill 页面：左侧对话生成，右侧 Skill 文档编辑 + 效果测试。
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { generateSkill, type SkillTurn } from '@/features/skill/generate'
 import { parseSkillContent } from '@/features/skill/parse'
 import { ARTSKILLS_DISPLAY_NAME } from '@/features/skill/models'
 import { MAX_ACTIVE_SKILLS, useSkillStore } from '@/stores/skillStore'
+import { useSkillLibraryStore } from '@/stores/skillLibraryStore'
 import { showErrorMessage } from '@/utils/errors'
 import { useGenerate } from '@/composables/useGenerate'
 import { useChatStore } from '@/stores/chatStore'
 import { imageModelModules, videoModelModules } from '@/models'
 import StudioHeader from '@/components/StudioHeader.vue'
 import AppTopNav from '@/components/AppTopNav.vue'
+import SkillZone from '@/components/template/SkillZone.vue'
 import AddToProjectButton from '@/components/common/AddToProjectButton.vue'
 
 const skillStore = useSkillStore()
+const libraryStore = useSkillLibraryStore()
 const chatStore = useChatStore()
 const { generate } = useGenerate()
+const route = useRoute()
+const router = useRouter()
 
 const accent = 'var(--studio-accent-skill)'
+
+/** Skill 页面分两个区域：Skill 专区（蒸馏库）与创作 Skill（工作台）。 */
+type SkillZoneKey = 'library' | 'create'
+const zone = ref<SkillZoneKey>(route.query.zone === 'create' ? 'create' : 'library')
+
+const zoneSubtitle = computed(() =>
+  zone.value === 'library'
+    ? '把书、长视频、播客蒸馏成可执行 Skill，选中后直接带去创作对话、图片或视频生成'
+    : '一句话生成标准化 Skill 文档，可编辑、可应用到生成、可下载复用',
+)
+
+function setZone(next: SkillZoneKey) {
+  if (zone.value === next) return
+  zone.value = next
+  void router.replace({ query: { ...route.query, zone: next } })
+}
+
+watch(
+  () => route.query.zone,
+  (value) => {
+    const next: SkillZoneKey = value === 'create' ? 'create' : 'library'
+    if (next !== zone.value) zone.value = next
+  },
+)
 
 // —— 模版例子专区 ——
 const templates = [
@@ -159,11 +189,11 @@ async function runTest() {
 
     <StudioHeader
       kicker="Skill Studio"
-      title="创作 Skill"
-      subtitle="一句话生成标准化 Skill 文档，可编辑、可应用到生成、可下载复用"
+      :title="zone === 'library' ? 'Skill 专区' : '创作 Skill'"
+      :subtitle="zoneSubtitle"
       :accent="'var(--sf-ink)'"
     >
-      <template #actions>
+      <template v-if="zone === 'create'" #actions>
         <span class="studio-chip model-chip">
           <span class="model-dot" aria-hidden="true" />
           {{ ARTSKILLS_DISPLAY_NAME }}
@@ -172,6 +202,37 @@ async function runTest() {
     </StudioHeader>
 
     <main class="skill-main">
+      <div class="zone-switch" role="tablist" aria-label="Skill 区域">
+        <button
+          type="button"
+          role="tab"
+          class="zone-tab"
+          :class="{ active: zone === 'library' }"
+          :aria-selected="zone === 'library'"
+          @click="setZone('library')"
+        >
+          Skill 专区
+          <span class="zone-count">{{ libraryStore.allSkills.length }}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="zone-tab"
+          :class="{ active: zone === 'create' }"
+          :aria-selected="zone === 'create'"
+          @click="setZone('create')"
+        >
+          创作 Skill
+        </button>
+      </div>
+
+      <section v-if="zone === 'library'" class="skill-library studio-scroll" aria-label="Skill 专区">
+        <div class="skill-library-inner">
+          <SkillZone />
+        </div>
+      </section>
+
+      <template v-else>
       <!-- 灵感模板 -->
       <section class="template-strip" aria-label="模版例子">
         <span class="template-strip-label">灵感模板</span>
@@ -394,6 +455,7 @@ async function runTest() {
           </div>
         </section>
       </div>
+      </template>
     </main>
   </div>
 </template>
@@ -411,6 +473,86 @@ async function runTest() {
   gap: 14px;
   min-height: 0;
   padding: 0 28px 22px;
+}
+
+/* ---------- 区域切换 ---------- */
+
+.zone-switch {
+  display: inline-flex;
+  flex: none;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 999px;
+  background: var(--sf-surface-2);
+}
+
+.zone-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sf-ink-3);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--transition-base),
+    color var(--transition-base);
+}
+
+.zone-tab:hover {
+  color: var(--sf-ink);
+}
+
+.zone-tab.active {
+  background: var(--sf-ink);
+  color: var(--sf-surface);
+}
+
+.zone-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--sf-surface-3);
+  color: var(--sf-ink-3);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.zone-tab.active .zone-count {
+  background: rgba(255, 255, 255, 0.18);
+  color: var(--sf-surface);
+}
+
+/* ---------- Skill 专区 ---------- */
+
+.skill-library {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 4px 24px;
+  scrollbar-width: thin;
+}
+
+.skill-library-inner {
+  width: 100%;
+}
+
+.skill-library :deep(.sz-zone) {
+  overflow: visible;
+  padding: 0;
+}
+
+.skill-library :deep(.sz-list) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(430px, 1fr));
+  gap: 12px;
 }
 
 /* ---------- 灵感模板 ---------- */
@@ -895,6 +1037,14 @@ async function runTest() {
 
   .skill-main {
     padding: 0 16px 20px;
+  }
+
+  .skill-library {
+    overflow: visible;
+  }
+
+  .skill-library :deep(.sz-list) {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .workbench {

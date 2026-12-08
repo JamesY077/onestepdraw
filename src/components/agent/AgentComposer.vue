@@ -101,7 +101,7 @@
         <button
           type="button"
           class="applied-skills-add"
-          title="从模板库的 Skill 专区添加"
+          title="从 Skill 专区添加"
           @click="openTemplatePage('skill')"
         >
           +
@@ -546,6 +546,10 @@ const emit = defineEmits<{
 const router = useRouter()
 
 function openTemplatePage(tab: 'builtin' | 'skill') {
+  if (tab === 'skill') {
+    router.push({ path: '/skill', query: { zone: 'library' } })
+    return
+  }
   router.push({ path: '/templates', query: { tab, from: router.currentRoute.value.fullPath } })
 }
 const localAgentStore = useLocalAgentStore()

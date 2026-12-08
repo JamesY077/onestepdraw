@@ -34,7 +34,7 @@
 - **参考素材**：普通对话与创作对话都能一次带最多 8 个图片、视频、音频或文本文件；图片直接交给多模态模型看，视频自动抽关键帧，纯文本模型会先做一次视觉分析，本机 Agent 则拿到原文件路径。
 - **多 @ 引用**：创作对话输入框可连续 `@` 引用模板、参考素材和 Skill；选中后写成 `@模板1` / `@素材2` / `@Skill1`，一句话里可以混用多个。继续输入关键词会筛选候选，提示词会按清单序号把引用对应到具体素材。
 - **模板库**：独立页面 `/templates` 按 11 个系列收录 334 种风格，197 种带参考静帧、137 种由 Seedream 5.0 Lite 生成示例图；主体是 [code-animation-prompts](https://github.com/XiaoyeCodes/code-animation-prompts) 的 333 种代码动画风格，另融合 [wallstreet-explainer](https://github.com/HeyChengC/wallstreet-explainer) 的「华尔街财经解读」；可以多选，选中的模板会带着参考图与风格说明一起进入创作对话，也能把常用的参考素材按「一组」存成自己的模板。
-- **Skill 专区**：模板库第三个页签，内置 10 个从书、长视频、播客、课程里蒸馏出的 Agent Skill；每个都能一键带入创作对话，或带着它跳到图片 / 视频生成。还能粘贴原文现场蒸馏新的 Skill。
+- **Skill 专区**：在 Skill 页面的「Skill 专区」区域，内置 10 个从书、长视频、播客、课程里蒸馏出的 Agent Skill；每个都能一键带入创作对话，或带着它跳到图片 / 视频生成。还能粘贴原文现场蒸馏新的 Skill，同页可切到「创作 Skill」工作台。
 - **右侧悬浮导航**：对话、Skill、图片、视频、配音、3D、设置固定在页面右侧；移动端折叠为一个按钮。
 - **本机 Agent 自动检测**：启动后扫描 PATH、常见安装目录，以及 macOS 桌面应用包内置的命令行入口（例如 `DeepSeek Harness.app` 自带的 `dsh`）；在对话输入框左下角直接切换，选中后由它来执行创作。
 - **Agent 一键安装**：设置页提供可复制的安装指令，让 Claude Code、Cursor、Codex 自行克隆仓库、安装依赖并启动，指令中不包含任何密钥。
@@ -192,7 +192,7 @@ API Key 只保存在当前浏览器会话中，不会写入项目文件或上传
 
 ### Skill 专区与内容蒸馏
 
-模板库的第三个页签是「Skill 专区」，把 [cangjie-skill](https://github.com/kangarooking/cangjie-skill) 的思路接了进来：**把书、长视频、播客、课程里的方法论蒸馏成 agent 可以直接执行的 Skill**，再让 Skill 在创作流程里被真正调用。
+Skill 页面的「Skill 专区」区域，把 [cangjie-skill](https://github.com/kangarooking/cangjie-skill) 的思路接了进来：**把书、长视频、播客、课程里的方法论蒸馏成 agent 可以直接执行的 Skill**，再让 Skill 在创作流程里被真正调用。页面顶部可在「Skill 专区」与「创作 Skill」之间切换，两者分区展示。
 
 内置 10 个 Skill，正文在 `skills/library/`：
 

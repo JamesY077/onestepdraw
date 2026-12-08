@@ -73,16 +73,6 @@
           我的模板
           <span class="tpl-count">{{ templateStore.groups.length }}</span>
         </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="templateStore.tab === 'skill'"
-          :class="{ active: templateStore.tab === 'skill' }"
-          @click="switchTab('skill')"
-        >
-          Skill 专区
-          <span class="tpl-count">{{ libraryStore.allSkills.length }}</span>
-        </button>
       </div>
     </header>
 
@@ -159,10 +149,6 @@
 
       <div v-else-if="templateStore.tab === 'openmotion'" class="tpl-body tpl-skill-wrap">
         <OpenMotionZone />
-      </div>
-
-      <div v-else-if="templateStore.tab === 'skill'" class="tpl-body tpl-skill-wrap">
-        <SkillZone />
       </div>
 
       <div v-else class="tpl-body tpl-custom">
@@ -290,7 +276,7 @@
             </template>
           </div>
 
-      <footer v-if="templateStore.tab !== 'skill'" class="tpl-foot">
+      <footer class="tpl-foot">
         <div class="tpl-selection">
           <template v-if="selectedCount">
             <span class="tpl-selection-label">已选 {{ selectedCount }} 个</span>
@@ -328,8 +314,6 @@ import AppTopNav from '@/components/AppTopNav.vue'
 import TextReveal from '@/components/ui/TextReveal.vue'
 import { useTemplateStore } from '@/stores/templateStore'
 import { useChatModeStore } from '@/stores/chatModeStore'
-import { useSkillLibraryStore } from '@/stores/skillLibraryStore'
-import SkillZone from '@/components/template/SkillZone.vue'
 import OpenMotionZone from '@/components/template/OpenMotionZone.vue'
 import { OPENMOTION_TEMPLATES } from '@/features/template/openmotionCatalog'
 import { confirmDialog } from '@/features/ui/dialog'
@@ -353,7 +337,6 @@ import type { BuiltinTemplate, UserTemplateGroup } from '@/features/template/typ
 
 const templateStore = useTemplateStore()
 const chatMode = useChatModeStore()
-const libraryStore = useSkillLibraryStore()
 const router = useRouter()
 const route = useRoute()
 
@@ -420,7 +403,7 @@ function toggleSelected(id: string) {
     : [...selectedIds.value, id]
 }
 
-function switchTab(tab: 'builtin' | 'custom' | 'skill' | 'openmotion') {
+function switchTab(tab: 'builtin' | 'custom' | 'openmotion') {
   templateStore.tab = tab
   selectedIds.value = []
 }
@@ -592,7 +575,7 @@ function handleKeydown(event: KeyboardEvent) {
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown)
   const tab = String(route.query.tab || '')
-  if (tab === 'custom' || tab === 'skill' || tab === 'builtin') templateStore.tab = tab
+  if (tab === 'custom' || tab === 'builtin') templateStore.tab = tab
   // 记住入口，哪怕之后刷新 / 直接重开模板库也能原路返回。
   rememberTemplatesReturn(String(route.query.from || ''))
 })
