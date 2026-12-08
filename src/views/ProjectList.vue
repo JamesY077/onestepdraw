@@ -32,51 +32,75 @@
       </div>
 
       <template v-else>
-        <section v-for="group in groupedProjects" :key="group.id" class="pl-group">
-          <header class="pl-group-head">
-            <h2>{{ group.title }}</h2>
-            <span class="pl-group-path">{{ group.path }}</span>
-            <span class="pl-group-count">{{ group.items.length }} 个</span>
-          </header>
-          <div class="pl-grid">
-        <article
-          v-for="item in group.items"
-          :key="item.id"
-          class="pl-card"
-          tabindex="0"
-          role="link"
-          :aria-label="`进入项目 ${item.name}`"
-          @click="openProject(item.id)"
-          @keydown.enter="openProject(item.id)"
-          @keydown.space.prevent="openProject(item.id)"
-        >
-          <div class="pl-thumb" :style="{ aspectRatio: item.aspectRatio || '16:9' }">
-            <img v-if="cover(item)" :src="cover(item)" alt="" loading="lazy" />
-            <span v-else class="pl-thumb-empty" aria-hidden="true">{{ item.name.slice(0, 1) }}</span>
-            <span class="pl-badge">{{ item.aspectRatio || '16:9' }}</span>
-          </div>
-          <div class="pl-card-body">
+        <div class="pl-grid">
+          <article
+            v-for="item in pagedProjects"
+            :key="item.id"
+            class="pl-card"
+            tabindex="0"
+            role="link"
+            :aria-label="`进入项目 ${item.name}`"
+            @click="openProject(item.id)"
+            @keydown.enter="openProject(item.id)"
+            @keydown.space.prevent="openProject(item.id)"
+          >
+            <div class="pl-card-head">
+              <span class="pl-ratio">{{ item.aspectRatio || '16:9' }}</span>
+              <span class="pl-res">{{ item.resolution }} · {{ item.fps }}fps</span>
+            </div>
             <h2>{{ item.name }}</h2>
+            <p class="pl-workspace">{{ workspaceName(item) }}</p>
             <p class="pl-meta">
-              <span>{{ formatDuration(projectDuration(item)) }}</span>
+              <span>时长 {{ formatDuration(projectDuration(item)) }}</span>
               <span>{{ clipCount(item) }} 个片段</span>
               <span>{{ formatTime(item.updatedAt) }}</span>
             </p>
-          </div>
-          <div class="pl-card-actions">
-            <button type="button" class="pl-link" @click.stop="openProject(item.id)">进入剪辑台 →</button>
-            <button type="button" class="pl-link is-danger" @click.stop="handleDelete(item)">删除</button>
-          </div>
-        </article>
-          </div>
-        </section>
+            <div class="pl-card-actions">
+              <button type="button" class="pl-link" @click.stop="openProject(item.id)">进入剪辑台 →</button>
+              <button type="button" class="pl-link is-danger" @click.stop="handleDelete(item)">删除</button>
+            </div>
+          </article>
+        </div>
+
+        <nav v-if="pageCount > 1" class="pl-pager" aria-label="剪辑项目分页">
+          <button
+            type="button"
+            class="pl-page-btn"
+            :disabled="page === 1"
+            @click="goToPage(page - 1)"
+          >
+            上一页
+          </button>
+          <template v-for="(item, index) in pageItems" :key="`${item}-${index}`">
+            <span v-if="item === 'gap'" class="pl-page-gap" aria-hidden="true">…</span>
+            <button
+              v-else
+              type="button"
+              class="pl-page-btn is-number"
+              :class="{ active: item === page }"
+              :aria-current="item === page ? 'page' : undefined"
+              @click="goToPage(item)"
+            >
+              {{ item }}
+            </button>
+          </template>
+          <button
+            type="button"
+            class="pl-page-btn"
+            :disabled="page === pageCount"
+            @click="goToPage(page + 1)"
+          >
+            下一页
+          </button>
+          <span class="pl-page-info">{{ page }} / {{ pageCount }}</span>
+        </nav>
       </template>
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppTopNav from '@/components/AppTopNav.vue'
 import { confirmDialog } from '@/features/ui/dialog'
@@ -84,41 +108,44 @@ import { projectDuration, useEditProjectStore } from '@/stores/editProjectStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import type { EditProject } from '@/types/edit'
 
+/** 每页固定 12 个项目，3 列 × 4 行。 */
+const PAGE_SIZE = 12
+
 const router = useRouter()
 const projectStore = useEditProjectStore()
-
-const projects = computed(() => projectStore.sortedProjects)
 const workspaceStore = useWorkspaceStore()
 
-/** 项目按工作区分组：当前工作区在前，未归属的落到「未分类」。 */
-const groupedProjects = computed(() => {
-  const known = workspaceStore.sortedWorkspaces.map((item, index) => ({ ...item, order: index }))
-  const buckets = new Map<string, { id: string; title: string; path: string; order: number; items: typeof projects.value }>()
-  for (const project of projects.value) {
-    const matched = known.find((item) => item.id === project.workspaceId)
-    const id = matched?.id || ''
-    if (!buckets.has(id)) {
-      buckets.set(id, {
-        id: id || 'unassigned',
-        title: matched?.title || '未分类',
-        path: matched?.path || '没有归属工作区的旧项目',
-        order: matched?.order ?? 999,
-        items: [],
-      })
-    }
-    buckets.get(id)!.items.push(project)
-  }
-  return [...buckets.values()].sort((a, b) => a.order - b.order)
+const projects = computed(() => projectStore.sortedProjects)
+const page = ref(1)
+const pageCount = computed(() => Math.max(1, Math.ceil(projects.value.length / PAGE_SIZE)))
+const pagedProjects = computed(() =>
+  projects.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE),
+)
+
+/** 页数多时只展示首尾和当前页附近，避免按钮排太长。 */
+const pageItems = computed<Array<number | 'gap'>>(() => {
+  const total = pageCount.value
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1)
+  const items: Array<number | 'gap'> = [1]
+  const start = Math.max(2, page.value - 1)
+  const end = Math.min(total - 1, page.value + 1)
+  if (start > 2) items.push('gap')
+  for (let current = start; current <= end; current += 1) items.push(current)
+  if (end < total - 1) items.push('gap')
+  items.push(total)
+  return items
 })
 
-function cover(item: EditProject): string {
-  for (const track of item.tracks) {
-    for (const clip of track.clips as Array<{ thumbnail?: string; url?: string; kind?: string }>) {
-      if (clip.thumbnail) return clip.thumbnail
-      if (clip.kind === 'image' && clip.url) return clip.url
-    }
-  }
-  return ''
+watch(pageCount, (count) => {
+  if (page.value > count) page.value = count
+})
+
+function workspaceName(item: EditProject): string {
+  if (!item.workspaceId) return '未分类'
+  return (
+    workspaceStore.sortedWorkspaces.find((workspace) => workspace.id === item.workspaceId)?.title ||
+    '未分类'
+  )
 }
 
 function clipCount(item: EditProject): number {
@@ -132,7 +159,20 @@ function formatDuration(seconds: number): string {
 }
 
 function formatTime(value: number): string {
-  return new Date(value).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
+  return new Date(value).toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+function goToPage(next: number) {
+  const clamped = Math.max(1, Math.min(pageCount.value, next))
+  if (clamped === page.value) return
+  page.value = clamped
+  window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 function openProject(id: string) {
@@ -223,43 +263,6 @@ async function handleDelete(item: EditProject) {
   color: var(--sf-surface);
 }
 
-.pl-group {
-  max-width: 1180px;
-  margin: 0 auto 26px;
-}
-
-.pl-group-head {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--sf-line-soft);
-}
-
-.pl-group-head h2 {
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 660;
-}
-
-.pl-group-path {
-  overflow: hidden;
-  max-width: 46ch;
-  color: var(--sf-ink-3);
-  font-family: var(--sf-font-mono);
-  font-size: 10.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pl-group-count {
-  margin-left: auto;
-  color: var(--sf-ink-3);
-  font-size: 11px;
-}
-
 .pl-empty {
   max-width: 520px;
   margin: 60px auto;
@@ -299,19 +302,22 @@ async function handleDelete(item: EditProject) {
   display: grid;
   max-width: 1180px;
   margin: 0 auto;
-  gap: 18px;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .pl-card {
   display: flex;
+  min-height: 186px;
   flex-direction: column;
-  overflow: hidden;
+  padding: 16px 18px 14px;
   border: 1px solid var(--sf-line);
-  border-radius: var(--sf-r-lg);
+  border-radius: 14px;
   background: var(--sf-surface);
   cursor: pointer;
-  transition: transform var(--sf-dur-2) var(--sf-ease-out), box-shadow var(--sf-dur-2) var(--sf-ease-out),
+  transition:
+    transform var(--sf-dur-2) var(--sf-ease-out),
+    box-shadow var(--sf-dur-2) var(--sf-ease-out),
     border-color var(--sf-dur-2) var(--sf-ease-out);
 }
 
@@ -322,48 +328,47 @@ async function handleDelete(item: EditProject) {
   transform: translateY(-2px);
 }
 
-.pl-thumb {
-  position: relative;
+.pl-card-head {
   display: flex;
   align-items: center;
-  justify-content: center;
-  background: var(--sf-paper-3);
+  justify-content: space-between;
+  gap: 10px;
 }
 
-.pl-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.pl-thumb-empty {
-  color: var(--sf-ink-4);
-  font-family: var(--sf-font-display);
-  font-size: 48px;
-}
-
-.pl-badge {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
+.pl-ratio {
   padding: 2px 8px;
+  border: 1px solid var(--sf-line-soft);
   border-radius: 999px;
-  background: rgba(36, 31, 25, 0.72);
-  color: var(--sf-surface);
+  color: var(--sf-ink-2);
   font-family: var(--sf-font-mono);
   font-size: 10.5px;
+  letter-spacing: 0.02em;
 }
 
-.pl-card-body {
-  padding: 14px 16px 10px;
+.pl-res {
+  color: var(--sf-ink-3);
+  font-family: var(--sf-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
 }
 
-.pl-card-body h2 {
-  margin: 0 0 6px;
+.pl-card h2 {
+  display: -webkit-box;
   overflow: hidden;
-  font-size: 15px;
-  font-weight: 640;
-  letter-spacing: -0.01em;
+  margin: 14px 0 6px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+}
+
+.pl-workspace {
+  overflow: hidden;
+  margin: 0;
+  color: var(--sf-ink-3);
+  font-size: 11.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -371,18 +376,21 @@ async function handleDelete(item: EditProject) {
 .pl-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
+  gap: 6px 12px;
+  margin: auto 0 0;
+  padding-top: 16px;
   color: var(--sf-ink-3);
   font-family: var(--sf-font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
 }
 
 .pl-card-actions {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 16px 14px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--sf-line-soft);
 }
 
 .pl-link {
@@ -403,6 +411,77 @@ async function handleDelete(item: EditProject) {
 
 .pl-link.is-danger {
   color: var(--sf-danger);
+}
+
+.pl-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 1180px;
+  margin: 26px auto 0;
+}
+
+.pl-page-btn {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--sf-line);
+  border-radius: 8px;
+  background: var(--sf-surface);
+  color: var(--sf-ink-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background var(--sf-dur-2) var(--sf-ease-out), border-color var(--sf-dur-2) var(--sf-ease-out);
+}
+
+.pl-page-btn.is-number {
+  padding: 0 8px;
+  font-family: var(--sf-font-mono);
+}
+
+.pl-page-btn:hover:not(:disabled) {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-surface-2);
+}
+
+.pl-page-btn.active {
+  border-color: var(--sf-ink);
+  background: var(--sf-ink);
+  color: var(--sf-surface);
+}
+
+.pl-page-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pl-page-gap {
+  padding: 0 2px;
+  color: var(--sf-ink-4);
+  font-family: var(--sf-font-mono);
+  font-size: 12px;
+}
+
+.pl-page-info {
+  margin-left: 8px;
+  color: var(--sf-ink-3);
+  font-family: var(--sf-font-mono);
+  font-size: 11px;
+}
+
+@media (max-width: 980px) {
+  .pl-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .pl-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 900px) {
