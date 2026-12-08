@@ -22,6 +22,8 @@ export const AGENT_VIDEO_MIN_DURATION = 4
 export const AGENT_VIDEO_MAX_DURATION = 15
 
 export type AgentToolName =
+  | 'search_knowledge'
+  | 'read_knowledge'
   | 'generate_image'
   | 'generate_video'
   | 'generate_storyboard'
@@ -63,6 +65,8 @@ export interface AgentTimelineOp {
 }
 
 export const AGENT_TOOL_NAMES: AgentToolName[] = [
+  'search_knowledge',
+  'read_knowledge',
   'generate_image',
   'generate_video',
   'generate_storyboard',

@@ -21,6 +21,7 @@ import { exec } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { buildCustomAgent, buildRunPrompt, detectAgents, getInstalledAgent, runAgent } from './agents.mjs'
 import { createGatewayService } from './gateway.mjs'
+import { createKnowledgeService, describeKnowledge } from './knowledge.mjs'
 import { createMotionService } from './motion.mjs'
 import { createPipelineService, transcribeAudioFile } from './pipeline.mjs'
 import { createPublicUploadService } from './publicUpload.mjs'
@@ -423,6 +424,7 @@ async function handleAgentRun(req, res) {
     creativeEngine,
     projectSummary,
     skills,
+    knowledge: describeKnowledge({ dataDir }),
   })
 
   res.writeHead(200, {
@@ -550,6 +552,9 @@ const pipelineService = createPipelineService({
   sendFile,
   getServerUrl: () => `http://127.0.0.1:${server.address()?.port || process.env.PORT || 41739}`,
 })
+/** ima 知识库：只读检索，供写旁白/文案前取证，不参与成片流水线。 */
+const knowledgeService = createKnowledgeService({ dataDir, sendJson })
+
 /**
  * 外部 Agent 网关：Codex / dsh 等超级 Agent 通过 /local/v1 调用步帧出片。
  * 只监听本机 + Bearer Token，规范校验与渲染都复用现有流水线。
@@ -561,6 +566,7 @@ const gatewayService = createGatewayService({
   sendFile,
   getServerUrl: () => `http://127.0.0.1:${server.address()?.port || process.env.PORT || 41739}`,
   pipelineService,
+  knowledgeService,
 })
 
 const server = http.createServer((req, res) => {
@@ -581,6 +587,13 @@ const server = http.createServer((req, res) => {
   if ((req.url || '').startsWith('/local/motion/')) {
     void motionService.handle(req, res).catch((error) => {
       sendJson(res, 400, { ok: false, error: String(error?.message || error) })
+    })
+    return
+  }
+
+  if ((req.url || '').startsWith('/local/knowledge/')) {
+    void knowledgeService.handle(req, res).catch((error) => {
+      sendJson(res, 500, { ok: false, error: { code: 'E_INTERNAL', message: String(error?.message || error) } })
     })
     return
   }

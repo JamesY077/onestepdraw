@@ -80,6 +80,7 @@ export function createGatewayService({
   sendFile,
   getServerUrl,
   pipelineService,
+  knowledgeService,
 }) {
   const gatewayRoot = path.join(dataDir, 'generated', 'gateway')
   const jobsRoot = path.join(gatewayRoot, 'jobs')
@@ -627,6 +628,21 @@ export function createGatewayService({
         templates: 'GET /local/v1/templates?query=…',
         motions: 'GET /local/v1/motions',
       },
+      knowledge: knowledgeService
+        ? {
+            purpose:
+              '写旁白 / 文案前的事实依据。只读，不参与渲染；有知识库内容也不能跳过「文案 → 配音 → 动画」。',
+            status: 'GET /local/v1/knowledge/status',
+            bases: 'GET /local/v1/knowledge/bases?query=…',
+            search: 'POST /local/v1/knowledge/search {"query":"…","baseId":"可选","limit":8,"read":1}',
+            read: 'POST /local/v1/knowledge/read {"mediaId":"…","maxChars":4000}',
+            rules: [
+              '只引用返回条目里的原文；检索为空就明说没有找到依据，不要用模型知识假装引用。',
+              '旁白里不要念 URL、mediaId 或知识库名；来源标题放在回复末尾的「参考来源」。',
+              '知识库只影响文案与事实，成片仍必须走 validate → plan → render。',
+            ],
+          }
+        : { enabled: false, fix: '在 ima 客户端获取 Client ID / API Key 后配置，详见 docs/knowledge.md。' },
       rules: FILM_RULES,
       defaults: { resolution: DEFAULT_RESOLUTION, fps: DEFAULT_FPS, aspectRatio: '16:9', captions: true },
       limits: {
@@ -651,6 +667,7 @@ export function createGatewayService({
         '4) 先用 POST /local/v1/plans 预演，确认 storyboard/EDL 后再 POST /local/v1/films。',
         '5) 渲染完成后检查 verdict：visual 不通过或 degradedStages 非空时，如实告诉用户，不要当成完全成功。',
         '6) 用 Idempotency-Key 防重复提交；取消用 POST /local/v1/jobs/{id}/cancel。',
+        '7) 写旁白/文案前可先 POST /local/v1/knowledge/search 取证；只引用真实返回的内容，并在「参考来源」里写条目标题。',
       ],
       examples: {
         validate: `curl -s ${baseUrl}/local/v1/validate -H "Authorization: Bearer $STEPFRAME_TOKEN" -H 'Content-Type: application/json' -d '{"title":"…","shots":[{"id":"S01","narration":"…","duration":5}]}'`,
@@ -731,6 +748,32 @@ export function createGatewayService({
 
   function fail(res, status, code, message, extra = {}) {
     sendJson(res, status, { ok: false, error: { code, message }, ...extra })
+  }
+
+  /** 知识库错误沿用网关的「code + message + fix」结构，外部 Agent 能一次改对。 */
+  function failKnowledge(res, error) {
+    const code = String(error?.code || 'E_KNOWLEDGE')
+    const status =
+      code === 'E_KNOWLEDGE_UNCONFIGURED'
+        ? 409
+        : code === 'E_KNOWLEDGE_AUTH'
+          ? 401
+          : code === 'E_BODY_TOO_LARGE'
+            ? 413
+            : code === 'E_JSON' || code === 'E_KNOWLEDGE_QUERY'
+              ? 400
+              : ['E_KNOWLEDGE_NO_CONTENT', 'E_KNOWLEDGE_UNSUPPORTED', 'E_KNOWLEDGE_TOO_LARGE'].includes(code)
+                ? 422
+                : 502
+    sendJson(res, status, {
+      ok: false,
+      error: {
+        code,
+        message: String(error?.message || error),
+        fix: String(error?.fix || ''),
+        ...(error?.details && typeof error.details === 'object' ? error.details : {}),
+      },
+    })
   }
 
   function idempotencyKeyOf(req, body) {
@@ -967,8 +1010,71 @@ export function createGatewayService({
       return
     }
 
-    if (pathname === '/local/v1/validate' && req.method === 'POST') {
+    if (pathname === '/local/v1/knowledge/status' && req.method === 'GET') {
+      if (!knowledgeService) {
+        fail(res, 501, 'E_KNOWLEDGE_DISABLED', '当前构建没有启用知识库。')
+        return
+      }
+      sendJson(res, 200, await knowledgeService.status())
+      return
+    }
+
+    if (pathname === '/local/v1/knowledge/bases' && req.method === 'GET') {
+      if (!knowledgeService) {
+        fail(res, 501, 'E_KNOWLEDGE_DISABLED', '当前构建没有启用知识库。')
+        return
+      }
+      try {
+        const query = url.searchParams.get('query') || ''
+        const limit = Math.max(1, Math.min(20, Number(url.searchParams.get('limit')) || 20))
+        sendJson(res, 200, await knowledgeService.listBases({ query, limit }))
+      } catch (error) {
+        failKnowledge(res, error)
+      }
+      return
+    }
+
+    if (pathname === '/local/v1/knowledge/search' && req.method === 'POST') {
+      if (!knowledgeService) {
+        fail(res, 501, 'E_KNOWLEDGE_DISABLED', '当前构建没有启用知识库。')
+        return
+      }
       let body
+      try {
+        body = await readBody(req)
+      } catch (error) {
+        fail(res, error.code === 'E_BODY_TOO_LARGE' ? 413 : 400, error.code || 'E_JSON', error.message)
+        return
+      }
+      try {
+        sendJson(res, 200, await knowledgeService.search(body))
+      } catch (error) {
+        failKnowledge(res, error)
+      }
+      return
+    }
+
+    if (pathname === '/local/v1/knowledge/read' && req.method === 'POST') {
+      if (!knowledgeService) {
+        fail(res, 501, 'E_KNOWLEDGE_DISABLED', '当前构建没有启用知识库。')
+        return
+      }
+      let body
+      try {
+        body = await readBody(req)
+      } catch (error) {
+        fail(res, error.code === 'E_BODY_TOO_LARGE' ? 413 : 400, error.code || 'E_JSON', error.message)
+        return
+      }
+      try {
+        sendJson(res, 200, await knowledgeService.read(body))
+      } catch (error) {
+        failKnowledge(res, error)
+      }
+      return
+    }
+
+    if (pathname === '/local/v1/validate' && req.method === 'POST') {      let body
       try {
         body = await readBody(req)
       } catch (error) {

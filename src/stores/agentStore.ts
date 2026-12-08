@@ -2815,6 +2815,8 @@ export const useAgentStore = defineStore('agent', () => {
     const value = result && typeof result === 'object' ? result as Record<string, any> : {}
     if (call.name === 'suggest_create_mode' || value.status === 'confirmation_required') return '等待用户确认，不会自动切换或生成'
     if (call.name === 'update_plan') return `已更新 ${Array.isArray(value.items) ? value.items.length : 0} 个阶段`
+    if (call.name === 'search_knowledge') return `检索到 ${Array.isArray(value.items) ? value.items.length : 0} 条知识库条目`
+    if (call.name === 'read_knowledge') return `已读取 ${Number(value.total) || 0} 字原文`
     if (call.name === 'read_project') return value.project ? '最新项目状态已回注' : '当前对话未关联项目'
     if (call.name === 'edit_timeline') return `已应用 ${Number(value.applied) || 0} 项，跳过 ${Number(value.skipped) || 0} 项`
     if (call.name === 'prepare_storyboard' || call.name === 'generate_storyboard') {
@@ -2879,6 +2881,8 @@ export const useAgentStore = defineStore('agent', () => {
     const mode = conversation.mode || 'chat'
     const CHAT_READ_ONLY_TOOLS = [
       'update_plan',
+      'search_knowledge',
+      'read_knowledge',
       'suggest_create_mode',
       'list_motion_templates',
       'read_motion_template',
@@ -2957,6 +2961,37 @@ export const useAgentStore = defineStore('agent', () => {
         throw new Error('分镜仍等待用户在剪辑台确认；确认前只能读取模板或修改分镜草案。')
       }
       return executeMotionTool(call, conversation, timeline)
+    }
+
+    if (call.name === 'search_knowledge' || call.name === 'read_knowledge') {
+      const isSearch = call.name === 'search_knowledge'
+      const body: Record<string, unknown> = isSearch
+        ? {
+            query: String(call.args.query || '').slice(0, 300),
+            ...(call.args.baseId ? { baseId: String(call.args.baseId) } : {}),
+            limit: Math.max(1, Math.min(20, Number(call.args.limit) || 8)),
+            read: Number.isFinite(Number(call.args.read)) ? Math.max(0, Math.min(3, Number(call.args.read))) : 1,
+            ...(call.args.maxChars ? { maxChars: Number(call.args.maxChars) } : {}),
+          }
+        : {
+            mediaId: String(call.args.mediaId || ''),
+            ...(call.args.maxChars ? { maxChars: Number(call.args.maxChars) } : {}),
+          }
+      if (isSearch && !String(body.query || '').trim()) throw new Error('search_knowledge 需要 query。')
+      if (!isSearch && !String(body.mediaId || '').trim()) throw new Error('read_knowledge 需要 mediaId。')
+      const response = await fetch(`/local/knowledge/${isSearch ? 'search' : 'read'}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data?.ok === false) {
+        const detail = data?.error || {}
+        throw new Error(
+          [detail.message, detail.fix].filter(Boolean).join(' ') || `知识库调用失败（HTTP ${response.status}）。`,
+        )
+      }
+      return data
     }
 
     if (call.name === 'update_plan') {

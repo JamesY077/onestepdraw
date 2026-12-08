@@ -2,11 +2,51 @@ import type { AgentToolDefinition } from '@/types/agent'
 import type { ConversationMode, CreativeEngineMode } from '@/stores/chatModeStore'
 import type { AgentToolCall } from './tools'
 
+const KNOWLEDGE_SEARCH_TOOL: AgentToolDefinition = {
+  type: 'function',
+  function: {
+    name: 'search_knowledge',
+    description:
+      '在 ima 知识库里检索事实依据（只读，不花钱）。写旁白、事实性文案、产品/机构/数据描述前先调用。返回条目标题、片段与 mediaId；引用时写标题，检索为空就明说没有找到依据，不要用模型知识冒充引用。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['query'],
+      properties: {
+        query: { type: 'string', description: '要查的事实，比如「产品发布时间」「客户名称」；不要塞整段脚本。' },
+        baseId: { type: 'string', description: '限定某个知识库；不传则自动挑相关库检索。' },
+        limit: { type: 'number', minimum: 1, maximum: 20, description: '返回条数，默认 8。' },
+        read: { type: 'number', minimum: 0, maximum: 3, description: '同时读几条原文，默认 1；读原文更慢但更准。' },
+      },
+    },
+  },
+}
+
+const KNOWLEDGE_READ_TOOL: AgentToolDefinition = {
+  type: 'function',
+  function: {
+    name: 'read_knowledge',
+    description:
+      '读取 ima 知识库某个条目的原文（笔记 / 网页 / PDF / Office / 文本）。mediaId 必须来自 search_knowledge；只引用这里真实返回的内容。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['mediaId'],
+      properties: {
+        mediaId: { type: 'string', description: 'search_knowledge 返回的 mediaId。' },
+        maxChars: { type: 'number', minimum: 200, maximum: 20000, description: '最多返回多少字，默认 6000。' },
+      },
+    },
+  },
+}
+
 /**
  * 模型可见的能力白名单。这里只声明 JSON Schema，执行函数与项目对象留在宿主侧。
  * 多工具由 Harness 顺序执行，避免时间轴写入与付费生成出现并发竞态。
  */
 export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
+  KNOWLEDGE_SEARCH_TOOL,
+  KNOWLEDGE_READ_TOOL,
   {
     type: 'function',
     function: {
@@ -476,9 +516,11 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
   },
 ]
 
-/** 普通对话只有规划与模式交接能力，不暴露任何生成、剪辑或工作台跳转工具。 */
+/** 普通对话只有规划、知识库检索与模式交接能力，不暴露任何生成、剪辑或工作台跳转工具。 */
 export const AGENT_CHAT_NATIVE_TOOLS: AgentToolDefinition[] = [
   AGENT_NATIVE_TOOLS[0],
+  AGENT_NATIVE_TOOLS[1],
+  AGENT_NATIVE_TOOLS[2],
   {
     type: 'function',
     function: {
@@ -543,6 +585,8 @@ export function agentToolsForMode(
  */
 const MOTION_SELECTION_TOOL_NAMES = new Set([
   'update_plan',
+  'search_knowledge',
+  'read_knowledge',
   'read_project',
   'edit_timeline',
   'list_motion_templates',
@@ -574,6 +618,10 @@ export function presentAgentToolCall(call: AgentToolCall): { title: string; deta
       return { title: '建议切换创作模式', detail: short(call.args.reason) }
     case 'update_plan':
       return { title: '更新创作计划' }
+    case 'search_knowledge':
+      return { title: '检索 ima 知识库', detail: short(call.args.query) }
+    case 'read_knowledge':
+      return { title: '读取知识库原文', detail: short(call.args.mediaId) }
     case 'read_project':
       return { title: '读取剪辑项目', detail: '获取最新轨道与片段状态' }
     case 'edit_timeline': {

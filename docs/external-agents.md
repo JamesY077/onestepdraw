@@ -189,7 +189,27 @@ curl -o final.mp4 "$BASE/local/v1/jobs/gw_xxx/artifacts/final.mp4" -H "Authoriza
 - **超时**：`?wait=` 最长 600 秒；超时只代表这次连接结束，任务仍在后台继续。
 - **并发**：渲染由流水线串行排队（`concurrentFilms: 1`），多个 Agent 同时提交不会互相踩，也不需要它们自己排队。
 
-## 8. 错误码速查
+## 8. 写文案前先查知识库（可选）
+
+配置了 ima 知识库时，网关多一组**只读**接口，用来在写旁白/文案前取证：
+
+```bash
+curl -s "$BASE/local/v1/knowledge/status" -H "Authorization: Bearer $TOKEN"
+curl -s "$BASE/local/v1/knowledge/search" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"产品发布时间","limit":8,"read":1}'
+curl -s "$BASE/local/v1/knowledge/read" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"mediaId":"media_xxx","maxChars":6000}'
+```
+
+- 只影响「写什么」：`validate → plan → render` 一步都不能少，交付参数也不许因为查到了资料而变。
+- 只引用真实返回的原文；检索为空或报错时，在回复里写「知识库没有找到依据」，不要用模型知识冒充引用。
+- 来源写条目标题，放在回复末尾的「参考来源」；旁白正文不要念 URL、`mediaId` 或库名。
+- 未配置时 `/local/v1/knowledge/status` 返回 `configured: false` 与 `fix`，其余流程照常。
+
+完整说明（凭证放置、支持的文件类型、错误码）见 [knowledge.md](./knowledge.md)。
+
+## 9. 错误码速查
 
 | code | HTTP | 处理建议 |
 | --- | --- | --- |
@@ -202,7 +222,7 @@ curl -o final.mp4 "$BASE/local/v1/jobs/gw_xxx/artifacts/final.mp4" -H "Authoriza
 | `E_CANCELLED` | 200（任务取消） | 需要时重新提交 |
 | `E_NOT_FOUND` | 404 | 先 `GET /local/v1/jobs` |
 
-## 9. 给外部 Agent 的一段话（可直接粘贴）
+## 10. 给外部 Agent 的一段话（可直接粘贴）
 
 ```text
 你在调用步帧出片。规则：
@@ -213,11 +233,13 @@ curl -o final.mp4 "$BASE/local/v1/jobs/gw_xxx/artifacts/final.mp4" -H "Authoriza
 5. 先 /local/v1/plans 预演，确认 storyboard/EDL 后再 /local/v1/films。
 6. 重试必须复用 Idempotency-Key；要停就 /local/v1/jobs/{id}/cancel。
 7. 拿到结果读 verdict：visual 不通过或 degradedStages 非空时，如实告诉用户。
+8. 写旁白/文案前可 POST /local/v1/knowledge/search 取证；只引用真实返回的内容，
+   来源写条目标题；没查到就说没查到，不要编。
 ```
 
 Codex 可以在仓库根放一份 `AGENTS.md` 引用这段；dsh 之类的编排系统把上面当系统提示词即可。
 
-## 10. 回归
+## 11. 回归
 
 `npm run test:gateway` 覆盖（全部不花钱）：
 
@@ -227,5 +249,9 @@ Codex 可以在仓库根放一份 `AGENTS.md` 引用这段；dsh 之类的编排
 - 预演产物可下载、SRT 时间正确、幂等重放、dryRun 语义、取消语义、未知任务 404；
 - CLI 输出可解析 JSON、校验失败返回非 0；
 - MCP `initialize` / `tools/list` / `tools/call` 握手与 `stepframe_guide` 实调。
+
+知识库另有 `npm run test:knowledge`（本地 mock 的 ima 服务，不访问真实账号）：
+凭证解析、状态探测、列库、跨库检索、读笔记/网页/PDF、超限与文件夹、参数校验、
+Origin 拦截、CLI 与 MCP 工具面。
 
 真正渲染（ffmpeg + Remotion + 语音模型）仍由 `npm run test:pipeline` 与桌面版实测覆盖。

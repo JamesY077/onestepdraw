@@ -343,6 +343,7 @@ export function buildRunPrompt({
   creativeEngine = 'aigc',
   projectSummary = '',
   skills = '',
+  knowledge = null,
 }) {
   const activeSkills = typeof skills === 'string' ? skills.trim().slice(0, 20000) : ''
   const videoScriptProtocol =
@@ -471,6 +472,19 @@ export function buildRunPrompt({
         '不要尝试绕过 ONESTEP_ALLOW_GENERATION=0 或改用其他付费生成接口。',
       ]
 
+  const knowledgeBlock = knowledge?.configured
+    ? [
+        '',
+        '## ima 知识库（只读，写作前取证）',
+        `- 已连上 ima（凭证来源：${knowledge.source || '本机'}）。写旁白、事实性文案、产品/机构/数据描述前，先检索：node scripts/stepframe.mjs knowledge search --query "要查的事实" --read 1`,
+        '- 需要更多原文：node scripts/stepframe.mjs knowledge read --media <mediaId> --chars 6000；想限定库：先 knowledge bases --query 库名 拿 id，再 search --base <id>。',
+        '- 只引用命令真实返回的原文。检索为空、报错或未配置时，按已有信息写，并在回复里说明「知识库里没有找到依据」，不要用模型知识冒充引用。',
+        '- 来源统一放在回复末尾的「参考来源」里写条目标题；旁白正文不要念 URL、mediaId、库名或编号。',
+        '- 知识库只影响文案与事实，不能因此跳过「文案 → 配音 → 动画」，也不能改分辨率、帧率、模板或任何交付参数。',
+        '- 同一事实多个来源冲突时，列出冲突并优先采用日期更新的一条；不要自己编一个折中值。',
+      ]
+    : []
+
   const workPrinciples = mode === 'create' && creativeEngine === 'animation'
     ? [
         '- 有 OpenMotion 模板 ID 时先读取模板资料，创建独立工程，再导入用户素材并写回完整 HyperFrames HTML。',
@@ -511,6 +525,7 @@ export function buildRunPrompt({
     '步帧（Stepframe）是一个本地 Vue 3 + Vite 项目，界面在 src/，本地服务在 server/local/，构建命令是 npm run build。',
     '',
     ...generationBlock,
+    ...knowledgeBlock,
     '',
     '工作原则：',
     ...workPrinciples,

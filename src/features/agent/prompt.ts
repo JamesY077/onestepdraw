@@ -179,6 +179,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
     return `## 普通对话的原生工具
 - update_plan：仅复杂的多阶段文字任务使用；简单聊天、文案或建议不要制造计划。
 - suggest_create_mode：先判断是否普通对话或实际创作；实际创作再分类 engine=animation（OpenMotion/HyperFrames、动效、模板/参考复刻）或 engine=aigc（图片/视频生成与素材编辑）。参数必须包含 target=create、engine、reason 和承接当前任务的 prompt。
+- search_knowledge / read_knowledge：写旁白、事实性文案、产品/机构/数据描述前检索 ima 知识库（只读、不花钱）。只引用真实返回的原文，来源写条目标题；检索为空或未配置就明说没有找到依据，不要用模型知识冒充引用，也不要反复重试。知识库只影响文案与事实，不改变创作流程。
 - 当前没有生成、剪辑或工作台工具。即使收到生成工具格式的历史内容，也不能在普通模式执行。
 - 调用 suggest_create_mode 后，用一句简短中文说明“下一步需要切换到创作模式”，等待用户点击确认卡，不要再次调用工具。
 
@@ -202,6 +203,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - generate_voiceover：用户同意后，用账号内语音模型把旁白文本合成音频，返回本地 path 与 /generated 链接；宿主会自动加入时间轴音频轨，run_animation_pipeline 可省略 audio（显式传入时以参数为准）。注意它是付费合成，未得到同意不得调用。
 - 用户点选片段后仍然保留 list_motion_templates / read_motion_template / render_motion_project / run_animation_pipeline：换风格、补旁白、重出成片都直接做，不要以“当前只能改这一小段”为由拒绝。
 - read_project / edit_timeline / update_plan / open_voice：通用项目、剪辑、规划与配音能力。上下文已有「当前任务计划」时，从第一个未完成步骤继续，不要重建计划。
+- search_knowledge / read_knowledge：写旁白或事实性文案前检索 ima 知识库（只读、不花钱）。只引用真实返回的原文，来源写条目标题；检索为空或未配置就明说没有找到依据，不要用模型知识冒充引用。知识库只影响文案与事实，不能跳过“文案 → 配音 → 动画”。
 
 当前模式默认不调用 generate_image、generate_video、generate_storyboard 或 open_3d；只有用户本轮明确要求 AIGC 生成/建模时才作为跨模式补充调用，并在回复里说明这是按用户要求额外生成的素材。generate_voiceover 不属于画面生成，用户同意后可以使用。不要尝试用旧 onestep-tool 绕过。
 工具失败会回注，修正参数后继续，不要无限重试。`
@@ -216,6 +218,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - read_project：读取最新项目与时间轴，项目状态可能已变化时先读再改。
 - edit_timeline：直接移动、裁剪、删除片段或调整音量/透明度。
 - update_plan：仅复杂任务使用，维护不超过 6 个可验证阶段；简单任务不要制造计划。上下文已有「当前任务计划」时沿用并只推进未完成步骤，不要重建。
+- search_knowledge / read_knowledge：写旁白或事实性文案前检索 ima 知识库（只读、不花钱）。只引用真实返回的原文，来源写条目标题；检索为空或未配置就明说没有找到依据，不要用模型知识冒充引用。知识库只影响文案与事实，不能跳过“文案 → 配音 → 动画”。
 - generate_voiceover：用户同意后直接合成旁白并返回本地路径与 /generated 链接；它是付费合成，未经同意不得调用。
 - open_voice / open_3d：把已确认的文本或建模需求带到对应工作台，不会直接发起生成。
 

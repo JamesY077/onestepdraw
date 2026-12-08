@@ -354,6 +354,51 @@ async function main() {
     return
   }
 
+  if (command === 'knowledge') {
+    const action = String(options._[0] || 'status')
+    if (action === 'status') {
+      const { data } = await client.call('/local/v1/knowledge/status')
+      print({ ok: data.ok !== false, ...data })
+      return
+    }
+    if (action === 'bases') {
+      const query = typeof options.query === 'string' ? options.query : ''
+      const limit = Math.max(1, Math.min(20, Number(options.limit) || 20))
+      const { status, data } = await client.call(
+        `/local/v1/knowledge/bases?query=${encodeURIComponent(query)}&limit=${limit}`,
+      )
+      print({ ok: status === 200 && data.ok !== false, ...data })
+      if (status !== 200) process.exit(1)
+      return
+    }
+    if (action === 'search') {
+      const query = typeof options.query === 'string' ? options.query : String(options._[1] || '')
+      if (!query.trim()) fail('需要 --query "关键词"。')
+      const body = {
+        query,
+        limit: Math.max(1, Math.min(20, Number(options.limit) || 8)),
+        read: Math.max(0, Math.min(3, Number(options.read) || 0)),
+      }
+      if (typeof options.base === 'string') body.baseId = options.base
+      if (options.chars) body.maxChars = Number(options.chars)
+      const { status, data } = await client.call('/local/v1/knowledge/search', { method: 'POST', body })
+      print({ ok: status === 200 && data.ok !== false, ...data })
+      if (status !== 200) process.exit(1)
+      return
+    }
+    if (action === 'read') {
+      const mediaId = typeof options.media === 'string' ? options.media : String(options._[1] || '')
+      if (!mediaId.trim()) fail('需要 --media <mediaId>。')
+      const body = { mediaId }
+      if (options.chars) body.maxChars = Number(options.chars)
+      const { status, data } = await client.call('/local/v1/knowledge/read', { method: 'POST', body })
+      print({ ok: status === 200 && data.ok !== false, ...data })
+      if (status !== 200) process.exit(1)
+      return
+    }
+    fail(`未知的知识库子命令：${action}`, { hint: '可用：status / bases / search / read。' })
+  }
+
   if (command === 'voice') {
     const text = typeof options.text === 'string' ? options.text : ''
     if (!text) fail('需要 --text。')

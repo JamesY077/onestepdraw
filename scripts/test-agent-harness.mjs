@@ -99,13 +99,13 @@ try {
   assert.equal(parsed.toolCalls[1].args.items[0].content, '读取项目')
   assert.equal(parsed.toolCalls[1].rawArguments, '{"items":[{"content":"读取项目","status":"in_progress"}]}')
   assert.equal(requestBody.tool_choice, 'auto')
-  assert.equal(requestBody.tools.length, 19)
+  assert.equal(requestBody.tools.length, 21)
   assert.equal('execute' in requestBody.tools[0].function, false)
   const animationTools = agentToolsForMode('create', 'animation').map((tool) => tool.function.name)
   const aigcTools = agentToolsForMode('create', 'aigc').map((tool) => tool.function.name)
   // 两种引擎都拿到完整工具集：模式只决定默认路径，用户明确点名时允许跨模式调用。
-  assert.equal(animationTools.length, 19)
-  assert.equal(aigcTools.length, 19)
+  assert.equal(animationTools.length, 21)
+  assert.equal(aigcTools.length, 21)
   assert.ok(animationTools.includes('create_motion_project'))
   assert.ok(animationTools.includes('prepare_storyboard'))
   assert.ok(animationTools.includes('import_motion_asset'))
@@ -113,6 +113,12 @@ try {
   assert.ok(animationTools.includes('generate_video'))
   assert.ok(animationTools.includes('run_animation_pipeline'), '动画模式必须提供五阶段成片流水线')
   assert.ok(animationTools.includes('generate_voiceover'), '用户同意后必须能直接生成旁白')
+  assert.ok(animationTools.includes('search_knowledge'), '写旁白前必须能检索 ima 知识库')
+  assert.ok(animationTools.includes('read_knowledge'))
+  assert.ok(
+    agentToolsForMode('chat', 'animation').some((tool) => tool.function.name === 'search_knowledge'),
+    '普通对话也要能查知识库来写文案',
+  )
   assert.ok(
     animationTools.indexOf('create_motion_project') < animationTools.indexOf('generate_image'),
     '动画模式应把代码动画工具排在 AIGC 生成前面',
@@ -125,7 +131,7 @@ try {
     aigcTools.indexOf('generate_image') < aigcTools.indexOf('create_motion_project'),
     'AIGC 模式应把生成工具排在代码动画前',
   )
-  assert.equal(agentToolsForMode('chat', 'animation').length, 2)
+  assert.equal(agentToolsForMode('chat', 'animation').length, 4)
   assert.equal(normalizeAgentCreativeHandoff({
     target: 'create', engine: 'animation', reason: '复刻动效', prompt: '用 OpenMotion 复刻并替换 Logo',
   }).engine, 'animation')
@@ -1082,7 +1088,7 @@ try {
   assert.equal(store.activeConversation.messages.at(-1).content, '这是一条完整广告文案，不是素材生成任务。', JSON.stringify({ messages: store.activeConversation.messages, modelRequests }))
   assert.equal(store.activeConversation.messages.at(-1).creativeHandoff, undefined)
   assert.equal(generationRequests.length, 0)
-  assert.equal(modelRequests[0].tools.length, 2)
+  assert.equal(modelRequests[0].tools.length, 4)
 
   queuedResponses.push({ name: 'generate_video', args: { prompt: '不应执行的付费生成', duration: 5 } })
   await store.sendMessage('直接生成咖啡视频')
@@ -1122,7 +1128,7 @@ try {
   assert.ok(store.activeConversation.messages.length > originalMessageCount)
   assert.equal(generationRequests.length, 0)
   assert.equal(modelRequests.length, 6)
-  assert.equal(modelRequests[5].tools.length, 19, 'AIGC 模式也拿到完整工具集，只是排序不同')
+  assert.equal(modelRequests[5].tools.length, 21, 'AIGC 模式也拿到完整工具集，只是排序不同')
   assert.ok(modelRequests[5].messages.some((message) => message.role === 'user' && message.content === '接下来生成具体视频素材'))
   assert.match(modelRequests[5].messages.filter((message) => message.role === 'user').at(-1).content, /请按上述要求生成具体视频素材/)
 
@@ -1279,6 +1285,8 @@ try {
   })
   const targetedRequest = modelRequests[targetedRequestStart]
   assert.deepEqual(targetedRequest.tools.map((tool) => tool.function.name), [
+    'search_knowledge',
+    'read_knowledge',
     'update_plan',
     'read_project',
     'edit_timeline',

@@ -204,6 +204,42 @@ const TOOLS = [
     },
   },
   {
+    name: 'stepframe_knowledge_status',
+    description:
+      '检查 ima 知识库是否已配置、能否连通、可读几个库。写旁白或事实性文案前先看一眼；未配置时照常写作，但不要声称引用过知识库。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'stepframe_knowledge_search',
+    description:
+      '在 ima 知识库里检索事实依据（只读，不花钱）。返回 mediaId / 标题 / 片段；read>0 时附带前几条原文。引用时写条目标题，检索为空就明说没有找到依据。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '要查的事实，比如「产品发布时间」；不要塞整段脚本。' },
+        baseId: { type: 'string', description: '限定某个知识库；不传则自动挑库检索。' },
+        limit: { type: 'number', description: '返回条数，默认 8，最多 20。' },
+        read: { type: 'number', description: '同时读几条原文，0-3，默认 1。' },
+        maxChars: { type: 'number', description: '单条原文最多返回多少字，默认 4000。' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'stepframe_knowledge_read',
+    description: '读取 ima 知识库某个条目的原文（笔记 / 网页 / PDF / Office / 文本）。mediaId 必须来自 stepframe_knowledge_search。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mediaId: { type: 'string' },
+        maxChars: { type: 'number', description: '最多返回多少字，默认 6000，最多 20000。' },
+      },
+      required: ['mediaId'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'stepframe_voice',
     description: '单独合成旁白（需要 STEPFRAME_API_KEY），返回 voiceover.mp3 的下载地址与时长。',
     inputSchema: {
@@ -270,6 +306,33 @@ async function callTool(name, args) {
     const limit = Math.max(1, Math.min(200, Number(args.limit) || 50))
     const { data } = await api(`/local/v1/motions?limit=${limit}`)
     return textResult(data)
+  }
+  if (name === 'stepframe_knowledge_status') {
+    const { data } = await api('/local/v1/knowledge/status')
+    return textResult(data)
+  }
+  if (name === 'stepframe_knowledge_search') {
+    const { status, data } = await api('/local/v1/knowledge/search', {
+      method: 'POST',
+      body: {
+        query: String(args.query || ''),
+        ...(args.baseId ? { baseId: String(args.baseId) } : {}),
+        limit: Math.max(1, Math.min(20, Number(args.limit) || 8)),
+        read: Math.max(0, Math.min(3, Number(args.read ?? 1) || 0)),
+        ...(args.maxChars ? { maxChars: Number(args.maxChars) } : {}),
+      },
+    })
+    return textResult({ ok: status === 200 && data?.ok !== false, ...data }, status >= 400)
+  }
+  if (name === 'stepframe_knowledge_read') {
+    const { status, data } = await api('/local/v1/knowledge/read', {
+      method: 'POST',
+      body: {
+        mediaId: String(args.mediaId || ''),
+        ...(args.maxChars ? { maxChars: Number(args.maxChars) } : {}),
+      },
+    })
+    return textResult({ ok: status === 200 && data?.ok !== false, ...data }, status >= 400)
   }
   if (name === 'stepframe_voice') {
     const { status, data } = await api('/local/v1/voice?wait=600', {
