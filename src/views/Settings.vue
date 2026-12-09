@@ -45,7 +45,7 @@
           </div>
           <div class="nav-foot">
             <span>步帧</span>
-            <span>v1.2.0</span>
+            <span>{{ versionLabel }}</span>
           </div>
         </aside>
 
@@ -87,6 +87,124 @@
             <p v-if="testStatus" :class="['notice', testStatusType]">{{ testStatus }}</p>
           </section>
 
+          <!-- 软件更新 -->
+          <section id="updates" class="panel">
+            <div class="panel-head panel-head-row">
+              <div>
+                <h2>软件更新</h2>
+                <p>从你的下载站检查新版本。发现更新后只做提示，下载与安装交给系统浏览器。</p>
+              </div>
+              <button
+                class="btn ghost"
+                type="button"
+                :disabled="updateStore.checking"
+                @click="updateStore.check(true)"
+              >
+                {{ updateStore.checking ? '检查中…' : '检查更新' }}
+              </button>
+            </div>
+
+            <div class="detail-list">
+              <div class="detail-row">
+                <span class="detail-label">当前版本</span>
+                <span class="detail-value">{{ versionLabel }}</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">更新状态</span>
+                <span :class="['tag', updateTag.tone]">{{ updateTag.text }}</span>
+              </div>
+              <div v-if="checkedAtText" class="detail-row">
+                <span class="detail-label">上次检查</span>
+                <span class="detail-value">{{ checkedAtText }}</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">安装包</span>
+                <span class="detail-value">{{ archLabel }}</span>
+              </div>
+            </div>
+
+            <div v-if="updateStore.latest" class="update-latest">
+              <div class="update-latest__head">
+                <strong>最新版本 v{{ updateStore.latest.version }}</strong>
+                <span v-if="updateStore.available" class="tag ok">可更新</span>
+                <span v-else class="tag">已安装为最新</span>
+              </div>
+              <ul v-if="updateStore.latest.notes.length" class="update-latest__notes">
+                <li v-for="(note, index) in updateStore.latest.notes" :key="index">{{ note }}</li>
+              </ul>
+              <p v-if="updateStore.state?.blocked" class="notice error">
+                该版本需要 macOS {{ updateStore.latest.minSystemVersion }} 或更高；这台电脑是 macOS
+                {{ updateStore.state?.systemVersion }}。
+              </p>
+              <div v-if="updateStore.available" class="panel-actions">
+                <button
+                  class="btn solid"
+                  type="button"
+                  :disabled="!updateStore.downloadUrl || !!updateStore.state?.blocked"
+                  @click="updateStore.openDownload()"
+                >
+                  去下载
+                </button>
+                <button class="btn ghost" type="button" @click="updateStore.skip()">
+                  跳过此版本
+                </button>
+              </div>
+            </div>
+
+            <p v-if="updateStore.error" class="notice error">{{ updateStore.error }}</p>
+            <p v-else-if="!updateStore.feedConfigured" class="notice">
+              还没有配置更新地址。发版时把它填成你的下载站目录即可开始检查。
+            </p>
+
+            <div class="switch-row">
+              <div class="switch-copy">
+                <strong>启动时自动检查</strong>
+                <p>每 6 小时最多检查一次；只读取版本清单，不上传任何使用数据。</p>
+              </div>
+              <button
+                class="toggle-switch"
+                :class="{ on: updateStore.state?.autoCheck }"
+                type="button"
+                role="switch"
+                :aria-checked="!!updateStore.state?.autoCheck"
+                aria-label="自动检查更新开关"
+                @click="toggleAutoCheck"
+              >
+                <span class="toggle-knob" aria-hidden="true" />
+              </button>
+            </div>
+
+            <details class="advanced-block">
+              <summary>更新源与通道（高级）</summary>
+              <p class="field-hint">
+                目录里放 <code>latest.json</code>、<code>latest.json.sig</code> 和两个 DMG，
+                由 <code>npm run release</code> 生成并签名。
+              </p>
+              <div class="field">
+                <label for="update-feed">更新地址</label>
+                <input
+                  id="update-feed"
+                  v-model.trim="feedDraft"
+                  class="text-input mono"
+                  placeholder="https://updates.example.com/stepframe"
+                />
+              </div>
+              <div class="field">
+                <label for="update-channel">更新通道</label>
+                <select id="update-channel" v-model="channelDraft" class="text-input">
+                  <option value="stable">稳定版（latest.json）</option>
+                  <option value="beta">测试版（beta.json）</option>
+                </select>
+              </div>
+              <div class="panel-actions">
+                <button class="btn ghost" type="button" :disabled="savingFeed" @click="saveUpdateFeed">
+                  {{ savingFeed ? '保存中…' : '保存并检查' }}
+                </button>
+              </div>
+              <p v-if="feedStatus" class="notice success">{{ feedStatus }}</p>
+            </details>
+          </section>
+
           <!-- 关于 -->
           <section id="about" class="panel">
             <div class="panel-head">
@@ -97,7 +215,7 @@
             <div class="detail-list">
               <div class="detail-row">
                 <span class="detail-label">版本</span>
-                <span class="detail-value">v1.2.0</span>
+                <span class="detail-value">{{ versionLabel }}</span>
               </div>
               <div class="detail-row">
                 <span class="detail-label">仓库</span>
@@ -461,7 +579,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { confirmDialog } from '@/features/ui/dialog'
 import ApiKeyInput from '@/components/ApiKeyInput.vue'
@@ -477,6 +595,7 @@ import {
 } from '@/stores/settingsStore'
 import { useSkillStore } from '@/stores/skillStore'
 import { BUILTIN_AGENT_NAME, useLocalAgentStore } from '@/stores/localAgentStore'
+import { useUpdateStore } from '@/stores/updateStore'
 import { DEFAULT_QUALITY_SKILLS } from '@/features/skill/builtin'
 import { maskApiKey } from '@/utils/format'
 import { SESSION_SCOPE, STORAGE_SCOPE } from '@/utils/platform'
@@ -489,6 +608,7 @@ const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
 const skillStore = useSkillStore()
 const localAgentStore = useLocalAgentStore()
+const updateStore = useUpdateStore()
 const defaultQualitySkills = DEFAULT_QUALITY_SKILLS
 
 const showEditConfig = ref(false)
@@ -560,6 +680,87 @@ async function removeCustomAgent() {
 
 const maskedKeyText = computed(() => (apiStore.apiKey ? maskApiKey(apiStore.apiKey) : '未设置'))
 
+/* ---------------------------------- 软件更新 ---------------------------------- */
+
+const feedDraft = ref(updateStore.state?.feedUrl || '')
+const channelDraft = ref<'stable' | 'beta'>(
+  updateStore.state?.channel === 'beta' ? 'beta' : 'stable',
+)
+const savingFeed = ref(false)
+const feedStatus = ref('')
+
+const versionLabel = computed(() => (updateStore.current ? `v${updateStore.current}` : 'v—'))
+
+const archLabel = computed(() => {
+  const arch = updateStore.state?.arch
+  const system = updateStore.state?.systemVersion
+  const chip = arch === 'arm64' ? 'Apple Silicon' : arch === 'x64' ? 'Intel' : '未知架构'
+  return system ? `${chip} · macOS ${system}` : chip
+})
+
+const checkedAtText = computed(() => {
+  const value = updateStore.state?.checkedAt
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (input: number) => String(input).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+})
+
+const updateTag = computed<{ text: string; tone: string }>(() => {
+  if (updateStore.checking) return { text: '正在检查…', tone: 'idle' }
+  if (updateStore.error) return { text: '检查失败', tone: 'idle' }
+  if (!updateStore.feedConfigured) return { text: '未配置更新地址', tone: 'idle' }
+  if (updateStore.state?.blocked) return { text: '需要更高系统版本', tone: 'idle' }
+  if (updateStore.available) {
+    return { text: `有新版本 v${updateStore.latest?.version}`, tone: 'ok' }
+  }
+  if (updateStore.state?.checkedAt) return { text: '已是最新版本', tone: 'ok' }
+  return { text: '尚未检查', tone: 'idle' }
+})
+
+async function toggleAutoCheck() {
+  if (!updateStore.state) return
+  try {
+    await updateStore.saveSettings({ autoCheck: !updateStore.state.autoCheck })
+  } catch (reason) {
+    updateStore.error = reason instanceof Error ? reason.message : '保存失败'
+  }
+}
+
+async function saveUpdateFeed() {
+  savingFeed.value = true
+  feedStatus.value = ''
+  try {
+    await updateStore.saveSettings({ feedUrl: feedDraft.value, channel: channelDraft.value })
+    await updateStore.check(true)
+    feedStatus.value = updateStore.error ? '' : '已保存并完成检查。'
+    if (!updateStore.error) {
+      window.setTimeout(() => {
+        feedStatus.value = ''
+      }, 2600)
+    }
+  } catch (reason) {
+    updateStore.error = reason instanceof Error ? reason.message : '保存失败'
+  } finally {
+    savingFeed.value = false
+  }
+}
+
+// 设置页可能先于后台检查渲染，状态回来后同步输入框。
+watch(
+  () => updateStore.state?.feedUrl,
+  (value) => {
+    if (typeof value === 'string' && !savingFeed.value) feedDraft.value = value
+  },
+)
+watch(
+  () => updateStore.state?.channel,
+  (value) => {
+    if (value === 'beta' || value === 'stable') channelDraft.value = value
+  },
+)
+
 /* ---------------------------------- 分区导航 ---------------------------------- */
 
 const navGroups = [
@@ -567,6 +768,7 @@ const navGroups = [
     label: '全局设置',
     items: [
       { id: 'account', label: '账号与连接' },
+      { id: 'updates', label: '软件更新' },
       { id: 'about', label: '关于与数据' },
     ],
   },
@@ -987,6 +1189,41 @@ function resetTranslationModel() {
 
 .detail-row + .detail-row {
   border-top: 1px solid var(--sf-surface-3);
+}
+
+.update-latest {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 12px;
+  background: var(--sf-terra-wash);
+}
+
+.update-latest__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.update-latest__head strong {
+  font-size: 13.5px;
+  color: var(--sf-ink);
+}
+
+.update-latest__notes {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--sf-ink-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.update-latest .panel-actions {
+  margin-top: 12px;
 }
 
 .detail-label {

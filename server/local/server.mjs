@@ -25,6 +25,7 @@ import { createKnowledgeService, describeKnowledge } from './knowledge.mjs'
 import { createMotionService } from './motion.mjs'
 import { createPipelineService, transcribeAudioFile } from './pipeline.mjs'
 import { createPublicUploadService } from './publicUpload.mjs'
+import { createUpdateService } from './updates.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '../..')
@@ -555,6 +556,13 @@ const pipelineService = createPipelineService({
 /** ima 知识库：只读检索，供写旁白/文案前取证，不参与成片流水线。 */
 const knowledgeService = createKnowledgeService({ dataDir, sendJson })
 
+/** 版本更新检查：只提示 + 打开下载页，不在应用内替换安装包。 */
+const updateService = createUpdateService({
+  appVersion: process.env.ONESTEP_APP_VERSION || JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8')).version,
+  dataDir,
+  packaged: !!process.resourcesPath,
+})
+
 /**
  * 外部 Agent 网关：Codex / dsh 等超级 Agent 通过 /local/v1 调用步帧出片。
  * 只监听本机 + Bearer Token，规范校验与渲染都复用现有流水线。
@@ -568,6 +576,64 @@ const gatewayService = createGatewayService({
   pipelineService,
   knowledgeService,
 })
+
+/**
+ * /local/updates：检查更新、保存更新设置、跳过版本。
+ * 只返回可展示的字段；真正的网络请求都在服务端做，避免浏览器 CORS 问题。
+ */
+async function handleUpdates(req, res, requestUrl) {
+  let pathname
+  try {
+    pathname = new URL(requestUrl, 'http://localhost').pathname
+  } catch {
+    sendJson(res, 400, { ok: false, error: 'Bad Request' })
+    return
+  }
+  if (pathname === '/local/updates/state') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      sendJson(res, 405, { ok: false, error: 'Method Not Allowed' })
+      return
+    }
+    sendJson(res, 200, updateService.state())
+    return
+  }
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { ok: false, error: 'Method Not Allowed' })
+    return
+  }
+  let body = {}
+  try {
+    body = await readJsonBody(req, 64 * 1024)
+  } catch (error) {
+    sendJson(res, 400, { ok: false, error: String(error?.message || error) })
+    return
+  }
+  try {
+    if (pathname === '/local/updates/check') {
+      sendJson(res, 200, await updateService.check({ force: body.force === true }))
+      return
+    }
+    if (pathname === '/local/updates/settings') {
+      sendJson(res, 200, updateService.updateSettings(body))
+      return
+    }
+    if (pathname === '/local/updates/skip') {
+      sendJson(res, 200, updateService.skip(body.version))
+      return
+    }
+    if (pathname === '/local/updates/unskip') {
+      sendJson(res, 200, updateService.unskip(body.version))
+      return
+    }
+    if (pathname === '/local/updates/dismiss') {
+      sendJson(res, 200, updateService.dismiss(body.version))
+      return
+    }
+    sendJson(res, 404, { ok: false, error: 'Not Found' })
+  } catch (error) {
+    sendJson(res, 400, { ok: false, error: String(error?.message || error) })
+  }
+}
 
 const server = http.createServer((req, res) => {
   if ((req.url || '').startsWith('/local/v1/')) {
@@ -662,6 +728,11 @@ const server = http.createServer((req, res) => {
     return
   }
 
+  if (requestUrl.startsWith('/local/updates/')) {
+    void handleUpdates(req, res, requestUrl)
+    return
+  }
+
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' })
     res.end('Method Not Allowed')
@@ -691,12 +762,18 @@ const server = http.createServer((req, res) => {
     res.end(
       JSON.stringify({
         name: 'onestep',
+        version: updateService.state().current,
         rootDir,
         platform: process.platform,
+        arch: process.arch,
         homeDir,
         documentsDir,
         defaultWorkspacePath,
         defaultWorkspaceExists: fs.existsSync(defaultWorkspacePath),
+        // 更新检查只提示 + 打开下载页；地址在设置里可改。
+        updates: {
+          feedConfigured: updateService.state().feedConfigured,
+        },
         // 外部 Agent 接入：Agent 只需要知道 manifest 与 token 文件位置。
         gateway: {
           manifest: '/local/v1/manifest',

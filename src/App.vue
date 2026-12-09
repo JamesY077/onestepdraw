@@ -25,16 +25,24 @@
     </ClickSpark>
     <AddToProjectDialog />
     <AppDialog />
+    <UpdateNotice />
   </div>
 </template>
 
 <script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
 import AddToProjectDialog from '@/components/common/AddToProjectDialog.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
+import UpdateNotice from '@/components/common/UpdateNotice.vue'
 import ClickSpark from '@/components/bits/ClickSpark.vue'
 import { useReducedMotion } from '@/composables/useReducedMotion'
+import { useUpdateStore } from '@/stores/updateStore'
 
 const reduced = useReducedMotion()
+const updateStore = useUpdateStore()
+
+onMounted(() => void updateStore.start())
+onUnmounted(() => updateStore.stop())
 </script>
 
 <style>
