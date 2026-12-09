@@ -7,7 +7,7 @@
         <strong>新版本 v{{ store.latest?.version }} 已发布</strong>
         <small>{{ summary }}</small>
       </div>
-      <button class="btn tiny solid" type="button" @click="store.promptOpen = true">查看</button>
+      <button class="update-btn tiny solid" type="button" @click="store.promptOpen = true">查看</button>
       <button class="update-pop__close" type="button" aria-label="稍后再说" @click="store.dismiss()">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
           <path d="m5.5 5.5 9 9m0-9-9 9" />
@@ -40,10 +40,10 @@
       </p>
 
       <footer class="update-dialog__actions">
-        <button class="btn ghost" type="button" @click="store.skip()">跳过此版本</button>
-        <button class="btn ghost" type="button" @click="store.dismiss()">稍后</button>
+        <button class="update-btn ghost" type="button" @click="store.skip()">跳过此版本</button>
+        <button class="update-btn ghost" type="button" @click="store.dismiss()">稍后</button>
         <button
-          class="btn solid"
+          class="update-btn solid"
           type="button"
           :disabled="!canDownload"
           :title="canDownload ? '' : '当前系统版本不满足要求'"
@@ -81,7 +81,8 @@ const publishedText = computed(() => {
 const sizeText = computed(() => {
   const size = store.latest?.downloadSize || 0
   if (!size) return ''
-  return `${(size / 1024 / 1024 / 1024).toFixed(2)} GB`
+  if (size >= 1024 * 1024 * 1024) return `${(size / 1024 / 1024 / 1024).toFixed(2)} GB`
+  return `${Math.round(size / 1024 / 1024)} MB`
 })
 
 function download() {
@@ -244,8 +245,47 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   gap: 10px;
 }
 
-.update-dialog .btn {
-  min-width: 84px;
+/* 弹窗自带按钮样式：Setting 页的 .btn 是局部 scoped 的，这里不能复用。 */
+.update-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 16px;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.update-btn.ghost {
+  border: 1px solid var(--sf-line-soft);
+  background: var(--sf-surface);
+  color: #3d3d38;
+}
+
+.update-btn.ghost:hover {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-surface-2);
+}
+
+.update-btn.solid {
+  border: 1px solid var(--sf-ink);
+  background: var(--sf-ink);
+  color: var(--sf-surface);
+}
+
+.update-btn.solid:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.update-btn.tiny {
+  min-height: 28px;
+  padding: 0 12px;
+  font-size: 11.5px;
 }
 
 .sf-update-pop-enter-active,

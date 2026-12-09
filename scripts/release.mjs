@@ -83,18 +83,21 @@ function dmgPath(arch) {
   return path.join(root, 'release', `Stepframe-${version}-${arch}.dmg`)
 }
 
-let needBuild = ['arm64', 'x64'].some((arch) => !fs.existsSync(dmgPath(arch)))
-if (needBuild) {
-  if (skipBuild) {
+const missing = ['arm64', 'x64'].filter((arch) => !fs.existsSync(dmgPath(arch)))
+if (skipBuild) {
+  if (missing.length) {
     fail(
-      `release/ 里缺少 Stepframe-${version}-arm64.dmg 或 -x64.dmg。先跑 npm run app:dmg，或去掉 --skip-build。`,
+      `release/ 里缺少 Stepframe-${version}-${missing[0]}.dmg。先跑 npm run app:dmg，或去掉 --skip-build。`,
     )
   }
+  console.log('▶ 跳过打包，复用 release/ 里现有的 DMG（--skip-build）…')
+} else {
+  // 默认总重新打包：源码改过之后复用旧 DMG 会把过期安装包签进清单。
   console.log('▶ 打包两个架构的 DMG（npm run app:dmg）…')
   const build = spawnSync('npm', ['run', 'app:dmg'], { cwd: root, stdio: 'inherit' })
   if (build.status !== 0) fail('打包失败，先解决构建错误再发布。')
-  needBuild = ['arm64', 'x64'].some((arch) => !fs.existsSync(dmgPath(arch)))
-  if (needBuild) fail('打包结束后仍找不到两个 DMG，检查 electron-builder 的输出目录。')
+  const still = ['arm64', 'x64'].filter((arch) => !fs.existsSync(dmgPath(arch)))
+  if (still.length) fail('打包结束后仍找不到两个 DMG，检查 electron-builder 的输出目录。')
 }
 
 function sha256(file) {
