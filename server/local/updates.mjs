@@ -282,6 +282,8 @@ export function createUpdateService({
       checkedAt: state.lastCheckAt,
       error: state.lastError,
       shouldCheck,
+      // 更新目录里是否真的有清单；开发阶段没发布过就是 false。
+      published: !!latest,
       latest: latest
         ? {
             version: latest.version,
@@ -304,7 +306,11 @@ export function createUpdateService({
       redirect: 'follow',
       headers: { 'Cache-Control': 'no-cache', Accept: 'application/json, text/plain, */*' },
     })
-    if (!response.ok) throw new Error(`拉取 ${url} 失败（HTTP ${response.status}）`)
+    if (!response.ok) {
+      const error = new Error(`拉取 ${url} 失败（HTTP ${response.status}）`)
+      error.status = response.status
+      throw error
+    }
     const buffer = Buffer.from(await response.arrayBuffer())
     if (buffer.length > MANIFEST_LIMIT_BYTES) throw new Error('更新清单体积异常，已忽略。')
     return buffer
@@ -369,6 +375,14 @@ export function createUpdateService({
         writeState(state)
         return view(state)
       } catch (error) {
+        // 目录里还没有清单（开发阶段很常见）：不当成故障，安静地等一下次。
+        if (error?.status === 404) {
+          state.latest = null
+          state.lastError = ''
+          state.lastCheckAt = now()
+          writeState(state)
+          return { ...view(state), code: 'no-manifest' }
+        }
         // 签名/公钥不对时把旧清单也清掉，避免继续展示来源不可信的结果。
         if (error?.code === 'bad-signature') state.latest = null
         state.lastError = error.message || '检查更新失败'

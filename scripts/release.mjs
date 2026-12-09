@@ -9,10 +9,11 @@
  *   只重签清单（安装包已经打好）：npm run release -- --skip-build ...
  *
  * 产物在 release/updates/，把里面的文件和 release/ 下的两个 DMG 一起上传到
- * 清单里写的目录即可。签名私钥见 scripts/update-key.mjs。
+ * 清单里写的目录即可。签名私钥见 ~/stepframe-deploy（部署目录，不在项目里）。
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -56,7 +57,12 @@ const outDir = path.resolve(root, String(flag('out', 'release/updates')))
 const feedUrl = String(flag('feed-url', DEFAULT_UPDATE_FEED)).trim().replace(/\/+$/, '')
 // 下载页就是这个目录下的 index.html，由本脚本生成。
 const pageUrl = String(flag('page-url', feedUrl ? `${feedUrl}/` : '')).trim()
-const keyFile = path.resolve(root, String(process.env.STEPFRAME_UPDATE_KEY || '.runtime/update-keys/private.pem'))
+const keyFile = path.resolve(
+  String(
+    process.env.STEPFRAME_UPDATE_KEY ||
+      path.join(os.homedir(), 'stepframe-deploy', 'keys', 'private.pem'),
+  ),
+)
 
 if (!feedUrl) {
   console.error('缺少 --feed-url：安装包下载地址需要拼在清单里。')
@@ -131,7 +137,10 @@ const manifest = {
 const body = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`)
 
 if (!fs.existsSync(keyFile)) {
-  fail(`找不到签名私钥：${keyFile}\n先运行 node scripts/update-key.mjs gen，并备份私钥。`)
+  fail(
+    `找不到签名私钥：${keyFile}\n` +
+      '先在 ~/stepframe-deploy 里执行 ./make-key.mjs 生成并备份，或用 STEPFRAME_UPDATE_KEY 指定路径。',
+  )
 }
 const privateKey = crypto.createPrivateKey(fs.readFileSync(keyFile))
 const signature = crypto.sign(null, body, privateKey).toString('base64')
@@ -147,7 +156,7 @@ if (UPDATE_PUBLIC_KEY) {
   }
   console.log('✓ 签名与 App 内置公钥匹配')
 } else {
-  console.log('! App 里还没有内置公钥，客户端会拒绝这份清单（先按 update-key.mjs 的提示填公钥）')
+  console.log('! App 里还没有内置公钥，客户端会拒绝这份清单（先按 make-key.mjs 的提示填公钥）')
 }
 
 fs.mkdirSync(outDir, { recursive: true })

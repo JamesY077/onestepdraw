@@ -36,9 +36,7 @@
     "app:pack:all": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && electron-builder --mac --dir",
     "test:macos": "node scripts/test-macos-compat.mjs",
     "release": "node scripts/release.mjs",
-    "update:key": "node scripts/update-key.mjs",
-    "test:updates": "node scripts/test-updates.mjs",
-    "release:publish": "node scripts/publish-updates.mjs"
+    "test:updates": "node scripts/test-updates.mjs"
   },
   "dependencies": {
     "@remotion/renderer": "4.0.438",

@@ -244,6 +244,19 @@ await checkAsync('未内置公钥：默认拒绝未签名清单', async () => {
   assert.ok(/公钥/.test(state.error), state.error)
 })
 
+await checkAsync('清单不存在（开发阶段）：按「未发布」处理，不报错', async () => {
+  service.updateSettings({ channel: 'stable' })
+  served.delete('/stepframe/latest.json')
+  served.delete('/stepframe/latest.json.sig')
+  const state = await service.check({ force: true })
+  assert.equal(state.ok, true)
+  assert.equal(state.code, 'no-manifest')
+  assert.equal(state.error, '')
+  assert.equal(state.published, false)
+  // 恢复，后面的用例还要用
+  publish(baseManifest)
+})
+
 await checkAsync('设置变更会清掉旧的检查结果', async () => {
   service.updateSettings({ feedUrl: feed })
   const state = service.state()

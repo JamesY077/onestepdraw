@@ -34,6 +34,8 @@ export interface UpdateState {
   /** 还需要主动提示用户（没点过「稍后」、系统也满足要求）。 */
   notify: boolean
   blocked: boolean
+  /** 更新目录里是否真的拉到过清单；开发阶段通常为 false。 */
+  published: boolean
   skipped: string[]
   checkedAt: number
   error: string

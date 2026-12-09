@@ -5,14 +5,14 @@
  * latest.json / latest.json.sig / 两个 DMG）。应用内也可以手动填写，
  * 方便灰度；`ONESTEP_UPDATE_URL` 环境变量优先级最高（调试用）。
  *
- * 私钥只在发版机上：`.runtime/update-keys/private.pem`（已 gitignore）。
+ * 私钥只在发版机上：`~/stepframe-deploy/keys/private.pem`（不进项目、不进 git）。
  * 公钥内置在 App 里，用来校验清单签名——托管被换掉也指引不到别的安装包。
  */
 
 /** 静态托管根地址，例如 https://updates.stepframe.app/stepframe 。留空表示未配置。 */
 export const DEFAULT_UPDATE_FEED = 'https://www.artagent.nextmak.cn/stepframe-updates'
 
-/** ed25519 公钥（SPKI DER，base64）。由 `node scripts/update-key.mjs` 生成。 */
+/** ed25519 公钥（SPKI DER，base64）。由部署目录的 `make-key.mjs` 生成。 */
 export const UPDATE_PUBLIC_KEY =
   'MCowBQYDK2VwAyEATiYCTNPFDa84BbcTOwo8d4Q7mDPRc5I/9ClIaNJtl94='
 

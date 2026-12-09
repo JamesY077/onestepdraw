@@ -136,31 +136,15 @@ Remotion 固定在 4.0.438：从 4.0.44x 起它自带的 ffmpeg 把最低系统�
 
 ### 版本更新（只提示，不自动替换）
 
-桌面版内置了一套轻量更新检查：启动后按需读取版本清单，发现新版本在右下角提示一次；用户点「去下载」时交给系统浏览器打开下载页，安装仍是「把 Stepframe 拖进应用程序」覆盖旧版。没有用 `electron-updater`——ad-hoc 签名下 macOS 会拒绝静默安装，硬做自动替换只会让用户卡在「更新完却打不开」。
+桌面版会读取更新清单，发现新版本时在右下角提示一次；点「去下载」交给系统浏览器打开下载页，安装仍是把 Stepframe 拖进「应用程序」覆盖旧版。没有用 `electron-updater`——ad-hoc 签名下 macOS 会拒绝静默安装，硬做自动替换只会让用户卡在「更新完却打不开」。
 
-清单放在自有静态托管，目录与文件：
+- 清单和安装包放在静态托管上，App 只读 `latest.json`，按自己的架构取对应 DMG。
+- 清单用 ed25519 签名，公钥内置在 App 里：清单被改一个字就校验失败，所以托管被换掉也指不到伪造安装包。
+- 清单里的 `minSystemVersion` 高于本机系统时，只显示「需要 macOS xx」，不给下载按钮。
+- 「稍后」只影响本次提示，「跳过此版本」记在本机，设置页里能恢复；检查失败不会反复弹窗，最多 15 分钟重试一次。
+- 更新目录里还没有清单时（开发阶段常见）按「未发布」处理，不报错也不打扰。
 
-| 项 | 值 |
-| --- | --- |
-| 更新地址 | `https://www.artagent.nextmak.cn/stepframe-updates`（内置在 `server/local/updateConfig.mjs`） |
-| 服务器目录 | `/data/www/stepframe-updates` |
-| 清单文件 | `latest.json` + `latest.json.sig`，灰度通道用 `beta.json` |
-| 安装包 | `Stepframe-<version>-arm64.dmg` / `-x64.dmg` |
-| 下载页 | `index.html`（发版脚本生成，可直接发给用户） |
-
-清单用 ed25519 签名，公钥内置在 App 里：托管被换掉、清单被改一个字，签名校验都会失败，App 会停止提示并给出原因，因此改不动用户看到的版本号和下载地址。App 按自己的架构取对应 DMG，`minSystemVersion` 高于本机系统时只显示「需要 macOS xx」，不给下载按钮。
-
-发版：
-
-```bash
-node scripts/update-key.mjs gen     # 只需一次：生成签名密钥，私钥在 .runtime/update-keys/private.pem（务必备份）
-npm run release -- --note="新增…" --note="修复…"   # 打双架构 DMG，生成并签名清单 + 下载页
-npm run release:publish             # rsync 到服务器
-```
-
-`npm run release` 会先把 `package.json` 的 version 打进 DMG 和清单，所以发版前记得改版本号。上传目标默认取 `~/.ssh/config` 里的 `stepframe-server`，换机器时用 `STEPFRAME_DEPLOY_HOST` / `STEPFRAME_DEPLOY_PATH` 覆盖；只想看看要传什么可以加 `--dry-run`。
-
-「稍后」只影响本次提示，「跳过此版本」会记在本机 `generated/updates/state.json`，设置页里仍能看到并可恢复。检查失败（断网、DNS 错、签名不符）不会反复弹窗，最多 15 分钟重试一次。`npm run test:updates` 覆盖版本比较、清单校验、签名篡改、系统门槛、通道与节流。
+发版、签名密钥和上传都在项目之外的部署目录里，不随 App 打包。`npm run test:updates` 覆盖版本比较、清单校验、签名篡改、系统门槛、通道与节流。
 
 ### 本地服务做了什么
 

@@ -153,7 +153,10 @@
 
             <p v-if="updateStore.error" class="notice error">{{ updateStore.error }}</p>
             <p v-else-if="!updateStore.feedConfigured" class="notice">
-              还没有配置更新地址。发版时把它填成你的下载站目录即可开始检查。
+              还没有配置更新地址。发布时把它填成下载站目录即可开始检查。
+            </p>
+            <p v-else-if="!updateStore.state?.published" class="notice">
+              更新目录里还没有发布版本，当前按本地版本使用即可。
             </p>
 
             <div class="switch-row">
@@ -715,7 +718,8 @@ const updateTag = computed<{ text: string; tone: string }>(() => {
   if (updateStore.available) {
     return { text: `有新版本 v${updateStore.latest?.version}`, tone: 'ok' }
   }
-  if (updateStore.state?.checkedAt) return { text: '已是最新版本', tone: 'ok' }
+  if (updateStore.state?.published) return { text: '已是最新版本', tone: 'ok' }
+  if (updateStore.state?.checkedAt) return { text: '更新目录里还没有发布版本', tone: 'idle' }
   return { text: '尚未检查', tone: 'idle' }
 })
 
