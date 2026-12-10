@@ -3,8 +3,12 @@
  * 打安装包 + 生成更新清单（latest.json / latest.json.sig）。
  *
  *   npm run release -- --feed-url=https://updates.example.com/stepframe \
+ *                     --download-base=https://cdn.example.com/stepframe/1.2.0 \
  *                     --page-url=https://example.com/download \
  *                     --note="新增…" --note="修复…"
+ *
+ *   --download-base 只管「安装包放哪」：清单和下载页仍留在 feed-url。
+ *   小机器上行带宽不够时，把 DMG 丢到对象存储 / CDN，清单继续走自己的服务器。
  *
  *   只重签清单（安装包已经打好）：npm run release -- --skip-build ...
  *
@@ -31,10 +35,14 @@ const minSystemVersion = pkg.build?.mac?.minimumSystemVersion || '13.0'
 
 const args = process.argv.slice(2)
 const flag = (name, fallback = '') => {
-  const hit = args.find((item) => item === `--${name}` || item.startsWith(`--${name}=`))
-  if (!hit) return fallback
-  if (hit === `--${name}`) return true
-  return hit.slice(name.length + 3)
+  const index = args.findIndex((item) => item === `--${name}` || item.startsWith(`--${name}=`))
+  if (index === -1) return fallback
+  const hit = args[index]
+  if (hit !== `--${name}`) return hit.slice(name.length + 3)
+  // `--out xxx` 这种空格写法也要支持；true 只留给真正的开关。
+  const next = args[index + 1]
+  if (!next || next.startsWith('--')) return true
+  return next
 }
 const notes = args
   .filter((item) => item.startsWith('--note='))
@@ -57,6 +65,9 @@ const outDir = path.resolve(root, String(flag('out', 'release/updates')))
 const feedUrl = String(flag('feed-url', DEFAULT_UPDATE_FEED)).trim().replace(/\/+$/, '')
 // 下载页就是这个目录下的 index.html，由本脚本生成。
 const pageUrl = String(flag('page-url', feedUrl ? `${feedUrl}/` : '')).trim()
+// 安装包可以放到 CDN / 对象存储，清单仍留在自己的小服务器上：
+//   --download-base=https://cdn.example.com/stepframe
+const downloadBase = String(flag('download-base', feedUrl)).trim().replace(/\/+$/, '')
 const keyFile = path.resolve(
   String(
     process.env.STEPFRAME_UPDATE_KEY ||
@@ -71,6 +82,10 @@ if (!feedUrl) {
 }
 if (!/^https?:\/\//.test(feedUrl)) {
   console.error('--feed-url 需要 http(s):// 开头。')
+  process.exit(1)
+}
+if (!/^https?:\/\//.test(downloadBase)) {
+  console.error('--download-base 需要 http(s):// 开头。')
   process.exit(1)
 }
 
@@ -122,7 +137,7 @@ for (const arch of ['arm64', 'x64']) {
   const size = fs.statSync(file).size
   console.log(`· ${name}（${(size / 1024 / 1024).toFixed(0)} MB）`)
   downloads[arch] = {
-    url: `${feedUrl}/${encodeURIComponent(name)}`,
+    url: `${downloadBase}/${encodeURIComponent(name)}`,
     size,
     sha256: sha256(file),
   }
@@ -269,6 +284,7 @@ fs.writeFileSync(
     `  5. release/Stepframe-${version}-x64.dmg`,
     '',
     `更新地址（App → 设置 → 软件更新）：${feedUrl}`,
+    ...(downloadBase === feedUrl ? [] : [`安装包地址（CDN）：${downloadBase}`]),
     `最低系统：macOS ${minSystemVersion}`,
     '',
     '清单用 ed25519 签名；App 内置公钥校验不过就不会提示更新。',
@@ -277,6 +293,8 @@ fs.writeFileSync(
 
 console.log(`\n✓ 清单已生成：${path.join(outDir, manifestName)}`)
 console.log(`  签名：${path.join(outDir, `${manifestName}.sig`)}`)
-console.log('\n把 update/ 目录里的 2 个清单文件和 release/ 下的 2 个 DMG 上传到：')
+console.log('\n把清单文件和下载页上传到：')
 console.log(`  ${feedUrl}`)
-console.log('然后在「设置 → 软件更新 → 更新地址」里填同一个地址。')
+console.log('把两个 DMG 上传到：')
+console.log(`  ${downloadBase}`)
+if (downloadBase === feedUrl) console.log('（同一个目录即可）')
