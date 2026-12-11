@@ -118,7 +118,7 @@ async function createWindow() {
     minWidth: 1200,
     minHeight: 680,
     title: 'Stepframe',
-    backgroundColor: '#faf9f5',
+    backgroundColor: '#f8fafc',
     // 内容延伸到标题栏下，红绿灯由前端留出的顶栏区域承接。
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 22 },
@@ -204,6 +204,15 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     if (process.platform === 'darwin') {
+      // 开发态（electron .）默认显示 Electron 图标，这里换成步帧自己的图标。
+      const dockIcon = path.join(__dirname, '../build/icon.png')
+      if (app.dock && fs.existsSync(dockIcon)) {
+        try {
+          app.dock.setIcon(dockIcon)
+        } catch {
+          // 图标只是外观，写不进去不影响使用。
+        }
+      }
       Menu.setApplicationMenu(
         Menu.buildFromTemplate([
           {

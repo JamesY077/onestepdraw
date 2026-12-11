@@ -8,43 +8,46 @@
     role="img"
     :aria-label="`${BRAND_NAME_EN}${BRAND_NAME_CN ? ' ' + BRAND_NAME_CN : ''}`"
   >
-    <!-- 与 design/app-icon 同一套分层：底色、取景框、笔触 -->
+    <!-- 与 design/app-icon 同一套分层：石墨底、帧、步、下一步的蓝点 -->
     <defs>
-      <linearGradient :id="gradientId" x1="0.1" y1="0" x2="0.6" y2="1">
-        <stop offset="0" :stop-color="inverted ? '#FBF3EA' : '#C4664A'" />
-        <stop offset="0.52" :stop-color="inverted ? '#F3E7DA' : '#B4553A'" />
-        <stop offset="1" :stop-color="inverted ? '#E9D9C9' : '#8F3C25'" />
+      <linearGradient :id="gradientId" x1="0.15" y1="0" x2="0.85" y2="1">
+        <stop offset="0" :stop-color="inverted ? '#FFFFFF' : '#2F3742'" />
+        <stop offset="0.55" :stop-color="inverted ? '#F3F5F8' : '#1C222A'" />
+        <stop offset="1" :stop-color="inverted ? '#E6EAF0' : '#11151A'" />
       </linearGradient>
     </defs>
-    <rect x="102" y="102" width="820" height="820" rx="188" :fill="`url(#${gradientId})`" />
-    <g
+    <rect x="102" y="102" width="820" height="820" rx="196" :fill="`url(#${gradientId})`" />
+    <rect
+      x="103.5"
+      y="103.5"
+      width="817"
+      height="817"
+      rx="194.5"
       fill="none"
-      :stroke="inverted ? 'var(--sf-terra)' : '#FBF3EA'"
-      stroke-width="40"
+      :stroke="inverted ? '#14181E' : '#FFFFFF'"
+      :stroke-opacity="inverted ? 0.1 : 0.12"
+      stroke-width="3"
+    />
+    <rect
+      x="256"
+      y="256"
+      width="512"
+      height="512"
+      rx="116"
+      fill="none"
+      :stroke="inverted ? '#14181E' : '#FFFFFF'"
+      :stroke-opacity="inverted ? 0.26 : 0.36"
+      stroke-width="32"
+    />
+    <path
+      d="M338 636H446V520H554V404H596"
+      fill="none"
+      :stroke="inverted ? '#14181E' : '#FFFFFF'"
+      stroke-width="50"
       stroke-linecap="round"
       stroke-linejoin="round"
-      stroke-opacity="0.68"
-    >
-      <path d="M300 452V330H422" />
-      <path d="M602 330H724V452" />
-      <path d="M724 572V694H602" />
-      <path d="M422 694H300V572" />
-    </g>
-    <path
-      d="M292 712C402 700 496 624 566 500C600 440 646 388 716 362"
-      fill="none"
-      :stroke="inverted ? 'var(--sf-terra)' : '#FBF3EA'"
-      stroke-width="72"
-      stroke-linecap="round"
     />
-    <path
-      d="M716 362C742 353 762 344 776 330"
-      fill="none"
-      :stroke="inverted ? 'var(--sf-terra)' : '#FBF3EA'"
-      stroke-width="44"
-      stroke-linecap="round"
-      stroke-opacity="0.9"
-    />
+    <circle cx="662" cy="404" r="32" fill="#4C8DFF" />
   </svg>
 </template>
 
@@ -58,7 +61,7 @@ withDefaults(defineProps<{ size?: number; inverted?: boolean }>(), {
 })
 
 // 每个实例独立的渐变 id，避免多个图标互相覆盖。
-const gradientId = `sable-tile-${useId()}`
+const gradientId = `brand-mark-${useId()}`
 </script>
 
 <style scoped>
