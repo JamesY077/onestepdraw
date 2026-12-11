@@ -37,6 +37,12 @@
   --color-sky-muted: oklch(40% 0.05 285);
   --color-sky-pill: oklch(97% 0.01 300);
 
+  /* 玻璃球 */
+  --bubble-hi: oklch(99% 0.01 300 / 0.92);
+  --bubble-mid: oklch(93% 0.05 20 / 0.38);
+  --bubble-lo: oklch(88% 0.08 350 / 0.58);
+  --shadow-bubble: inset 0 -14px 28px oklch(99% 0.01 300 / 0.45), 0 32px 64px -32px oklch(45% 0.1 20 / 0.4);
+
   /* 信号色：桃色，与 App 图标同一系 */
   --color-accent: oklch(80% 0.11 45);
   --color-accent-ink: oklch(20% 0.05 285);
