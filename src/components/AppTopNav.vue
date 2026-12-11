@@ -50,13 +50,13 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GlassSurface from '@/components/bits/GlassSurface.vue'
 import { useApiStore } from '@/stores/apiStore'
+import { isLockedArea } from '@/features/auth/access'
 
 const router = useRouter()
 const route = useRoute()
 const apiStore = useApiStore()
 
 /** 未登录时只开放对话、剪辑、模板库与设置；其余入口显示锁标记。 */
-const lockedPaths = new Set(['/skill', '/image', '/video', '/voice', '/model3d'])
 const lockedArea = computed(() => !apiStore.isConnected)
 
 interface NavItem {
@@ -128,7 +128,7 @@ const items: NavItem[] = [
 ]
 
 function isLocked(item: NavItem): boolean {
-  return lockedArea.value && lockedPaths.has(item.path)
+  return lockedArea.value && isLockedArea(item.path)
 }
 
 function isActive(item: NavItem): boolean {
