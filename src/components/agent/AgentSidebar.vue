@@ -4,6 +4,7 @@
       <div class="sidebar-brand">
         <BrandMark :size="24" />
         <span class="brand-text">{{ BRAND_NAME_EN }}</span>
+        <BetaBadge />
       </div>
       <button type="button" class="icon-button close-button" aria-label="收起侧栏" @click="$emit('close')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
@@ -112,6 +113,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import BrandMark from './BrandMark.vue'
+import BetaBadge from '@/components/common/BetaBadge.vue'
 import { BRAND_NAME_EN } from '@/features/brand'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { AGENT_CONVERSATION_CONCURRENCY, useAgentStore } from '@/stores/agentStore'

@@ -45,7 +45,7 @@
           </div>
           <div class="nav-foot">
             <span>步帧</span>
-            <span>v1.2.0</span>
+            <span class="nav-foot__version">v1.2.0 <BetaBadge /></span>
           </div>
         </aside>
 
@@ -96,7 +96,11 @@
             <div class="detail-list">
               <div class="detail-row">
                 <span class="detail-label">版本</span>
-                <span class="detail-value">v1.2.0</span>
+                <span class="detail-value version-value">v1.2.0 <BetaBadge /></span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">阶段</span>
+                <span class="detail-value">测试版（BETA），功能与模型随时调整</span>
               </div>
               <div class="detail-row">
                 <span class="detail-label">仓库</span>
@@ -504,7 +508,8 @@ import { maskApiKey } from '@/utils/format'
 import { SESSION_SCOPE, STORAGE_SCOPE } from '@/utils/platform'
 import { testConnectionWithDetail } from '@/api/stepframe'
 import { getErrorEntriesByCategory } from '@/features/errors/codes'
-import { isValidApiKeyFormat, normalizeApiKeyInput } from '@/features/auth/access'
+import { normalizeApiKeyInput } from '@/features/auth/access'
+import BetaBadge from '@/components/common/BetaBadge.vue'
 
 const router = useRouter()
 const apiStore = useApiStore()
@@ -712,11 +717,6 @@ async function handleTest() {
 async function handleSaveConfig() {
   const key = normalizeApiKeyInput(newApiKey.value)
   if (!key) return
-  if (!isValidApiKeyFormat(key)) {
-    editStatus.value = 'API Key 格式不正确：应为 QC- 开头，后接两段 32 位十六进制字符。'
-    editStatusType.value = 'error'
-    return
-  }
 
   saving.value = true
   editStatus.value = ''
@@ -731,7 +731,7 @@ async function handleSaveConfig() {
       editStatus.value = ''
     }, 900)
   } else {
-    editStatus.value = apiStore.connectionError || '连接验证失败，请检查 API Key。'
+    editStatus.value = apiStore.connectionError || '这个 API Key 没有通过验证，请确认复制完整后重试。'
     editStatusType.value = 'error'
   }
 }
@@ -966,6 +966,13 @@ function resetTranslationModel() {
   background: var(--sf-surface-3);
   color: var(--sf-ink);
   font-weight: 600;
+}
+
+.nav-foot__version,
+.version-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .nav-foot {

@@ -117,7 +117,7 @@ async function createWindow() {
     y: saved?.y,
     minWidth: 1200,
     minHeight: 680,
-    title: 'Stepframe',
+    title: 'Stepframe BETA',
     backgroundColor: '#f8fafc',
     // 内容延伸到标题栏下，红绿灯由前端留出的顶栏区域承接。
     titleBarStyle: 'hiddenInset',
@@ -138,7 +138,7 @@ async function createWindow() {
   // 页面自己的 title 会把窗口标题改回中文项目名，这里锁成 App 名。
   mainWindow.on('page-title-updated', (event) => {
     event.preventDefault()
-    mainWindow?.setTitle('Stepframe')
+    mainWindow?.setTitle('Stepframe BETA')
   })
 
   mainWindow.once('ready-to-show', () => mainWindow?.show())

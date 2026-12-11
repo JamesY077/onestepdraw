@@ -28,15 +28,12 @@ export function isLockedArea(path: string): boolean {
   return LOCKED_AREA_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
 }
 
-/** 登录页只接受固定格式的账号 Key；真正的可用性仍交给服务端验证。 */
-export const API_KEY_PATTERN = /^QC-[0-9a-fA-F]{32}-[0-9a-fA-F]{32}$/
-
+/**
+ * 粘贴 Key 时去掉换行与首尾空白。
+ * 是否可用一律交给账号服务真实调用验证，界面上不做格式拦截。
+ */
 export function normalizeApiKeyInput(value: string): string {
   return value.replace(/\s+/g, '').trim()
-}
-
-export function isValidApiKeyFormat(value: string): boolean {
-  return API_KEY_PATTERN.test(normalizeApiKeyInput(value))
 }
 
 export function isAuthenticated(): boolean {

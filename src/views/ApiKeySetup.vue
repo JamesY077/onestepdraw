@@ -31,6 +31,7 @@
       <div class="login-brand">
         <BrandMark :size="28" />
         <span class="sf-brand-name">{{ BRAND_NAME_EN }}</span>
+        <BetaBadge />
       </div>
       <span class="local-pill">
         <i class="pill-dot" aria-hidden="true" />
@@ -88,7 +89,7 @@
           </div>
           <div>
             <p class="card-kicker sf-kicker">Sign in</p>
-            <h2 id="login-title">登录 Stepframe</h2>
+            <h2 id="login-title">登录 Stepframe <BetaBadge /></h2>
           </div>
         </div>
         <p class="card-copy">填入账号 API Key，验证通过后即可使用 Stepframe Agent、图片、视频与 Skill。</p>
@@ -104,7 +105,7 @@
                 v-model="apiKey"
                 :type="showKey ? 'text' : 'password'"
                 class="text-input"
-                placeholder="QC-…"
+                placeholder="粘贴 API Key"
                 autocomplete="off"
                 spellcheck="false"
                 @paste="handleKeyPaste"
@@ -126,10 +127,7 @@
             </div>
           </div>
 
-          <div v-if="error" class="error-banner" role="alert">
-            <span v-if="errorCode" class="error-code">{{ errorCode }}</span>
-            <span>{{ error }}</span>
-          </div>
+          <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
 
           <button type="submit" class="submit-button" :disabled="!apiKey.trim() || isLoading">
               <span v-if="!isLoading">验证并登录</span>
@@ -142,10 +140,6 @@
         </form>
 
         <div class="card-links">
-          <p class="key-note">
-            API Key 由 Stepframe 账号提供，格式为
-            <code>QC-</code> 加两段 32 位字符。登录状态在本自然周内有效。
-          </p>
           <p class="privacy-note">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
@@ -159,6 +153,7 @@
 
     <footer class="login-footer">
       <span class="sf-mono">Stepframe 1.0</span>
+      <BetaBadge />
       <span class="footer-dot" aria-hidden="true">·</span>
       <span>Local AI Creative Agent</span>
     </footer>
@@ -174,8 +169,8 @@ import TextReveal from '@/components/ui/TextReveal.vue'
 import { useReducedMotion } from '@/composables/useReducedMotion'
 import { useApiStore } from '@/stores/apiStore'
 import { ACCOUNT_API_BASE_URL } from '@/api/config'
-import { findErrorCode } from '@/features/errors/codes'
-import { normalizeApiKeyInput, isValidApiKeyFormat } from '@/features/auth/access'
+import { normalizeApiKeyInput } from '@/features/auth/access'
+import BetaBadge from '@/components/common/BetaBadge.vue'
 import { BRAND_NAME_EN } from '@/features/brand'
 import { SESSION_SCOPE } from '@/utils/platform'
 
@@ -188,7 +183,6 @@ const apiKey = ref('')
 const showKey = ref(false)
 const isLoading = ref(false)
 const error = ref('')
-const errorCode = ref('')
 const apiKeyInputRef = ref<HTMLInputElement | null>(null)
 
 const reason = computed(() => (typeof route.query.reason === 'string' ? route.query.reason : ''))
@@ -204,7 +198,6 @@ const reasonNote = computed(() => {
 onMounted(() => {
   if (reason.value === 'expired' || route.query.expired) {
     error.value = '登录已过期，请重新验证 API Key。'
-    errorCode.value = findErrorCode('AUTH_EXPIRED')?.code || ''
   }
   apiKeyInputRef.value?.focus()
 })
@@ -228,19 +221,16 @@ function resolveRedirectTarget(): string {
   return raw
 }
 
+/**
+ * 提交即验证：一定拿这把 Key 去账号服务真实调用一次，
+ * 只有服务端确认可用才写进本机并进入应用。
+ */
 async function handleSubmit() {
   if (!apiKey.value.trim() || isLoading.value) return
 
   error.value = ''
-  errorCode.value = ''
-
   const normalizedKey = normalizeApiKeyInput(apiKey.value)
-  if (!isValidApiKeyFormat(normalizedKey)) {
-    apiKey.value = normalizedKey
-    error.value = 'API Key 格式不正确：应为 QC- 开头，后接两段 32 位十六进制字符。'
-    errorCode.value = findErrorCode('AUTH_KEY_FORMAT')?.code || ''
-    return
-  }
+  apiKey.value = normalizedKey
 
   isLoading.value = true
   const ok = await apiStore.testAndSave(normalizedKey, ACCOUNT_API_BASE_URL)
@@ -248,10 +238,10 @@ async function handleSubmit() {
 
   if (ok) {
     router.replace(resolveRedirectTarget())
-  } else {
-    error.value = apiStore.connectionError || '连接失败，请检查 API Key 是否正确。'
-    errorCode.value = findErrorCode('AUTH_CONNECT_FAILED')?.code || ''
+    return
   }
+
+  error.value = apiStore.connectionError || '这个 API Key 没有通过验证，请确认复制完整后重试。'
 }
 </script>
 
@@ -486,6 +476,9 @@ async function handleSubmit() {
 }
 
 .login-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   font-size: 20px;
   font-weight: 660;
@@ -650,14 +643,6 @@ async function handleSubmit() {
   line-height: 1.5;
 }
 
-.error-code {
-  font-family: var(--sf-font-mono);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  opacity: 0.82;
-}
-
 .error-banner {
   display: flex;
   flex-direction: column;
@@ -739,18 +724,6 @@ async function handleSubmit() {
   margin-top: 18px;
   padding-top: 16px;
   border-top: 1px solid var(--sf-line-soft);
-}
-
-.key-note {
-  margin: 0;
-  color: var(--sf-ink-3);
-  font-size: 10.5px;
-  line-height: 1.65;
-}
-
-.key-note code {
-  font-family: var(--sf-font-mono);
-  font-size: 10px;
 }
 
 .privacy-note {

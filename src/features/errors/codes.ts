@@ -80,9 +80,9 @@ export const ERROR_CODE_ENTRIES: ErrorCodeEntry[] = [
     code: 'SF-1003',
     slug: 'AUTH_KEY_FORMAT',
     category: 'auth',
-    title: 'API Key 格式不正确',
-    cause: '账号 Key 应为 QC- 开头，后接两段 32 位十六进制字符。',
-    solution: '检查是否漏掉前缀或中间横线，重新从账号后台复制完整 Key。',
+    title: 'API Key 填写有误',
+    cause: 'Key 复制不完整、混入了空格或换行，导致服务端无法识别。',
+    solution: '重新复制完整 Key，确认没有多余空格或换行后再试一次。',
   },
   {
     code: 'SF-1004',

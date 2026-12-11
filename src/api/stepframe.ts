@@ -1165,7 +1165,16 @@ export async function testConnection(testKey?: string, testBaseUrl?: string): Pr
   return result.ok
 }
 
-export async function testConnectionWithDetail(testKey?: string, testBaseUrl?: string): Promise<ConnectionTestResult> {
+/**
+ * 登录验证：账号服务的 /models 是公开接口，拿不到任何鉴权信息，
+ * 所以这里用一次 1 token 的最小对话请求真实调用一次，确认这把 Key 真的能用。
+ */
+const VERIFY_MODELS = ['DeepSeek-V4.1-Flash-1017', 'Qwen3-32B']
+
+export async function testConnectionWithDetail(
+  testKey?: string,
+  testBaseUrl?: string,
+): Promise<ConnectionTestResult> {
   try {
     const keyToUse = testKey || getApiKey()
     if (!keyToUse) {
@@ -1177,17 +1186,39 @@ export async function testConnectionWithDetail(testKey?: string, testBaseUrl?: s
       return { ok: false, message: '服务地址未配置，请重新登录账号。' }
     }
 
-    // 用 /models 接口验证 API Key 是否有效（账号服务支持此接口）
-    const res = await client.get('/models', {
-      baseURL,
-      skipAuthRedirect: true,
-      headers: {
-        Authorization: `Bearer ${keyToUse}`
+    let lastError: any = null
+    for (const model of VERIFY_MODELS) {
+      try {
+        const res = await client.post(
+          '/chat/completions',
+          {
+            model,
+            messages: [{ role: 'user', content: 'hi' }],
+            max_tokens: 1,
+            stream: false,
+          },
+          {
+            baseURL,
+            skipAuthRedirect: true,
+            timeout: 30_000,
+            headers: { Authorization: `Bearer ${keyToUse}` },
+          } as never,
+        )
+        if (res.status === 200) return { ok: true }
+      } catch (error: any) {
+        const status = error?.response?.status
+        // 401 / 403 才是 Key 本身不可用，直接给结论，不换模型再试。
+        if (status === 401 || status === 403) {
+          return { ok: false, message: '这个 API Key 无效或没有权限，请确认复制完整后重试。' }
+        }
+        // 400 / 429 说明鉴权已经通过，只是这次请求本身不被接受（模型或限流）。
+        if (status === 400 || status === 429) return { ok: true }
+        lastError = error
       }
-    } as any)
-    return res.status === 200
-      ? { ok: true }
-      : { ok: false, message: `连接验证失败，服务返回状态码 ${res.status}。` }
+    }
+
+    if (lastError) throw lastError
+    return { ok: false, message: '没有可用于验证的模型，请稍后重试。' }
   } catch (error: any) {
     debugLog('testConnection failed:', {
       message: error?.message,
