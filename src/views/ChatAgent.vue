@@ -187,7 +187,7 @@
           <AgentComposer
             ref="composerRef"
             v-model="draft"
-            :draft-key="`chat:${store.activeId || 'new'}`"
+            :draft-key="draftKey"
             :disabled="store.isConversationBusy(store.activeId)"
             :queued="store.isConversationQueued(store.activeId)"
             @send="handleSend"
@@ -217,6 +217,7 @@ import { useApiStore } from '@/stores/apiStore'
 import { useLocalAgentStore } from '@/stores/localAgentStore'
 import { useModelStore } from '@/stores/modelStore'
 import { useChatModeStore, type CreativeEngineMode } from '@/stores/chatModeStore'
+import { useComposerDraftStore } from '@/stores/composerDraftStore'
 import { useEditProjectStore } from '@/stores/editProjectStore'
 import { consumeComposerPromptContext, consumeTemplatesFlash, describeTemplatesFlash, mergeComposerPrompt } from '@/features/template/navigation'
 import type { ComposerSendAck, ComposerSubmit } from '@/types/agent'
@@ -238,7 +239,10 @@ const activeProjectId = computed(() => store.activeConversation?.projectId || ''
 
 const scrollRef = ref<HTMLElement | null>(null)
 const composerRef = ref<InstanceType<typeof AgentComposer> | null>(null)
-const draft = ref('')
+const composerDrafts = useComposerDraftStore()
+const draftKey = computed(() => `chat:${store.activeId || 'new'}`)
+/** 草稿按会话存在 store 里，路由往返（模板库 / Skill 库 / 设置）回来都从这里恢复。 */
+const draft = ref(composerDrafts.stateOf(draftKey.value).text)
 const sidebarOpen = ref(false)
 const stickToBottom = ref(true)
 /** 从模板库引用回来后，在输入框上方说明一句。 */
@@ -584,7 +588,10 @@ function announceTemplates() {
       chatMode.setCreativeEngine(pending.creativeEngine)
       if (store.activeConversation) store.setCreativeEngine(store.activeConversation.id, pending.creativeEngine)
     }
-    draft.value = mergeComposerPrompt(pending.prompt, draft.value)
+    draft.value = mergeComposerPrompt(
+      pending.prompt,
+      composerDrafts.stateOf(draftKey.value).text || draft.value,
+    )
     void nextTick(() => {
       composerRef.value?.focus()
       resetScroll('auto')

@@ -172,7 +172,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useSkillLibraryStore } from '@/stores/skillLibraryStore'
 import { useChatModeStore } from '@/stores/chatModeStore'
 import {
@@ -188,9 +188,11 @@ import {
   type SkillSourceType,
 } from '@/features/skill/library/types'
 import { AppError, showErrorMessage } from '@/utils/errors'
+import { sanitizeReturnPath } from '@/features/template/navigation'
 
 const libraryStore = useSkillLibraryStore()
 const chatMode = useChatModeStore()
+const route = useRoute()
 const router = useRouter()
 
 const query = ref('')
@@ -232,7 +234,9 @@ function applySkill(skill: DistilledSkill, target: 'chat' | 'image' | 'video') {
   }
   if (target === 'chat') {
     chatMode.setConversation('create')
-    void router.push('/chat')
+    // 从哪来回哪去：回到原来的对话/剪辑台，输入框里的草稿继续保留。
+    const back = sanitizeReturnPath(route.query.from)
+    void router.push(back || '/chat')
     return
   }
   void router.push(target === 'image' ? '/image' : '/video')

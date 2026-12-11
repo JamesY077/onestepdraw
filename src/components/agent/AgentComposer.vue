@@ -201,21 +201,61 @@
               <path d="M18.4 11.6 12 18a4.2 4.2 0 0 1-6-6l7.1-7.1a2.9 2.9 0 0 1 4.1 4.1l-7.1 7.1a1.6 1.6 0 0 1-2.3-2.3l6.4-6.4" />
             </svg>
           </button>
-          <button
-            type="button"
-            class="composer-icon"
-            :class="{ active: templateStore.applied.length > 0 }"
-            title="模板库"
-            aria-label="打开模板库"
-            @click="openTemplatePage('builtin')"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-              <rect x="3.4" y="4.4" width="7.2" height="7.2" rx="2" />
-              <rect x="13.4" y="4.4" width="7.2" height="7.2" rx="2" />
-              <rect x="3.4" y="14.4" width="7.2" height="5.2" rx="2" />
-              <rect x="13.4" y="14.4" width="7.2" height="5.2" rx="2" />
-            </svg>
-          </button>
+          <div ref="libraryRef" class="library-anchor">
+            <button
+              type="button"
+              class="composer-icon"
+              :class="{ active: templateStore.applied.length > 0 || skillStore.activeSkills.length > 0 }"
+              title="模板库 / Skill 库"
+              aria-label="打开模板库或 Skill 库"
+              aria-haspopup="menu"
+              :aria-expanded="libraryMenuOpen"
+              @click="toggleLibraryMenu"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+                <rect x="3.4" y="4.4" width="7.2" height="7.2" rx="2" />
+                <rect x="13.4" y="4.4" width="7.2" height="7.2" rx="2" />
+                <rect x="3.4" y="14.4" width="7.2" height="5.2" rx="2" />
+                <rect x="13.4" y="14.4" width="7.2" height="5.2" rx="2" />
+              </svg>
+            </button>
+
+            <div
+              v-if="libraryMenuOpen"
+              ref="libraryMenuRef"
+              class="library-menu"
+              role="menu"
+              aria-label="选择打开哪个库"
+              :style="libraryMenuStyle"
+            >
+              <button type="button" class="library-option" role="menuitem" @click="openTemplatePage('builtin')">
+                <span class="library-option-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+                    <rect x="3.4" y="4.4" width="7.2" height="7.2" rx="2" />
+                    <rect x="13.4" y="4.4" width="7.2" height="7.2" rx="2" />
+                    <rect x="3.4" y="14.4" width="7.2" height="5.2" rx="2" />
+                    <rect x="13.4" y="14.4" width="7.2" height="5.2" rx="2" />
+                  </svg>
+                </span>
+                <span class="library-option-copy">
+                  <strong>模板库</strong>
+                  <small>风格模板、参考图与复刻</small>
+                </span>
+              </button>
+              <button type="button" class="library-option" role="menuitem" @click="openTemplatePage('skill')">
+                <span class="library-option-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3.6 13.9 9l5.4 1.9-5.4 1.9L12 18.2l-1.9-5.4L4.7 10.9 10.1 9z" />
+                    <path d="M18.4 16.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z" />
+                  </svg>
+                </span>
+                <span class="library-option-copy">
+                  <strong>Skill 库</strong>
+                  <small>把方法论挂进这轮对话</small>
+                </span>
+              </button>
+            </div>
+          </div>
 
           <input
             ref="fileInputRef"
@@ -517,7 +557,13 @@ const emit = defineEmits<{
 
 const router = useRouter()
 
+const libraryRef = ref<HTMLElement | null>(null)
+const libraryMenuRef = ref<HTMLElement | null>(null)
+const libraryMenuOpen = ref(false)
+const libraryMenuStyle = ref<Record<string, string>>({})
+
 function openTemplatePage(tab: 'builtin' | 'skill') {
+  libraryMenuOpen.value = false
   router.push({ path: '/templates', query: { tab, from: router.currentRoute.value.fullPath } })
 }
 const localAgentStore = useLocalAgentStore()
@@ -712,6 +758,7 @@ function toggleEngineMenu() {
   engineMenuOpen.value = !engineMenuOpen.value
   if (engineMenuOpen.value) {
     modelMenuOpen.value = false
+    libraryMenuOpen.value = false
     localAgentStore.ensureScanned()
   }
 }
@@ -727,9 +774,19 @@ function toggleModelMenu() {
   modelMenuOpen.value = !modelMenuOpen.value
   if (modelMenuOpen.value) {
     engineMenuOpen.value = false
+    libraryMenuOpen.value = false
     modelQuery.value = ''
     modelStore.ensureLoaded()
     nextTick(() => modelSearchRef.value?.focus())
+  }
+}
+
+function toggleLibraryMenu() {
+  libraryMenuOpen.value = !libraryMenuOpen.value
+  if (libraryMenuOpen.value) {
+    engineMenuOpen.value = false
+    modelMenuOpen.value = false
+    void syncLibraryMenuPosition()
   }
 }
 
@@ -760,12 +817,16 @@ function handleDocumentPointer(event: MouseEvent) {
   if (modelMenuOpen.value && !modelRef.value?.contains(target)) {
     modelMenuOpen.value = false
   }
+  if (libraryMenuOpen.value && !libraryRef.value?.contains(target)) {
+    libraryMenuOpen.value = false
+  }
 }
 
 function handleDocumentKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     engineMenuOpen.value = false
     modelMenuOpen.value = false
+    libraryMenuOpen.value = false
   }
 }
 
@@ -818,8 +879,30 @@ async function syncMenuPosition() {
   }
 }
 
+/** 库选择菜单贴着模板按钮往上弹，窄面板里也按实测宽度收边。 */
+async function syncLibraryMenuPosition() {
+  await nextTick()
+  const anchor = libraryRef.value
+  const menu = libraryMenuRef.value
+  if (!anchor || !menu) return
+  const rect = anchor.getBoundingClientRect()
+  const placement = placePopover({
+    button: { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left },
+    anchorLeft: rect.left,
+    menuWidth: menu.offsetWidth,
+    menuHeight: menu.offsetHeight,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    align: 'left',
+    margin: MENU_VIEWPORT_MARGIN,
+    gap: MENU_ANCHOR_GAP,
+  })
+  libraryMenuStyle.value = placement ? { ...placement } : {}
+}
+
 function handleViewportChange() {
   void syncMenuPosition()
+  if (libraryMenuOpen.value) void syncLibraryMenuPosition()
 }
 
 /**
@@ -835,14 +918,15 @@ function handleViewportScroll(event: Event) {
   handleViewportChange()
 }
 
-watch([engineMenuOpen, modelMenuOpen], ([engineOpen, modelOpen]) => {
+watch([engineMenuOpen, modelMenuOpen, libraryMenuOpen], ([engineOpen, modelOpen, libraryOpen]) => {
   window.removeEventListener('resize', handleViewportChange)
   window.removeEventListener('scroll', handleViewportScroll, true)
-  if (!engineOpen && !modelOpen) return
+  if (!engineOpen && !modelOpen && !libraryOpen) return
   // 面板滚动、窗口缩放都会改变按钮位置，菜单跟着重新收边；菜单内部的列表滚动不参与。
   window.addEventListener('resize', handleViewportChange)
   window.addEventListener('scroll', handleViewportScroll, true)
-  void syncMenuPosition()
+  if (engineOpen || modelOpen) void syncMenuPosition()
+  if (libraryOpen) void syncLibraryMenuPosition()
 })
 
 // 本机 Agent 扫描完成或模型列表到达后菜单会变高，重新测量一次避免超出视口。
@@ -1604,6 +1688,85 @@ defineExpose({ focus })
 .model-anchor {
   position: relative;
   min-width: 0;
+}
+
+.library-anchor {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.library-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  width: 218px;
+  padding: 5px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 12px;
+  background: var(--sf-surface);
+  box-shadow:
+    0 1px 2px rgba(36, 31, 25, 0.04),
+    0 14px 40px rgba(36, 31, 25, 0.12);
+}
+
+.library-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sf-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.library-option:hover {
+  background: #f7f7f3;
+}
+
+.library-option-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 8px;
+  background: var(--sf-surface-2);
+  color: var(--sf-ink-2);
+}
+
+.library-option-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.library-option-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.library-option-copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.library-option-copy small {
+  overflow: hidden;
+  color: var(--sf-ink-3);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .model-button {
