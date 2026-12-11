@@ -2284,7 +2284,7 @@ onBeforeUnmount(() => {
 .rail-tabs button.active {
   background: var(--sf-surface);
   color: var(--sf-ink);
-  box-shadow: 0 1px 2px rgba(20, 24, 30, 0.06);
+  box-shadow: 0 1px 2px rgba(36, 31, 25, 0.06);
 }
 
 .rail-projects,
@@ -2318,7 +2318,7 @@ onBeforeUnmount(() => {
 .rail-project.active {
   border-color: var(--sf-line);
   background: var(--sf-surface);
-  box-shadow: 0 1px 2px rgba(20, 24, 30, 0.04);
+  box-shadow: 0 1px 2px rgba(36, 31, 25, 0.04);
 }
 
 .rail-project-name {
@@ -2357,7 +2357,7 @@ onBeforeUnmount(() => {
 }
 
 .rail-project-del:hover {
-  background: #f2f2f3;
+  background: #f6f1ef;
   color: #c0503f;
 }
 
@@ -2391,14 +2391,14 @@ onBeforeUnmount(() => {
   padding: 7px;
   border: 1px solid var(--sf-line);
   border-radius: 8px;
-  background: #f7f7f8;
-  color: #1f55c8;
+  background: #fdf6f1;
+  color: #9c4f31;
   font-size: 10.5px;
   cursor: pointer;
 }
 
 .rail-motion-library:hover {
-  border-color: #becded;
+  border-color: #dcb6a2;
 }
 
 .rail-upload input {
@@ -2481,7 +2481,7 @@ onBeforeUnmount(() => {
   height: 26px;
   flex: none;
   border-radius: 5px;
-  background: #eff0f1;
+  background: #f0f0e9;
   overflow: hidden;
 }
 
@@ -2524,7 +2524,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   padding: 10px 14px 8px;
-  background: #f7f7f7;
+  background: #f7f7f3;
 }
 
 .preview-view-switch {
@@ -2658,7 +2658,7 @@ onBeforeUnmount(() => {
   background: var(--sf-ink);
   color: var(--sf-surface);
   font-size: 11.5px;
-  box-shadow: 0 8px 24px rgba(20, 24, 30, 0.2);
+  box-shadow: 0 8px 24px rgba(36, 31, 25, 0.2);
 }
 
 .shortcuts-backdrop {
@@ -2669,7 +2669,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(20, 24, 30, 0.28);
+  background: rgba(36, 31, 25, 0.28);
   backdrop-filter: blur(2px);
 }
 
@@ -2681,7 +2681,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--sf-line-soft);
   border-radius: 14px;
   background: var(--sf-surface);
-  box-shadow: 0 24px 60px -24px rgba(20, 24, 30, 0.45);
+  box-shadow: 0 24px 60px -24px rgba(36, 31, 25, 0.45);
 }
 
 .shortcuts-panel header {
@@ -2789,7 +2789,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--sf-line-soft);
   border-radius: 12px;
   background: var(--sf-surface);
-  box-shadow: 0 18px 40px -18px rgba(20, 24, 30, 0.35);
+  box-shadow: 0 18px 40px -18px rgba(36, 31, 25, 0.35);
 }
 
 .export-head {
@@ -2922,14 +2922,14 @@ onBeforeUnmount(() => {
   width: 44px;
   height: 3px;
   border-radius: 999px;
-  background: #dfe0e2;
+  background: #e2e0d8;
   transition: width 140ms ease, background 140ms ease;
 }
 
 .timeline-resizer:hover > span,
 .timeline-resizer:active > span {
   width: 68px;
-  background: #b0b4bb;
+  background: #b9b3a6;
 }
 
 /* 对话栏可拖拽改宽，边界只画一条细线 */
@@ -2957,7 +2957,7 @@ onBeforeUnmount(() => {
 }
 
 .chat-resizer:hover::after {
-  background: #b0b4bb;
+  background: #b9b3a6;
 }
 
 .chat-launch {
@@ -3006,9 +3006,9 @@ onBeforeUnmount(() => {
     bottom: 0;
     z-index: 70;
     width: min(420px, 94vw);
-    border-left: 1px solid #e3e4e6;
+    border-left: 1px solid #e6e4dc;
     background: var(--sf-surface);
-    box-shadow: -18px 0 44px -30px rgba(20, 24, 30, 0.55);
+    box-shadow: -18px 0 44px -30px rgba(36, 31, 25, 0.55);
     transform: translateX(102%);
     transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
   }

@@ -667,7 +667,7 @@ onBeforeUnmount(() => {
   flex: none;
   padding: 0 20px;
   border-bottom: 1px solid var(--sf-line-soft);
-  background: rgba(243, 244, 244, 0.82);
+  background: rgba(247, 243, 236, 0.82);
   backdrop-filter: blur(14px) saturate(1.1);
 }
 
@@ -685,7 +685,7 @@ onBeforeUnmount(() => {
 .chat-heading h1 {
   max-width: 42vw;
   overflow: hidden;
-  color: #1e2227;
+  color: #1d1d1a;
   font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -694,7 +694,7 @@ onBeforeUnmount(() => {
 }
 
 .heading-sep {
-  color: #d0d2d5;
+  color: #d2d2cb;
   font-size: 12px;
 }
 
@@ -734,7 +734,7 @@ onBeforeUnmount(() => {
 }
 
 .mode-badge.is-create {
-  border-color: #d7d9db;
+  border-color: #d9d9cf;
   background: var(--sf-ink);
   color: var(--sf-surface-2);
 }
@@ -847,7 +847,7 @@ onBeforeUnmount(() => {
 }
 
 .engine-warning button:hover {
-  border-color: #cfd1d4;
+  border-color: #dcd0ae;
   background: var(--sf-amber-soft);
 }
 
@@ -885,13 +885,13 @@ onBeforeUnmount(() => {
   display: grid;
   margin-bottom: 22px;
   place-items: center;
-  filter: drop-shadow(0 8px 20px rgba(20, 24, 30, 0.1));
+  filter: drop-shadow(0 8px 20px rgba(36, 31, 25, 0.1));
 }
 
 .welcome-stamp {
   position: absolute;
   inset: -9px;
-  border: 1px dashed rgba(47, 111, 237, 0.32);
+  border: 1px dashed rgba(180, 85, 58, 0.32);
   border-radius: 16px;
   transform: rotate(-4deg);
 }
@@ -1086,7 +1086,7 @@ onBeforeUnmount(() => {
     position: fixed;
     inset: 0;
     z-index: 50;
-    background: rgba(20, 24, 30, 0.22);
+    background: rgba(36, 31, 25, 0.22);
     backdrop-filter: blur(2px);
   }
 
@@ -1110,7 +1110,7 @@ onBeforeUnmount(() => {
   }
 
   .menu-button:hover {
-    background: #f6f6f6;
+    background: #f6f6f2;
   }
 
   .heading-sub,
@@ -1170,17 +1170,17 @@ onBeforeUnmount(() => {
   height: 5px;
   flex: none;
   border-radius: 50%;
-  background: #7f9feb;
+  background: #e08a63;
 }
 
 .is-create .project-shortcut {
-  border-color: #dcdee0;
+  border-color: #e2ddd2;
   background: var(--sf-surface);
   color: var(--sf-ink-2);
 }
 
 .is-create .project-shortcut:hover {
-  border-color: #c6c8cc;
+  border-color: #cfc7b8;
   color: var(--sf-ink);
 }
 
@@ -1215,10 +1215,10 @@ onBeforeUnmount(() => {
   gap: 10px;
   margin: 0 0 26px;
   padding: 6px 13px;
-  border: 1px solid #e7e8e9;
+  border: 1px solid #ece7dc;
   border-radius: 999px;
   background: var(--sf-surface);
-  color: #818a96;
+  color: #918876;
   font-size: 10.5px;
   letter-spacing: 0.01em;
 }
@@ -1240,7 +1240,7 @@ onBeforeUnmount(() => {
 .flow-sep {
   width: 1px;
   height: 9px;
-  background: #dbdddf;
+  background: #e2dcd0;
 }
 
 .is-create .suggestion-icon {
@@ -1281,7 +1281,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   margin: 0 0 7px 3px;
-  color: #8e95a0;
+  color: #9c9385;
   font-size: 10.5px;
   letter-spacing: 0.01em;
 }

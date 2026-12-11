@@ -2,7 +2,7 @@
   <div class="app-shell">
     <ClickSpark
       class-name="sf-clickspark"
-      :spark-color="['rgba(47, 111, 237, 0.85)', 'rgba(92, 98, 71, 0.7)']"
+      :spark-color="['rgba(180, 85, 58, 0.85)', 'rgba(92, 98, 71, 0.7)']"
       :spark-count="7"
       :spark-size="5"
       :spark-radius="20"

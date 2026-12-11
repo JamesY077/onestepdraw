@@ -703,7 +703,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(20, 24, 30, 0.28);
+  background: rgba(36, 31, 25, 0.28);
   backdrop-filter: blur(10px);
 }
 
@@ -716,8 +716,8 @@ onBeforeUnmount(() => {
   border: 1px solid var(--sf-line);
   border-radius: 22px;
   background: var(--sf-surface);
-  color: rgba(20, 24, 30, 0.9);
-  box-shadow: 0 24px 70px rgba(20, 24, 30, 0.16);
+  color: rgba(36, 31, 25, 0.9);
+  box-shadow: 0 24px 70px rgba(36, 31, 25, 0.16);
 }
 
 .editor-head {
@@ -725,7 +725,7 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   gap: 16px;
   padding: 18px 22px;
-  border-bottom: 1px solid rgba(20, 24, 30, 0.08);
+  border-bottom: 1px solid rgba(36, 31, 25, 0.08);
 }
 
 .head-text h2 {
@@ -739,22 +739,22 @@ onBeforeUnmount(() => {
   max-width: 760px;
   font-size: 12px;
   line-height: 1.6;
-  color: rgba(20, 24, 30, 0.55);
+  color: rgba(36, 31, 25, 0.55);
 }
 
 .close-btn {
   margin-left: auto;
   width: 32px;
   height: 32px;
-  border: 1px solid rgba(20, 24, 30, 0.12);
+  border: 1px solid rgba(36, 31, 25, 0.12);
   border-radius: 10px;
-  background: rgba(20, 24, 30, 0.04);
-  color: rgba(20, 24, 30, 0.7);
+  background: rgba(36, 31, 25, 0.04);
+  color: rgba(36, 31, 25, 0.7);
   cursor: pointer;
 }
 
 .close-btn:hover {
-  background: rgba(20, 24, 30, 0.1);
+  background: rgba(36, 31, 25, 0.1);
 }
 
 .editor-body {
@@ -787,7 +787,7 @@ onBeforeUnmount(() => {
   font-weight: 600;
   white-space: nowrap;
   transform: translateX(-50%);
-  box-shadow: 0 6px 16px rgba(20, 24, 30, 0.12);
+  box-shadow: 0 6px 16px rgba(36, 31, 25, 0.12);
 }
 
 /* 画布容器必须与图片尺寸完全一致，否则 bbox 百分比定位会和图片错位。 */
@@ -800,7 +800,7 @@ onBeforeUnmount(() => {
   max-width: 100%;
   border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 12px 32px rgba(20, 24, 30, 0.12);
+  box-shadow: 0 12px 32px rgba(36, 31, 25, 0.12);
   touch-action: none;
 }
 
@@ -824,7 +824,7 @@ onBeforeUnmount(() => {
 
 .bbox.background {
   cursor: default;
-  border-color: rgba(20, 24, 30, 0.38);
+  border-color: rgba(36, 31, 25, 0.38);
   border-style: dashed;
   background: transparent;
 }
@@ -880,7 +880,7 @@ onBeforeUnmount(() => {
 .bbox-label em {
   padding: 0 4px;
   border-radius: 4px;
-  background: rgba(20, 24, 30, 0.08);
+  background: rgba(36, 31, 25, 0.08);
   font-style: normal;
 }
 
@@ -908,7 +908,7 @@ onBeforeUnmount(() => {
   width: 360px;
   flex: 0 0 360px;
   min-height: 0;
-  border-left: 1px solid rgba(20, 24, 30, 0.08);
+  border-left: 1px solid rgba(36, 31, 25, 0.08);
   overflow: hidden;
 }
 
@@ -921,7 +921,7 @@ onBeforeUnmount(() => {
 
 .panel-block {
   padding: 14px 16px;
-  border-bottom: 1px solid rgba(20, 24, 30, 0.06);
+  border-bottom: 1px solid rgba(36, 31, 25, 0.06);
 }
 
 .panel-head {
@@ -936,33 +936,33 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: rgba(20, 24, 30, 0.78);
+  color: rgba(36, 31, 25, 0.78);
 }
 
 .hint-text {
   font-size: 11px;
-  color: rgba(20, 24, 30, 0.42);
+  color: rgba(36, 31, 25, 0.42);
 }
 
 .panel-hint {
   margin: 8px 0 0;
-  color: rgba(20, 24, 30, 0.38);
+  color: rgba(36, 31, 25, 0.38);
   font-size: 11px;
   line-height: 1.5;
 }
 
 .ghost-btn {
   padding: 5px 10px;
-  border: 1px solid rgba(20, 24, 30, 0.14);
+  border: 1px solid rgba(36, 31, 25, 0.14);
   border-radius: 8px;
-  background: rgba(20, 24, 30, 0.05);
-  color: rgba(20, 24, 30, 0.75);
+  background: rgba(36, 31, 25, 0.05);
+  color: rgba(36, 31, 25, 0.75);
   font-size: 12px;
   cursor: pointer;
 }
 
 .ghost-btn:hover {
-  background: rgba(20, 24, 30, 0.1);
+  background: rgba(36, 31, 25, 0.1);
 }
 
 .file-input {
@@ -976,9 +976,9 @@ onBeforeUnmount(() => {
 }
 
 .asset-add-btn {
-  border-color: rgba(20, 24, 30, 0.38);
-  background: rgba(20, 24, 30, 0.10);
-  color: rgba(20, 24, 30, 0.92);
+  border-color: rgba(36, 31, 25, 0.38);
+  background: rgba(36, 31, 25, 0.10);
+  color: rgba(36, 31, 25, 0.92);
 }
 
 .asset-add-btn::before {
@@ -988,7 +988,7 @@ onBeforeUnmount(() => {
 }
 
 .asset-add-btn:hover {
-  background: rgba(20, 24, 30, 0.18);
+  background: rgba(36, 31, 25, 0.18);
 }
 
 .asset-add-btn:disabled {
@@ -1009,21 +1009,21 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 9px;
   padding: 7px 8px;
-  border: 1px solid rgba(20, 24, 30, 0.07);
+  border: 1px solid rgba(36, 31, 25, 0.07);
   border-radius: 10px;
-  background: rgba(20, 24, 30, 0.03);
+  background: rgba(36, 31, 25, 0.03);
   color: inherit;
   text-align: left;
   cursor: pointer;
 }
 
 .layer-row:hover {
-  background: rgba(20, 24, 30, 0.07);
+  background: rgba(36, 31, 25, 0.07);
 }
 
 .layer-row.active {
-  border-color: rgba(20, 24, 30, 0.55);
-  background: rgba(20, 24, 30, 0.1);
+  border-color: rgba(36, 31, 25, 0.55);
+  background: rgba(36, 31, 25, 0.1);
 }
 
 .layer-index {
@@ -1048,13 +1048,13 @@ onBeforeUnmount(() => {
 
 .layer-kind {
   font-size: 10px;
-  color: rgba(20, 24, 30, 0.4);
+  color: rgba(36, 31, 25, 0.4);
 }
 
 .layer-caption {
   overflow: hidden;
   font-size: 12px;
-  color: rgba(20, 24, 30, 0.8);
+  color: rgba(36, 31, 25, 0.8);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -1068,7 +1068,7 @@ onBeforeUnmount(() => {
   margin-left: auto;
   padding: 2px 6px;
   border-radius: 6px;
-  color: rgba(20, 24, 30, 0.35);
+  color: rgba(36, 31, 25, 0.35);
   font-size: 11px;
 }
 
@@ -1083,12 +1083,12 @@ onBeforeUnmount(() => {
   gap: 6px;
   margin-bottom: 10px;
   font-size: 11px;
-  color: rgba(20, 24, 30, 0.55);
+  color: rgba(36, 31, 25, 0.55);
 }
 
 .field em {
   margin-left: 6px;
-  color: rgba(20, 24, 30, 0.32);
+  color: rgba(36, 31, 25, 0.32);
   font-style: normal;
 }
 
@@ -1098,7 +1098,7 @@ onBeforeUnmount(() => {
 .ai-block textarea {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid rgba(20, 24, 30, 0.12);
+  border: 1px solid rgba(36, 31, 25, 0.12);
   border-radius: 9px;
   background: var(--sf-surface);
   color: var(--sf-ink);
@@ -1113,7 +1113,7 @@ onBeforeUnmount(() => {
 .field textarea:focus,
 .ai-block textarea:focus {
   outline: none;
-  border-color: rgba(20, 24, 30, 0.5);
+  border-color: rgba(36, 31, 25, 0.5);
 }
 
 .coord-grid {
@@ -1126,12 +1126,12 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: rgba(20, 24, 30, 0.45);
+  color: rgba(36, 31, 25, 0.45);
 }
 
 .asset-field {
   padding-top: 10px;
-  border-top: 1px dashed rgba(20, 24, 30, 0.08);
+  border-top: 1px dashed rgba(36, 31, 25, 0.08);
 }
 
 .asset-preview {
@@ -1139,7 +1139,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
   padding: 8px;
-  border: 1px solid rgba(20, 24, 30, 0.1);
+  border: 1px solid rgba(36, 31, 25, 0.1);
   border-radius: 10px;
   background: var(--sf-surface-2);
 }
@@ -1150,7 +1150,7 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   border-radius: 8px;
   object-fit: contain;
-  background: rgba(20, 24, 30, 0.04);
+  background: rgba(36, 31, 25, 0.04);
 }
 
 .asset-preview-actions {
@@ -1161,9 +1161,9 @@ onBeforeUnmount(() => {
 
 .asset-upload-btn {
   padding: 10px 12px;
-  border: 1px dashed rgba(20, 24, 30, 0.45);
+  border: 1px dashed rgba(36, 31, 25, 0.45);
   border-radius: 10px;
-  background: rgba(20, 24, 30, 0.08);
+  background: rgba(36, 31, 25, 0.08);
   color: var(--sf-ink);
   font-size: 12px;
   cursor: pointer;
@@ -1171,28 +1171,28 @@ onBeforeUnmount(() => {
 }
 
 .asset-upload-btn:hover {
-  background: rgba(20, 24, 30, 0.16);
+  background: rgba(36, 31, 25, 0.16);
 }
 
 .asset-hint {
   margin: 2px 0 0;
-  color: rgba(20, 24, 30, 0.32);
+  color: rgba(36, 31, 25, 0.32);
   font-size: 10px;
   line-height: 1.5;
 }
 
 .mini-btn {
   padding: 5px 9px;
-  border: 1px solid rgba(20, 24, 30, 0.14);
+  border: 1px solid rgba(36, 31, 25, 0.14);
   border-radius: 8px;
-  background: rgba(20, 24, 30, 0.05);
-  color: rgba(20, 24, 30, 0.72);
+  background: rgba(36, 31, 25, 0.05);
+  color: rgba(36, 31, 25, 0.72);
   font-size: 11px;
   cursor: pointer;
 }
 
 .mini-btn:hover {
-  background: rgba(20, 24, 30, 0.1);
+  background: rgba(36, 31, 25, 0.1);
 }
 
 .mini-btn.danger {
@@ -1208,9 +1208,9 @@ onBeforeUnmount(() => {
   width: 100%;
   margin-top: 8px;
   padding: 9px 12px;
-  border: 1px solid rgba(20, 24, 30, 0.4);
+  border: 1px solid rgba(36, 31, 25, 0.4);
   border-radius: 10px;
-  background: rgba(20, 24, 30, 0.12);
+  background: rgba(36, 31, 25, 0.12);
   color: var(--sf-ink);
   font-size: 12px;
   font-weight: 600;
@@ -1218,7 +1218,7 @@ onBeforeUnmount(() => {
 }
 
 .ai-btn:hover:not(:disabled) {
-  background: rgba(20, 24, 30, 0.2);
+  background: rgba(36, 31, 25, 0.2);
 }
 
 .ai-btn:disabled,
@@ -1243,7 +1243,7 @@ onBeforeUnmount(() => {
 
 .foot-note {
   margin: 0 0 10px;
-  color: rgba(20, 24, 30, 0.38);
+  color: rgba(36, 31, 25, 0.38);
   font-size: 11px;
   line-height: 1.5;
 }
@@ -1314,7 +1314,7 @@ onBeforeUnmount(() => {
     width: 100%;
     flex: 1;
     border-left: 0;
-    border-top: 1px solid rgba(20, 24, 30, 0.08);
+    border-top: 1px solid rgba(36, 31, 25, 0.08);
   }
 }
 </style>

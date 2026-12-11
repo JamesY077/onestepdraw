@@ -341,20 +341,20 @@ function removeSkill(skill: DistilledSkill) {
   justify-content: space-between;
   gap: 10px;
   padding: 11px 12px;
-  border: 1px solid #e9e9eb;
+  border: 1px solid #efe8e2;
   border-radius: 11px;
-  background: #fafafa;
+  background: #fdf9f6;
 }
 
 .sz-intro-copy strong {
-  color: #2c3139;
+  color: #3b2a23;
   font-size: 11.5px;
   font-weight: 650;
 }
 
 .sz-intro-copy p {
   margin: 3px 0 0;
-  color: #89919c;
+  color: #a08c81;
   font-size: 10px;
   line-height: 1.55;
 }
@@ -591,12 +591,12 @@ function removeSkill(skill: DistilledSkill) {
 }
 
 .sz-card:hover {
-  border-color: #d7d9dc;
-  box-shadow: 0 6px 18px rgba(20, 24, 30, 0.05);
+  border-color: #d9d9d1;
+  box-shadow: 0 6px 18px rgba(36, 31, 25, 0.05);
 }
 
 .sz-card.is-user {
-  border-color: #eaedf6;
+  border-color: #efdcd3;
   background: var(--sf-surface);
 }
 
@@ -648,7 +648,7 @@ function removeSkill(skill: DistilledSkill) {
 
 .sz-card h3 {
   margin: 0;
-  color: #252a31;
+  color: #262622;
   font-size: 12.5px;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -672,7 +672,7 @@ function removeSkill(skill: DistilledSkill) {
   padding: 1px 5px;
   border: 1px solid var(--sf-surface-3);
   border-radius: 5px;
-  background: #fbfbfb;
+  background: #fcfbf8;
   color: var(--sf-ink-3);
   font-size: 8.5px;
 }
@@ -720,7 +720,7 @@ function removeSkill(skill: DistilledSkill) {
 }
 
 .sz-action--danger:hover {
-  border-color: #eaedf6;
+  border-color: #f0d8d0;
   background: #fdf4f1;
   color: var(--sf-terra);
 }
@@ -743,7 +743,7 @@ function removeSkill(skill: DistilledSkill) {
   overflow: auto;
   padding: 8px;
   border-radius: 8px;
-  background: #f8f8f8;
+  background: #f8f8f4;
   color: #5c5c55;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 9.5px;

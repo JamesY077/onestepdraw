@@ -70,7 +70,7 @@ defineEmits<{
 .engine-switch button.active {
   background: var(--sf-surface);
   color: var(--sf-terra-strong);
-  box-shadow: 0 1px 3px rgba(20, 24, 30, 0.08);
+  box-shadow: 0 1px 3px rgba(36, 31, 25, 0.08);
 }
 
 .engine-switch button:disabled {

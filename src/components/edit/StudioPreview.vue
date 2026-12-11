@@ -936,7 +936,7 @@ function formatTime(seconds: number): string {
   overflow: hidden;
   border-radius: 10px;
   background: #0f0f0e;
-  box-shadow: 0 10px 30px rgba(20, 24, 30, 0.12);
+  box-shadow: 0 10px 30px rgba(36, 31, 25, 0.12);
 }
 
 .stage-canvas {
@@ -969,7 +969,7 @@ function formatTime(seconds: number): string {
   justify-content: center;
   flex-direction: column;
   gap: 8px;
-  color: #d0d2d5;
+  color: #d8d0c8;
   font-family: var(--sf-font-mono, monospace);
   text-align: center;
 }
@@ -980,7 +980,7 @@ function formatTime(seconds: number): string {
 }
 
 .animation-source-placeholder span {
-  color: #818996;
+  color: #8f8780;
   font-family: var(--sf-font, sans-serif);
   font-size: 11px;
 }
@@ -1212,7 +1212,7 @@ function formatTime(seconds: number): string {
 
 .stage-safe {
   padding: 3px 8px;
-  border: 1px solid #e2e3e5;
+  border: 1px solid #e5e3db;
   border-radius: 999px;
   background: transparent;
   color: var(--sf-ink-3);
@@ -1221,9 +1221,9 @@ function formatTime(seconds: number): string {
 }
 
 .stage-safe.active {
-  border-color: #2f6fed;
-  background: #f3f3f4;
-  color: #1f55c8;
+  border-color: #b45f3c;
+  background: #fdf1ea;
+  color: #9c4f31;
 }
 
 .safe-guides {
@@ -1237,7 +1237,7 @@ function formatTime(seconds: number): string {
   position: absolute;
   border: 1px dashed rgba(255, 255, 255, 0.72);
   border-radius: 3px;
-  box-shadow: 0 0 0 1px rgba(25, 29, 33, 0.22);
+  box-shadow: 0 0 0 1px rgba(20, 16, 12, 0.22);
 }
 
 .safe-guide--action {
@@ -1255,7 +1255,7 @@ function formatTime(seconds: number): string {
   left: 50%;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(25, 29, 33, 0.62);
+  background: rgba(24, 20, 16, 0.62);
   color: #fff3e8;
   font-size: 9px;
   line-height: 1.5;
@@ -1277,7 +1277,7 @@ function formatTime(seconds: number): string {
   width: 30px;
   height: 30px;
   padding: 0;
-  border: 1px solid #e2e3e5;
+  border: 1px solid #e5e3db;
   border-radius: 999px;
   background: var(--sf-surface);
   color: var(--sf-ink);
@@ -1292,7 +1292,7 @@ function formatTime(seconds: number): string {
 
 .stage-play:hover {
   border-color: var(--sf-ink);
-  box-shadow: 0 3px 10px -6px rgba(20, 24, 30, 0.5);
+  box-shadow: 0 3px 10px -6px rgba(36, 31, 25, 0.5);
 }
 
 .stage-skip {

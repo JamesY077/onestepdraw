@@ -144,10 +144,10 @@ function submitCustom() {
   max-width: 560px;
   margin-top: 4px;
   padding: 14px 15px 13px;
-  border: 1px solid #e3e4e6;
+  border: 1px solid #e6e4dc;
   border-radius: 14px;
   background: var(--sf-surface);
-  box-shadow: 0 1px 2px rgba(20, 24, 30, 0.03);
+  box-shadow: 0 1px 2px rgba(36, 31, 25, 0.03);
 }
 
 .ask-head {
@@ -172,7 +172,7 @@ function submitCustom() {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #9da3ac;
+  color: #a5a29a;
   font-size: 10px;
 }
 
@@ -206,10 +206,10 @@ function submitCustom() {
   gap: 10px;
   width: 100%;
   padding: 9px 11px;
-  border: 1px solid #eaebec;
+  border: 1px solid #ecebe4;
   border-radius: 10px;
   background: var(--sf-surface);
-  color: #24282f;
+  color: #24241f;
   font-family: inherit;
   text-align: left;
   cursor: pointer;
@@ -221,8 +221,8 @@ function submitCustom() {
 }
 
 .ask-option:hover:not(:disabled) {
-  border-color: #c7cace;
-  background: #fbfbfb;
+  border-color: #cfc9ba;
+  background: #fcfbf8;
   transform: translateX(1px);
 }
 
@@ -231,12 +231,12 @@ function submitCustom() {
 }
 
 .ask-option.is-recommended {
-  border-color: #cad5ef;
+  border-color: #e3b7a7;
   background: var(--sf-terra-wash);
 }
 
 .ask-option.is-recommended:hover:not(:disabled) {
-  border-color: #81a1eb;
+  border-color: #cf8d76;
   background: #fcf1ec;
 }
 
@@ -262,8 +262,8 @@ function submitCustom() {
   height: 20px;
   flex: none;
   border-radius: 6px;
-  background: #f2f2f3;
-  color: #808996;
+  background: #f3f2ec;
+  color: #8c887c;
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -290,7 +290,7 @@ function submitCustom() {
 }
 
 .ask-hint {
-  color: #969ca6;
+  color: #a09b90;
   font-size: 11px;
   line-height: 1.5;
 }
@@ -317,7 +317,7 @@ function submitCustom() {
   align-items: center;
   gap: 8px;
   padding: 6px 8px 6px 9px;
-  border: 1px solid #d2d4d7;
+  border: 1px solid #d8d3c4;
   border-radius: 10px;
   background: var(--sf-surface);
 }
@@ -328,14 +328,14 @@ function submitCustom() {
   padding: 4px 2px;
   border: 0;
   background: transparent;
-  color: #24282f;
+  color: #24241f;
   font-family: inherit;
   font-size: 13px;
   outline: none;
 }
 
 .ask-input::placeholder {
-  color: #aaafb6;
+  color: #b3aea2;
 }
 
 .ask-confirm {
@@ -343,16 +343,16 @@ function submitCustom() {
   padding: 5px 11px;
   border: 0;
   border-radius: 7px;
-  background: #1c2025;
-  color: #fafafa;
+  background: #1c1b18;
+  color: #fbfaf6;
   font-family: inherit;
   font-size: 11.5px;
   cursor: pointer;
 }
 
 .ask-confirm:disabled {
-  background: #efeff0;
-  color: #b0b4ba;
+  background: #f1efe8;
+  color: #b8b3a6;
   cursor: default;
 }
 

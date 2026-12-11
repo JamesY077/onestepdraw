@@ -152,23 +152,23 @@ function removeSelected() {
 </script>
 
 <style scoped>
-.kf { display: flex; flex-direction: column; gap: 7px; padding-top: 10px; border-top: 1px solid #e9eaeb; }
+.kf { display: flex; flex-direction: column; gap: 7px; padding-top: 10px; border-top: 1px solid #f0e8e2; }
 .kf-head { display: flex; align-items: center; justify-content: space-between; }
-.kf-head strong { color: #3f4650; font-size: 11px; }
-.kf-head span { color: #9098a2; font-size: 9.5px; }
-.kf-chart { position: relative; padding: 3px; border: 1px solid #e5e6e7; border-radius: 8px; background: #fbfbfb; }
+.kf-head strong { color: #4c413a; font-size: 11px; }
+.kf-head span { color: #a3948a; font-size: 9.5px; }
+.kf-chart { position: relative; padding: 3px; border: 1px solid #eee4dc; border-radius: 8px; background: #fffaf7; }
 .kf-chart svg { display: block; width: 100%; height: 74px; overflow: visible; }
-.kf-grid { fill: none; stroke: #e6e7e8; stroke-width: 1; }
-.kf-line { fill: none; stroke: #2f6fed; stroke-width: 2; }
-.kf-playhead { stroke: #a7adb4; stroke-width: 1; stroke-dasharray: 2 2; pointer-events: none; }
-.kf-point { fill: #fff; stroke: #1b55dc; stroke-width: 2; cursor: pointer; outline: none; }
-.kf-point.active, .kf-point:focus { fill: #2f6fed; stroke: #fff; filter: drop-shadow(0 0 1px #1646b5); }
-.kf-current { position: absolute; top: 7px; right: 8px; color: #1f55c8; font: 9px ui-monospace, monospace; }
+.kf-grid { fill: none; stroke: #eee5de; stroke-width: 1; }
+.kf-line { fill: none; stroke: #b45f3c; stroke-width: 2; }
+.kf-playhead { stroke: #c9a595; stroke-width: 1; stroke-dasharray: 2 2; pointer-events: none; }
+.kf-point { fill: #fff; stroke: #a85435; stroke-width: 2; cursor: pointer; outline: none; }
+.kf-point.active, .kf-point:focus { fill: #b45f3c; stroke: #fff; filter: drop-shadow(0 0 1px #8d4229); }
+.kf-current { position: absolute; top: 7px; right: 8px; color: #9c4f31; font: 9px ui-monospace, monospace; }
 .kf-actions { display: flex; gap: 5px; }
-.kf-actions button { padding: 4px 7px; border: 1px solid #dddfe1; border-radius: 6px; background: #fff; color: #5c6572; font-size: 9.5px; cursor: pointer; }
+.kf-actions button { padding: 4px 7px; border: 1px solid #e8dcd4; border-radius: 6px; background: #fff; color: #795e50; font-size: 9.5px; cursor: pointer; }
 .kf-actions button:disabled { opacity: 0.4; cursor: default; }
 .kf-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-.kf-fields label, .kf-easing { display: flex; flex-direction: column; gap: 3px; color: #868e99; font-size: 9.5px; }
-.kf-fields input, .kf-easing select { width: 100%; height: 26px; padding: 0 6px; border: 1px solid #dfe0e2; border-radius: 6px; background: #fff; color: #3f4650; font-size: 10px; }
-.kf-hint { margin: 0; color: #9098a2; font-size: 9.5px; line-height: 1.5; }
+.kf-fields label, .kf-easing { display: flex; flex-direction: column; gap: 3px; color: #9a8a80; font-size: 9.5px; }
+.kf-fields input, .kf-easing select { width: 100%; height: 26px; padding: 0 6px; border: 1px solid #e8ded7; border-radius: 6px; background: #fff; color: #4c413a; font-size: 10px; }
+.kf-hint { margin: 0; color: #a3948a; font-size: 9.5px; line-height: 1.5; }
 </style>

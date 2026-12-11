@@ -290,7 +290,7 @@ async function handleDelete(conversation: AgentConversation) {
 .new-chat-button:hover {
   border-color: var(--sf-line-strong);
   background: var(--sf-surface);
-  box-shadow: 0 2px 10px rgba(20, 24, 30, 0.04);
+  box-shadow: 0 2px 10px rgba(36, 31, 25, 0.04);
 }
 
 .search-box {
@@ -377,7 +377,7 @@ async function handleDelete(conversation: AgentConversation) {
 
 .conversation-item:hover {
   background: var(--sf-line-soft);
-  color: #1e2227;
+  color: #1d1d1a;
 }
 
 .conversation-item.active {
@@ -555,7 +555,7 @@ async function handleDelete(conversation: AgentConversation) {
 @media (max-width: 900px) {
   .agent-sidebar {
     width: 284px;
-    box-shadow: 18px 0 48px rgba(20, 24, 30, 0.08);
+    box-shadow: 18px 0 48px rgba(36, 31, 25, 0.08);
   }
 
   .close-button {

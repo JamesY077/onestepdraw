@@ -30,7 +30,7 @@ function openInbox() {
   align-items: center;
   gap: 5px;
   padding: 5px 9px;
-  border: 1px solid #e3e4e6;
+  border: 1px solid #e4e4de;
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.94);
   color: #5c5c55;

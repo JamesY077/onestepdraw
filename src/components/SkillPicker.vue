@@ -395,7 +395,7 @@ async function handleSkillFileChange(e: Event) {
   color: var(--sf-surface);
   font-size: 10px;
   font-weight: 800;
-  box-shadow: 0 0 0 1.5px rgba(20, 24, 30, 0.12);
+  box-shadow: 0 0 0 1.5px rgba(36, 31, 25, 0.12);
   opacity: 0;
   transform: scale(0.6);
   transition:

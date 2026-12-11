@@ -51,10 +51,10 @@ const settled = computed(() => props.handoff.status !== 'pending')
   max-width: 560px;
   margin-top: 14px;
   padding: 16px;
-  border: 1px solid #dee4f3;
+  border: 1px solid #e6c6b9;
   border-radius: 14px;
-  background: linear-gradient(145deg, #fbfbfb 0%, #fff 72%);
-  box-shadow: 0 8px 28px rgba(70, 78, 89, 0.055);
+  background: linear-gradient(145deg, #fffaf7 0%, #fff 72%);
+  box-shadow: 0 8px 28px rgba(110, 67, 48, 0.055);
 }
 
 .handoff-icon {
@@ -114,7 +114,7 @@ const settled = computed(() => props.handoff.status !== 'pending')
   overscroll-behavior: contain;
   margin-top: 10px;
   padding: 8px 10px;
-  border-left: 2px solid #b3c4ec;
+  border-left: 2px solid #dfaa94;
   background: rgba(255, 255, 255, 0.72);
   color: var(--sf-ink-3);
   font-size: 11px;
@@ -122,7 +122,7 @@ const settled = computed(() => props.handoff.status !== 'pending')
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   scrollbar-width: thin;
-  scrollbar-color: #bbbfc4 transparent;
+  scrollbar-color: #d8b8aa transparent;
 }
 
 .handoff-task::-webkit-scrollbar {
@@ -135,11 +135,11 @@ const settled = computed(() => props.handoff.status !== 'pending')
 
 .handoff-task::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: #bbbfc4;
+  background: #d8b8aa;
 }
 
 .handoff-task::-webkit-scrollbar-thumb:hover {
-  background: #a0a6ae;
+  background: #c79d8b;
 }
 
 .handoff-actions {
@@ -169,17 +169,17 @@ const settled = computed(() => props.handoff.status !== 'pending')
 }
 
 .handoff-primary:hover:not(:disabled) {
-  background: #184bc1;
+  background: #93452f;
 }
 
 .handoff-secondary {
-  border: 1px solid #e1e3e4;
+  border: 1px solid #e5e2da;
   background: #fff;
   color: var(--sf-ink-2);
 }
 
 .handoff-secondary:hover:not(:disabled) {
-  background: #f6f6f7;
+  background: #f7f6f2;
 }
 
 .handoff-actions button:disabled {
@@ -196,15 +196,15 @@ const settled = computed(() => props.handoff.status !== 'pending')
 
 .handoff-card.is-settled {
   padding: 12px 14px;
-  border-color: #e4e5e7;
-  background: #fafafa;
+  border-color: #e6e5de;
+  background: #fafaf7;
   box-shadow: none;
 }
 
 .handoff-card.is-settled .handoff-icon {
   width: 28px;
   height: 28px;
-  background: #edeeef;
+  background: #efeee8;
   color: #88887f;
 }
 

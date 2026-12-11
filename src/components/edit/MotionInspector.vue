@@ -54,7 +54,7 @@
         <input
           v-if="variable.type === 'color'"
           type="color"
-          :value="String(draft[variable.id] ?? variable.default ?? '#6991ec')"
+          :value="String(draft[variable.id] ?? variable.default ?? '#e2794f')"
           @change="commit(variable.id, ($event.target as HTMLInputElement).value)"
         />
         <select
@@ -273,7 +273,7 @@ function pickLayer(layer: PreviewLayer) {
     : doc.querySelector(`[data-hf-id="${layer.key}"]`)
   if (!highlightable(element)) return
   highlightedLayerEl = element
-  element.style.outline = '3px solid #6991ec'
+  element.style.outline = '3px solid #e2794f'
   element.style.outlineOffset = '-3px'
   activeLayerKey.value = layer.key
   // 点图层等同于在主画面点选这个元素：把元素名和 selector 交给剪辑台，
@@ -430,7 +430,7 @@ async function runReview() {
   flex-direction: column;
   gap: 14px;
   padding-top: 12px;
-  border-top: 1px solid var(--sf-line, #e5e6e7);
+  border-top: 1px solid var(--sf-line, #eee4dc);
 }
 
 .mi-head {
@@ -443,12 +443,12 @@ async function runReview() {
 .mi-tag {
   padding: 3px 8px;
   border-radius: 999px;
-  background: #ebeef4;
-  color: #1f55c8;
+  background: #f7ece5;
+  color: #9c4f31;
 }
 
 .mi-head a {
-  color: #1f55c8;
+  color: #a3542f;
   text-decoration: none;
 }
 
@@ -463,7 +463,7 @@ async function runReview() {
   padding: 32px 0;
   text-align: center;
   font-size: 11px;
-  color: #9098a2;
+  color: #a3948a;
 }
 
 .mi-block {
@@ -478,14 +478,14 @@ async function runReview() {
   justify-content: space-between;
   gap: 8px;
   font-size: 11.5px;
-  color: var(--sf-ink-2, #3f4650);
+  color: var(--sf-ink-2, #4c413a);
 }
 
 .mi-layer-count {
   padding: 1px 7px;
   border-radius: 999px;
-  background: #eaebec;
-  color: #747e8c;
+  background: #f0eae4;
+  color: #8a7a6f;
   font-size: 10px;
 }
 
@@ -498,7 +498,7 @@ async function runReview() {
   padding: 3px;
   overflow-y: auto;
   list-style: none;
-  border: 1px solid #e5e6e8;
+  border: 1px solid #eee4dd;
   border-radius: 8px;
   background: #fffdfb;
 }
@@ -512,19 +512,19 @@ async function runReview() {
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: var(--sf-ink-2, #3f4650);
+  color: var(--sf-ink-2, #4c413a);
   font-size: 11px;
   text-align: left;
   cursor: pointer;
 }
 
 .mi-layer:hover {
-  background: #ebeef4;
+  background: #f7f1eb;
 }
 
 .mi-layer.active {
-  background: #ebeef4;
-  color: #1c56df;
+  background: #fdeee6;
+  color: #b4562c;
 }
 
 .mi-layer-tag {
@@ -532,8 +532,8 @@ async function runReview() {
   min-width: 30px;
   padding: 1px 4px;
   border-radius: 4px;
-  background: #ebebec;
-  color: #9098a2;
+  background: #f1eae4;
+  color: #a3948a;
   font-size: 9px;
   text-align: center;
 }
@@ -554,7 +554,7 @@ async function runReview() {
 
 .mi-review-summary.bad {
   background: #fbeae5;
-  color: #2459d8;
+  color: #b4472c;
 }
 
 .mi-review-actions {
@@ -583,15 +583,15 @@ async function runReview() {
   gap: 7px;
   width: 100%;
   padding: 6px 7px;
-  border: 1px solid #e4e5e7;
+  border: 1px solid #eee3dc;
   border-radius: 7px;
-  background: #fbfbfb;
+  background: #fffaf7;
   text-align: left;
   cursor: pointer;
 }
 
 .mi-finding:hover {
-  border-color: #bcbfc4;
+  border-color: #d9b9a8;
 }
 
 .mi-sev {
@@ -599,8 +599,8 @@ async function runReview() {
   height: 15px;
   padding: 0 5px;
   border-radius: 4px;
-  background: #ecedee;
-  color: #555d6a;
+  background: #f1ece7;
+  color: #6a584d;
   font-size: 9px;
   line-height: 15px;
   text-transform: uppercase;
@@ -608,7 +608,7 @@ async function runReview() {
 
 .sev-error .mi-sev {
   background: #fbe1da;
-  color: #184abe;
+  color: #a3321c;
 }
 
 .sev-warning .mi-sev {
@@ -625,27 +625,27 @@ async function runReview() {
 
 .mi-finding-copy strong {
   font-size: 10px;
-  color: #76808e;
+  color: #8a7c73;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
 }
 
 .mi-finding-copy span {
   font-size: 11px;
   line-height: 1.5;
-  color: #3f4650;
+  color: #4c413a;
 }
 
 .mi-finding-copy code {
   overflow: hidden;
   font-size: 9.5px;
-  color: #9098a2;
+  color: #a3948a;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .mi-block > strong {
   font-size: 11.5px;
-  color: var(--sf-ink-2, #3f4650);
+  color: var(--sf-ink-2, #4c413a);
 }
 
 .mi-field {
@@ -653,7 +653,7 @@ async function runReview() {
   flex-direction: column;
   gap: 4px;
   font-size: 11px;
-  color: #76808e;
+  color: #8a7c73;
 }
 
 .mi-field input[type='text'],
@@ -661,11 +661,11 @@ async function runReview() {
 .mi-field select,
 .mi-field textarea {
   padding: 6px 8px;
-  border: 1px solid #dfe0e2;
+  border: 1px solid #e8ded7;
   border-radius: 7px;
   background: #fff;
   font-size: 12px;
-  color: #262b31;
+  color: #2c2521;
   font-family: inherit;
 }
 
@@ -673,7 +673,7 @@ async function runReview() {
   width: 48px;
   height: 28px;
   padding: 0;
-  border: 1px solid #dfe0e2;
+  border: 1px solid #e8ded7;
   border-radius: 6px;
   background: #fff;
 }
@@ -683,7 +683,7 @@ async function runReview() {
   margin: 0;
   font-size: 10.5px;
   line-height: 1.6;
-  color: #9098a2;
+  color: #a3948a;
 }
 
 .mi-toggle {
@@ -692,20 +692,20 @@ async function runReview() {
   border: 0;
   background: transparent;
   font-size: 11.5px;
-  color: #1f55c8;
+  color: #a3542f;
   cursor: pointer;
 }
 
 .mi-source {
   width: 100%;
   padding: 8px;
-  border: 1px solid #dfe0e2;
+  border: 1px solid #e8ded7;
   border-radius: 8px;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 10.5px;
   line-height: 1.6;
-  color: #3f4650;
-  background: #fbfbfb;
+  color: #4c413a;
+  background: #fffaf7;
 }
 
 .mi-row {
@@ -724,14 +724,14 @@ async function runReview() {
 
 .mi-primary {
   border: 0;
-  background: #2f6fed;
+  background: #b45f3c;
   color: #fff;
 }
 
 .mi-ghost {
-  border: 1px solid #d4d6d9;
+  border: 1px solid #e2d3c9;
   background: #fff;
-  color: #555d6a;
+  color: #6a584d;
 }
 
 .mi-primary:disabled {
@@ -748,21 +748,21 @@ async function runReview() {
   flex-direction: column;
   gap: 5px;
   font-size: 10.5px;
-  color: #555d6a;
+  color: #6a584d;
 }
 
 .mi-progress-bar {
   height: 4px;
   overflow: hidden;
   border-radius: 999px;
-  background: #e3e5e6;
+  background: #efe2d9;
 }
 
 .mi-progress-bar i {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: #2f6fed;
+  background: #b45f3c;
   transition: width 0.3s ease;
 }
 
@@ -773,7 +773,7 @@ async function runReview() {
 .mi-error {
   margin: 0;
   font-size: 11px;
-  color: #2459d8;
+  color: #b4472c;
 }
 
 .mi-log {
@@ -782,8 +782,8 @@ async function runReview() {
   margin: 0;
   padding: 8px;
   border-radius: 8px;
-  background: #24292f;
-  color: #dbdcde;
+  background: #2a2320;
+  color: #e9d9cf;
   font-size: 10px;
   white-space: pre-wrap;
 }

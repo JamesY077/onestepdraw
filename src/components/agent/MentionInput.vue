@@ -286,8 +286,8 @@ defineExpose({ focus, resize, getTextarea, setCaret })
  * 组合期间直接显示原生深色文字并隐藏旧镜像，避免英文拼音透明或两层重影。
  */
 .mention-input.is-composing .mi-input {
-  color: #20242a !important;
-  -webkit-text-fill-color: #20242a !important;
+  color: #241f19 !important;
+  -webkit-text-fill-color: #241f19 !important;
 }
 
 .mention-input.is-composing .mi-mirror {
@@ -295,6 +295,6 @@ defineExpose({ focus, resize, getTextarea, setCaret })
 }
 
 .mi-input::selection {
-  background: rgba(47, 111, 237, 0.2);
+  background: rgba(180, 85, 58, 0.2);
 }
 </style>

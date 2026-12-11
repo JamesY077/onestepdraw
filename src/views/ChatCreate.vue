@@ -3047,7 +3047,7 @@ async function handleRegenerate(message: Message) {
   letter-spacing: 0.02em;
   color: var(--sf-ink);
   background: var(--color-theme-gradient);
-  box-shadow: 0 8px 18px rgba(20, 24, 30, 0.08);
+  box-shadow: 0 8px 18px rgba(36, 31, 25, 0.08);
 }
 
 .mode-intro-desc {
@@ -3097,8 +3097,8 @@ async function handleRegenerate(message: Message) {
   font-weight: 800;
   letter-spacing: 0.06em;
   line-height: 1.2;
-  color: rgba(20, 24, 30, 0.86);
-  background: rgba(20, 24, 30, 0.16);
+  color: rgba(36, 31, 25, 0.86);
+  background: rgba(36, 31, 25, 0.16);
 }
 
 
@@ -3162,7 +3162,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .chat-stage {
-  border-bottom-color: rgba(20, 24, 30, 0.78);
+  border-bottom-color: rgba(36, 31, 25, 0.78);
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(250, 251, 253, 0.74)),
     radial-gradient(circle at 50% 0%, rgba(10, 132, 255, 0.06), transparent 36%);
@@ -3218,7 +3218,7 @@ async function handleRegenerate(message: Message) {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border-top-color: rgba(20, 24, 30, 0.76);
+  border-top-color: rgba(36, 31, 25, 0.76);
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(248, 250, 252, 0.88)),
     radial-gradient(circle at 12% 0%, rgba(10, 132, 255, 0.08), transparent 35%);
@@ -3289,7 +3289,7 @@ async function handleRegenerate(message: Message) {
 
 .summary-chip.attention {
   border-color: rgba(245, 158, 11, 0.28);
-  color: rgba(20, 62, 159, 0.95);
+  color: rgba(146, 64, 14, 0.95);
   background: rgba(255, 251, 235, 0.92);
 }
 
@@ -3310,7 +3310,7 @@ async function handleRegenerate(message: Message) {
   justify-content: center;
   padding: 0 12px;
   border-radius: 999px;
-  color: rgba(20, 24, 30, 0.96);
+  color: rgba(36, 31, 25, 0.96);
   font-size: 11px;
   font-weight: 800;
   background: var(--color-theme-gradient);
@@ -3478,7 +3478,7 @@ async function handleRegenerate(message: Message) {
 .switch-btn.active {
   background: var(--color-theme-gradient);
   color: var(--sf-ink);
-  box-shadow: 0 12px 26px rgba(20, 24, 30, 0.08);
+  box-shadow: 0 12px 26px rgba(36, 31, 25, 0.08);
 }
 
 .ratio-selector {
@@ -3495,10 +3495,10 @@ async function handleRegenerate(message: Message) {
 .ratio-selector:focus-within,
 .duration-selector:focus-within,
 .media-switch:focus-within {
-  border-color: rgba(20, 24, 30, 0.30);
+  border-color: rgba(36, 31, 25, 0.30);
   box-shadow:
-    inset 0 1px 0 rgba(20, 24, 30, 0.10),
-    0 0 0 3px rgba(20, 24, 30, 0.06),
+    inset 0 1px 0 rgba(36, 31, 25, 0.10),
+    0 0 0 3px rgba(36, 31, 25, 0.06),
     0 8px 18px rgba(15, 23, 42, 0.06);
 }
 
@@ -3730,10 +3730,10 @@ async function handleRegenerate(message: Message) {
   flex: 0 0 auto;
   min-height: 26px;
   padding: 0 11px;
-  border: 1px solid rgba(20, 24, 30, 0.42);
+  border: 1px solid rgba(36, 31, 25, 0.42);
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.12);
-  color: rgba(20, 24, 30, 0.95);
+  background: rgba(36, 31, 25, 0.12);
+  color: rgba(36, 31, 25, 0.95);
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
@@ -3743,8 +3743,8 @@ async function handleRegenerate(message: Message) {
 }
 
 .image-edit-btn:hover {
-  border-color: rgba(20, 24, 30, 0.7);
-  background: rgba(20, 24, 30, 0.2);
+  border-color: rgba(36, 31, 25, 0.7);
+  background: rgba(36, 31, 25, 0.2);
 }
 
 .image-edit-btn::before {
@@ -3763,7 +3763,7 @@ async function handleRegenerate(message: Message) {
 .image-edit-entry-hint {
   font-size: 11px;
   line-height: 1.5;
-  color: rgba(20, 24, 30, 0.45);
+  color: rgba(36, 31, 25, 0.45);
 }
 
 .image-edit-entry-note {
@@ -3891,7 +3891,7 @@ async function handleRegenerate(message: Message) {
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.18);
+  background: rgba(36, 31, 25, 0.18);
 }
 
 .subject-reference-copy {
@@ -4039,7 +4039,7 @@ async function handleRegenerate(message: Message) {
   font-weight: 800;
   color: var(--sf-ink);
   background: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 1px 3px rgba(20, 24, 30, 0.1);
+  box-shadow: 0 1px 3px rgba(36, 31, 25, 0.1);
 }
 
 .multimodal-thumb-remove {
@@ -4069,7 +4069,7 @@ async function handleRegenerate(message: Message) {
   border: 1px dashed var(--sf-line-strong);
   border-radius: 12px;
   background: var(--sf-surface-2);
-  color: rgba(20, 24, 30, 0.90);
+  color: rgba(36, 31, 25, 0.90);
   font-size: 18px;
   font-weight: 600;
   line-height: 1;
@@ -4078,8 +4078,8 @@ async function handleRegenerate(message: Message) {
 }
 
 .multimodal-add-btn:hover {
-  border-color: rgba(20, 24, 30, 0.48);
-  background: rgba(20, 24, 30, 0.12);
+  border-color: rgba(36, 31, 25, 0.48);
+  background: rgba(36, 31, 25, 0.12);
   color: var(--sf-ink);
 }
 
@@ -4167,14 +4167,14 @@ async function handleRegenerate(message: Message) {
 }
 
 .upload-btn {
-  border: 1px solid rgba(20, 24, 30, 0.22);
-  background: rgba(20, 24, 30, 0.10);
-  color: rgba(20, 24, 30, 0.92);
+  border: 1px solid rgba(36, 31, 25, 0.22);
+  background: rgba(36, 31, 25, 0.10);
+  color: rgba(36, 31, 25, 0.92);
 }
 
 .upload-btn:hover {
-  border-color: rgba(20, 24, 30, 0.38);
-  background: rgba(20, 24, 30, 0.16);
+  border-color: rgba(36, 31, 25, 0.38);
+  background: rgba(36, 31, 25, 0.16);
 }
 
 .icon-btn:hover,
@@ -4383,7 +4383,7 @@ async function handleRegenerate(message: Message) {
 
 .send-btn.ready {
   background: var(--color-theme-gradient);
-  color: rgba(20, 24, 30, 0.98);
+  color: rgba(36, 31, 25, 0.98);
   box-shadow: 0 16px 30px rgba(15, 23, 42, 0.20), 0 0 0 1px rgba(255, 255, 255, 0.42) inset;
 }
 
@@ -4546,19 +4546,19 @@ async function handleRegenerate(message: Message) {
 }
 .chat-page {
   padding: 14px;
-  color: rgba(20, 24, 30, 0.92);
+  color: rgba(36, 31, 25, 0.92);
   background: var(--sf-surface);
   --surface-glass: var(--sf-surface);
   --surface-glass-strong: var(--sf-surface);
   --surface-line: var(--sf-line);
-  --surface-shadow: 0 8px 28px rgba(20, 24, 30, 0.06);
-  --surface-shadow-soft: 0 4px 18px rgba(20, 24, 30, 0.05);
+  --surface-shadow: 0 8px 28px rgba(36, 31, 25, 0.06);
+  --surface-shadow-soft: 0 4px 18px rgba(36, 31, 25, 0.05);
 }
 
 .chat-page::before {
   background:
-    linear-gradient(rgba(20, 24, 30, 0.052) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(20, 24, 30, 0.048) 1px, transparent 1px);
+    linear-gradient(rgba(36, 31, 25, 0.052) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(36, 31, 25, 0.048) 1px, transparent 1px);
   background-size: 72px 72px;
   opacity: 1;
   mask-image: radial-gradient(circle at 50% 40%, var(--sf-ink) 0 34%, transparent 78%);
@@ -4579,9 +4579,9 @@ async function handleRegenerate(message: Message) {
 
 .session-sidebar {
   padding: 16px;
-  border-color: rgba(20, 24, 30, 0.11);
-  background: rgba(20, 24, 30, 0.065);
-  box-shadow: var(--surface-shadow-soft), inset 0 1px 0 rgba(20, 24, 30, 0.09);
+  border-color: rgba(36, 31, 25, 0.11);
+  background: rgba(36, 31, 25, 0.065);
+  box-shadow: var(--surface-shadow-soft), inset 0 1px 0 rgba(36, 31, 25, 0.09);
   backdrop-filter: blur(28px) saturate(145%);
 }
 
@@ -4607,38 +4607,38 @@ async function handleRegenerate(message: Message) {
   height: 34px;
   border-radius: 12px;
   object-fit: cover;
-  box-shadow: 0 0 32px rgba(20, 24, 30, 0.22);
+  box-shadow: 0 0 32px rgba(36, 31, 25, 0.22);
 }
 
 .mode-intro-card {
   margin-top: 14px;
   padding: 14px;
-  border-color: rgba(20, 24, 30, 0.11);
+  border-color: rgba(36, 31, 25, 0.11);
   background:
-    radial-gradient(circle at 18% 0%, rgba(20, 24, 30, 0.14), transparent 0 42%),
-    rgba(20, 24, 30, 0.075);
-  box-shadow: inset 0 1px 0 rgba(20, 24, 30, 0.10);
+    radial-gradient(circle at 18% 0%, rgba(36, 31, 25, 0.14), transparent 0 42%),
+    rgba(36, 31, 25, 0.075);
+  box-shadow: inset 0 1px 0 rgba(36, 31, 25, 0.10);
 }
 
 .mode-intro-badge,
 .canvas-entry-new {
   background: rgba(255, 255, 255, 0.92);
   color: var(--sf-surface);
-  box-shadow: 0 12px 34px rgba(20, 24, 30, 0.10);
+  box-shadow: 0 12px 34px rgba(36, 31, 25, 0.10);
 }
 
 .mode-intro-desc,
 .empty-copy {
-  color: rgba(20, 24, 30, 0.54);
+  color: rgba(36, 31, 25, 0.54);
 }
 
 .workspace-main {
-  border: 1px solid rgba(20, 24, 30, 0.10);
+  border: 1px solid rgba(36, 31, 25, 0.10);
   border-radius: 34px;
   background:
-    radial-gradient(circle at 50% 0%, rgba(20, 24, 30, 0.105), transparent 0 28%),
-    rgba(20, 24, 30, 0.052);
-  box-shadow: var(--surface-shadow), inset 0 1px 0 rgba(20, 24, 30, 0.08);
+    radial-gradient(circle at 50% 0%, rgba(36, 31, 25, 0.105), transparent 0 28%),
+    rgba(36, 31, 25, 0.052);
+  box-shadow: var(--surface-shadow), inset 0 1px 0 rgba(36, 31, 25, 0.08);
   overflow: hidden;
   backdrop-filter: blur(24px) saturate(140%);
 }
@@ -4661,7 +4661,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .empty-kicker {
-  color: rgba(20, 24, 30, 0.45);
+  color: rgba(36, 31, 25, 0.45);
   letter-spacing: 0.18em;
 }
 
@@ -4687,28 +4687,28 @@ async function handleRegenerate(message: Message) {
 }
 
 .composer-console {
-  border: 1px solid rgba(20, 24, 30, 0.12);
+  border: 1px solid rgba(36, 31, 25, 0.12);
   border-radius: 28px;
-  background: rgba(20, 24, 30, 0.075);
-  box-shadow: 0 24px 90px rgba(20, 24, 30, 0.08), inset 0 1px 0 rgba(20, 24, 30, 0.11);
+  background: rgba(36, 31, 25, 0.075);
+  box-shadow: 0 24px 90px rgba(36, 31, 25, 0.08), inset 0 1px 0 rgba(36, 31, 25, 0.11);
   backdrop-filter: blur(28px) saturate(145%);
 }
 
 .composer-summary {
-  color: rgba(20, 24, 30, 0.78);
+  color: rgba(36, 31, 25, 0.78);
   background: transparent;
 }
 
 .summary-kicker,
 .meta-pill-label {
-  color: rgba(20, 24, 30, 0.42);
+  color: rgba(36, 31, 25, 0.42);
 }
 
 .summary-chip,
 .meta-pill {
-  border-color: rgba(20, 24, 30, 0.10);
-  background: rgba(20, 24, 30, 0.075);
-  color: rgba(20, 24, 30, 0.72);
+  border-color: rgba(36, 31, 25, 0.10);
+  background: rgba(36, 31, 25, 0.075);
+  color: rgba(36, 31, 25, 0.72);
 }
 
 .summary-chip-strong,
@@ -4723,7 +4723,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .composer-control-panel {
-  border-top-color: rgba(20, 24, 30, 0.10);
+  border-top-color: rgba(36, 31, 25, 0.10);
   background: rgba(255, 255, 255, 0.9);
 }
 
@@ -4736,23 +4736,23 @@ async function handleRegenerate(message: Message) {
 .multimodal-panel,
 .skill-control-row,
 .ratio-dropdown {
-  border-color: rgba(20, 24, 30, 0.11);
-  background: rgba(20, 24, 30, 0.07);
-  color: rgba(20, 24, 30, 0.76);
+  border-color: rgba(36, 31, 25, 0.11);
+  background: rgba(36, 31, 25, 0.07);
+  color: rgba(36, 31, 25, 0.76);
 }
 
 .switch-btn:not(.active):hover,
 .upload-mini-row:hover,
 .upload-card-row:hover {
-  background: rgba(20, 24, 30, 0.11);
+  background: rgba(36, 31, 25, 0.11);
   color: var(--sf-ink);
 }
 
 .input-shell {
-  border: 1px solid rgba(20, 24, 30, 0.12);
+  border: 1px solid rgba(36, 31, 25, 0.12);
   border-radius: 24px;
   background: var(--sf-surface);
-  box-shadow: inset 0 1px 6px rgba(20, 24, 30, 0.05);
+  box-shadow: inset 0 1px 6px rgba(36, 31, 25, 0.05);
 }
 
 .input-shell textarea {
@@ -4763,7 +4763,7 @@ async function handleRegenerate(message: Message) {
 .upload-hint,
 .pill-filename,
 .summary-toggle {
-  color: rgba(20, 24, 30, 0.42);
+  color: rgba(36, 31, 25, 0.42);
 }
 
 .icon-btn,
@@ -4771,9 +4771,9 @@ async function handleRegenerate(message: Message) {
 .text-btn,
 .sidebar-secondary-btn,
 .skill-upload-btn-inline {
-  border: 1px solid rgba(20, 24, 30, 0.11);
-  background: rgba(20, 24, 30, 0.08);
-  color: rgba(20, 24, 30, 0.76);
+  border: 1px solid rgba(36, 31, 25, 0.11);
+  background: rgba(36, 31, 25, 0.08);
+  color: rgba(36, 31, 25, 0.76);
 }
 
 .icon-btn:hover,
@@ -4781,12 +4781,12 @@ async function handleRegenerate(message: Message) {
 .text-btn:hover,
 .sidebar-secondary-btn:hover,
 .skill-upload-btn-inline:hover {
-  background: rgba(20, 24, 30, 0.14);
+  background: rgba(36, 31, 25, 0.14);
   color: var(--sf-ink);
 }
 
 .send-btn.ready {
-  box-shadow: 0 16px 36px rgba(20, 24, 30, 0.10);
+  box-shadow: 0 16px 36px rgba(36, 31, 25, 0.10);
 }
 
 .sidebar-footer {
@@ -4795,23 +4795,23 @@ async function handleRegenerate(message: Message) {
 
 :deep(.message .avatar-icon),
 :deep(.message .bubble) {
-  border-color: rgba(20, 24, 30, 0.11);
-  background: rgba(20, 24, 30, 0.08);
-  color: rgba(20, 24, 30, 0.9);
-  box-shadow: 0 14px 44px rgba(20, 24, 30, 0.08), inset 0 1px 0 rgba(20, 24, 30, 0.08);
+  border-color: rgba(36, 31, 25, 0.11);
+  background: rgba(36, 31, 25, 0.08);
+  color: rgba(36, 31, 25, 0.9);
+  box-shadow: 0 14px 44px rgba(36, 31, 25, 0.08), inset 0 1px 0 rgba(36, 31, 25, 0.08);
   backdrop-filter: blur(20px) saturate(135%);
 }
 
 :deep(.result-card) {
-  border-color: rgba(20, 24, 30, 0.14);
+  border-color: rgba(36, 31, 25, 0.14);
   background: var(--sf-surface);
-  color: rgba(20, 24, 30, 0.9);
-  box-shadow: 0 1px 2px rgba(20, 24, 30, 0.04);
+  color: rgba(36, 31, 25, 0.9);
+  box-shadow: 0 1px 2px rgba(36, 31, 25, 0.04);
   backdrop-filter: blur(20px) saturate(135%);
 }
 
 :deep(.message.user .bubble) {
-  border-color: rgba(20, 24, 30, 0.26);
+  border-color: rgba(36, 31, 25, 0.26);
   background: var(--sf-surface-3);
   color: var(--sf-ink);
 }
@@ -4819,47 +4819,47 @@ async function handleRegenerate(message: Message) {
 :deep(.content p),
 :deep(.result-title),
 :deep(.meta-pair dd) {
-  color: rgba(20, 24, 30, 0.88);
+  color: rgba(36, 31, 25, 0.88);
 }
 
 :deep(.message.user .content p),
 :deep(.message.user .time) {
-  color: rgba(20, 24, 30, 0.94);
+  color: rgba(36, 31, 25, 0.94);
 }
 
 :deep(.message.system .bubble) {
-  background: rgba(20, 24, 30, 0.075);
+  background: rgba(36, 31, 25, 0.075);
 }
 
 :deep(.meta-pair),
 :deep(.provider-pill) {
-  background: rgba(20, 24, 30, 0.08);
-  color: rgba(20, 24, 30, 0.76);
-  box-shadow: inset 0 0 0 1px rgba(20, 24, 30, 0.08);
+  background: rgba(36, 31, 25, 0.08);
+  color: rgba(36, 31, 25, 0.76);
+  box-shadow: inset 0 0 0 1px rgba(36, 31, 25, 0.08);
 }
 
 :deep(.media-frame) {
   background:
-    radial-gradient(circle at 50% 20%, rgba(20, 24, 30, 0.12), transparent 55%),
+    radial-gradient(circle at 50% 20%, rgba(36, 31, 25, 0.12), transparent 55%),
     var(--sf-surface-3);
-  box-shadow: inset 0 0 0 1px rgba(20, 24, 30, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(36, 31, 25, 0.08);
 }
 
 :deep(.meta-pair dt),
 :deep(.time) {
-  color: rgba(20, 24, 30, 0.42);
+  color: rgba(36, 31, 25, 0.42);
 }
 
 .chat-stage {
-  border-color: rgba(20, 24, 30, 0.10);
+  border-color: rgba(36, 31, 25, 0.10);
   background: transparent;
   box-shadow: none;
 }
 
 .empty-state {
-  border-color: rgba(20, 24, 30, 0.12);
-  background: rgba(20, 24, 30, 0.07);
-  box-shadow: inset 0 1px 0 rgba(20, 24, 30, 0.08);
+  border-color: rgba(36, 31, 25, 0.12);
+  background: rgba(36, 31, 25, 0.07);
+  box-shadow: inset 0 1px 0 rgba(36, 31, 25, 0.08);
 }
 
 .composer-dock {
@@ -4869,8 +4869,8 @@ async function handleRegenerate(message: Message) {
 }
 
 .composer-summary {
-  border-color: rgba(20, 24, 30, 0.11);
-  background: rgba(20, 24, 30, 0.075);
+  border-color: rgba(36, 31, 25, 0.11);
+  background: rgba(36, 31, 25, 0.075);
 }
 
 .media-switch,
@@ -4878,9 +4878,9 @@ async function handleRegenerate(message: Message) {
 .ratio-selector,
 .model-slot,
 .duration-selector {
-  border-color: rgba(20, 24, 30, 0.26);
-  background: rgba(20, 24, 30, 0.07);
-  box-shadow: inset 0 1px 0 rgba(20, 24, 30, 0.08);
+  border-color: rgba(36, 31, 25, 0.26);
+  background: rgba(36, 31, 25, 0.07);
+  box-shadow: inset 0 1px 0 rgba(36, 31, 25, 0.08);
 }
 
 .ratio-selector {
@@ -4888,38 +4888,38 @@ async function handleRegenerate(message: Message) {
 }
 
 .motion-control-option {
-  border-color: rgba(20, 24, 30, 0.26);
-  background: rgba(20, 24, 30, 0.07);
+  border-color: rgba(36, 31, 25, 0.26);
+  background: rgba(36, 31, 25, 0.07);
 }
 
 .motion-control-option-label,
 .motion-control-note,
 .multimodal-note,
 .upload-label {
-  color: rgba(20, 24, 30, 0.82);
+  color: rgba(36, 31, 25, 0.82);
 }
 
 .motion-control-note small,
 .multimodal-note small,
 .upload-hint {
-  color: rgba(20, 24, 30, 0.46);
+  color: rgba(36, 31, 25, 0.46);
 }
 
 .motion-control-select,
 .duration-select {
-  color: rgba(20, 24, 30, 0.88);
+  color: rgba(36, 31, 25, 0.88);
 }
 
 .ratio-caret,
 .duration-caret {
-  color: rgba(20, 24, 30, 0.5);
+  color: rgba(36, 31, 25, 0.5);
 }
 
 .summary-toggle {
-  color: rgba(20, 24, 30, 0.88);
-  background: rgba(20, 24, 30, 0.12);
-  border: 1px solid rgba(20, 24, 30, 0.16);
-  box-shadow: inset 0 1px 0 rgba(20, 24, 30, 0.10);
+  color: rgba(36, 31, 25, 0.88);
+  background: rgba(36, 31, 25, 0.12);
+  border: 1px solid rgba(36, 31, 25, 0.16);
+  box-shadow: inset 0 1px 0 rgba(36, 31, 25, 0.10);
   backdrop-filter: blur(18px) saturate(140%);
 }
 
@@ -4927,7 +4927,7 @@ async function handleRegenerate(message: Message) {
   background: var(--color-action-bg);
   color: var(--color-action-text);
   border-color: var(--color-action-border);
-  box-shadow: 0 8px 18px rgba(20, 24, 30, 0.14);
+  box-shadow: 0 8px 18px rgba(36, 31, 25, 0.14);
 }
 
 .send-btn.ready .send-gradient-icon {
@@ -4935,47 +4935,47 @@ async function handleRegenerate(message: Message) {
 }
 
 .input-shell:focus-within {
-  border-color: rgba(20, 24, 30, 0.30);
+  border-color: rgba(36, 31, 25, 0.30);
   background: var(--sf-surface);
-  box-shadow: inset 0 1px 6px rgba(20, 24, 30, 0.05), 0 0 0 3px rgba(20, 24, 30, 0.06);
+  box-shadow: inset 0 1px 6px rgba(36, 31, 25, 0.05), 0 0 0 3px rgba(36, 31, 25, 0.06);
 }
 
 :deep(.model-selector select) {
-  background: rgba(20, 24, 30, 0.08);
-  color: rgba(20, 24, 30, 0.88);
-  border-color: rgba(20, 24, 30, 0.12);
+  background: rgba(36, 31, 25, 0.08);
+  color: rgba(36, 31, 25, 0.88);
+  border-color: rgba(36, 31, 25, 0.12);
 }
 
 :deep(.model-selector .select-icon) {
-  color: rgba(20, 24, 30, 0.58);
+  color: rgba(36, 31, 25, 0.58);
 }
 
 .ratio-current-btn {
-  background: rgba(20, 24, 30, 0.08);
-  color: rgba(20, 24, 30, 0.86);
+  background: rgba(36, 31, 25, 0.08);
+  color: rgba(36, 31, 25, 0.86);
 }
 
 .ratio-dropdown-item {
-  color: rgba(20, 24, 30, 0.78);
+  color: rgba(36, 31, 25, 0.78);
 }
 
 .ratio-dropdown-item.active {
-  background: rgba(20, 24, 30, 0.12);
+  background: rgba(36, 31, 25, 0.12);
   color: var(--sf-ink);
 }
 
 .ratio-current-box,
 .ratio-option-box {
   border-color: transparent;
-  background: rgba(20, 24, 30, 0.08);
+  background: rgba(36, 31, 25, 0.08);
 }
 
 .media-switch:focus-within,
 .video-mode-switch:focus-within,
 .model-slot:focus-within,
 .duration-selector:focus-within {
-  border-color: rgba(20, 24, 30, 0.34);
-  box-shadow: inset 0 1px 0 rgba(20, 24, 30, 0.10), 0 0 0 3px rgba(20, 24, 30, 0.06);
+  border-color: rgba(36, 31, 25, 0.34);
+  box-shadow: inset 0 1px 0 rgba(36, 31, 25, 0.10), 0 0 0 3px rgba(36, 31, 25, 0.06);
 }
 
 .ratio-selector.open,
@@ -4996,12 +4996,12 @@ async function handleRegenerate(message: Message) {
 
 .skill-upload-btn-inline {
   background: transparent;
-  border-color: rgba(20, 24, 30, 0.26);
-  color: rgba(20, 24, 30, 0.78);
+  border-color: rgba(36, 31, 25, 0.26);
+  color: rgba(36, 31, 25, 0.78);
 }
 
 .skill-upload-btn-inline:hover {
-  background: rgba(20, 24, 30, 0.08);
+  background: rgba(36, 31, 25, 0.08);
   color: var(--sf-ink);
 }
 
@@ -5048,7 +5048,7 @@ async function handleRegenerate(message: Message) {
 .composer-console {
   background: var(--sf-surface);
   border-color: transparent;
-  box-shadow: 0 12px 32px rgba(20, 24, 30, 0.08);
+  box-shadow: 0 12px 32px rgba(36, 31, 25, 0.08);
 }
 
 .meta-pill,
@@ -5072,7 +5072,7 @@ async function handleRegenerate(message: Message) {
 .ratio-dropdown {
   background: var(--sf-surface);
   border-color: transparent;
-  box-shadow: 0 12px 32px rgba(20, 24, 30, 0.1);
+  box-shadow: 0 12px 32px rgba(36, 31, 25, 0.1);
 }
 
 .input-shell {
@@ -5087,7 +5087,7 @@ async function handleRegenerate(message: Message) {
 .summary-toggle {
   background: var(--sf-line-soft);
   border-color: transparent;
-  color: rgba(20, 24, 30, 0.88);
+  color: rgba(36, 31, 25, 0.88);
   backdrop-filter: none;
 }
 
@@ -5180,7 +5180,7 @@ async function handleRegenerate(message: Message) {
 
 .chat-stage {
   min-height: 0;
-  border: 1px solid rgba(20, 24, 30, 0.10);
+  border: 1px solid rgba(36, 31, 25, 0.10);
   border-radius: 24px;
   background: var(--sf-surface);
 }
@@ -5245,7 +5245,7 @@ async function handleRegenerate(message: Message) {
   background: var(--sf-surface);
   border: 1px solid var(--sf-line);
   border-radius: 16px;
-  box-shadow: 0 1px 2px rgba(20, 24, 30, 0.04);
+  box-shadow: 0 1px 2px rgba(36, 31, 25, 0.04);
 }
 
 .top-nav .brand-title {
@@ -5303,7 +5303,7 @@ async function handleRegenerate(message: Message) {
   background: var(--sf-surface);
   border: 1px solid var(--sf-line);
   border-radius: 22px;
-  box-shadow: 0 12px 32px rgba(20, 24, 30, 0.08);
+  box-shadow: 0 12px 32px rgba(36, 31, 25, 0.08);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -5369,13 +5369,13 @@ async function handleRegenerate(message: Message) {
   border: 1px solid var(--sf-line);
   border-radius: 20px;
   background: linear-gradient(180deg, var(--sf-surface) 0%, var(--sf-surface) 100%);
-  box-shadow: inset 0 1px 0 rgba(20, 24, 30, 0.05), 0 18px 44px rgba(20, 24, 30, 0.08);
+  box-shadow: inset 0 1px 0 rgba(36, 31, 25, 0.05), 0 18px 44px rgba(36, 31, 25, 0.08);
 }
 
 .input-shell:focus-within {
-  border-color: rgba(20, 24, 30, 0.34);
+  border-color: rgba(36, 31, 25, 0.34);
   background: linear-gradient(180deg, var(--sf-surface) 0%, var(--sf-surface) 100%);
-  box-shadow: inset 0 1px 0 rgba(20, 24, 30, 0.06), 0 0 0 3px rgba(20, 24, 30, 0.06), 0 18px 44px rgba(20, 24, 30, 0.08);
+  box-shadow: inset 0 1px 0 rgba(36, 31, 25, 0.06), 0 0 0 3px rgba(36, 31, 25, 0.06), 0 18px 44px rgba(36, 31, 25, 0.08);
 }
 
 .composer-actions {
@@ -5386,7 +5386,7 @@ async function handleRegenerate(message: Message) {
   gap: 8px;
   align-self: stretch;
   padding: 12px 0 0;
-  border-top: 1px solid rgba(20, 24, 30, 0.08);
+  border-top: 1px solid rgba(36, 31, 25, 0.08);
 }
 
 .meta-pill-label,
@@ -5396,47 +5396,47 @@ async function handleRegenerate(message: Message) {
 .multimodal-note,
 .multimodal-note strong,
 .referenced-mentions-label {
-  color: rgba(20, 24, 30, 0.88);
+  color: rgba(36, 31, 25, 0.88);
 }
 
 .upload-hint,
 .motion-control-note small,
 .multimodal-note small,
 .input-shell textarea::placeholder {
-  color: rgba(20, 24, 30, 0.58);
+  color: rgba(36, 31, 25, 0.58);
 }
 
 .multimodal-group,
 .mention-menu {
   background: var(--sf-surface-2);
   border-color: var(--sf-line);
-  box-shadow: inset 0 1px 0 rgba(20, 24, 30, 0.05), 0 14px 32px rgba(20, 24, 30, 0.08);
+  box-shadow: inset 0 1px 0 rgba(36, 31, 25, 0.05), 0 14px 32px rgba(36, 31, 25, 0.08);
 }
 
 .multimodal-group-title,
 .mention-item-name {
-  color: rgba(20, 24, 30, 0.86);
+  color: rgba(36, 31, 25, 0.86);
 }
 
 .multimodal-group-count {
-  color: rgba(20, 24, 30, 0.54);
+  color: rgba(36, 31, 25, 0.54);
 }
 
 .multimodal-add-btn {
-  border-color: rgba(20, 24, 30, 0.32);
-  background: rgba(20, 24, 30, 0.07);
-  color: rgba(20, 24, 30, 0.90);
+  border-color: rgba(36, 31, 25, 0.32);
+  background: rgba(36, 31, 25, 0.07);
+  color: rgba(36, 31, 25, 0.90);
 }
 
 .multimodal-add-btn:hover {
-  border-color: rgba(20, 24, 30, 0.48);
-  background: rgba(20, 24, 30, 0.13);
+  border-color: rgba(36, 31, 25, 0.48);
+  background: rgba(36, 31, 25, 0.13);
   color: var(--sf-ink);
 }
 
 .mention-item:hover,
 .mention-item.active {
-  background: rgba(20, 24, 30, 0.12);
+  background: rgba(36, 31, 25, 0.12);
 }
 
 .switch-btn,
@@ -5444,11 +5444,11 @@ async function handleRegenerate(message: Message) {
 .reference-input,
 .motion-control-select,
 .duration-select {
-  color: rgba(20, 24, 30, 0.92);
+  color: rgba(36, 31, 25, 0.92);
 }
 
 .switch-btn:not(.active) {
-  color: rgba(20, 24, 30, 0.72);
+  color: rgba(36, 31, 25, 0.72);
 }
 
 .switch-btn.active,
@@ -5468,7 +5468,7 @@ async function handleRegenerate(message: Message) {
   padding: 0 10px;
   gap: 8px;
   background: var(--sf-surface-2);
-  color: rgba(20, 24, 30, 0.92);
+  color: rgba(36, 31, 25, 0.92);
 }
 
 .ratio-chip {
@@ -5483,14 +5483,14 @@ async function handleRegenerate(message: Message) {
   flex: 0 0 auto;
   font-size: 10px;
   line-height: 1;
-  color: rgba(20, 24, 30, 0.5);
+  color: rgba(36, 31, 25, 0.5);
 }
 
 .motion-control-select {
   border: 0;
   background: transparent;
   padding: 0 4px;
-  color: rgba(20, 24, 30, 0.92);
+  color: rgba(36, 31, 25, 0.92);
 }
 
 .duration-select {
@@ -5498,7 +5498,7 @@ async function handleRegenerate(message: Message) {
   background: transparent;
   min-width: 0;
   padding: 0 20px 0 4px;
-  color: rgba(20, 24, 30, 0.92);
+  color: rgba(36, 31, 25, 0.92);
 }
 
 .duration-selector {
@@ -5508,20 +5508,20 @@ async function handleRegenerate(message: Message) {
 }
 
 .reference-input {
-  border-color: rgba(20, 24, 30, 0.26);
+  border-color: rgba(36, 31, 25, 0.26);
 }
 
 .icon-btn,
 .polish-btn,
 .text-btn {
-  color: rgba(20, 24, 30, 0.9);
+  color: rgba(36, 31, 25, 0.9);
 }
 
 .icon-btn,
 .polish-btn {
   background: var(--sf-surface-3);
   border: 1px solid var(--sf-line);
-  box-shadow: inset 0 1px 0 rgba(20, 24, 30, 0.06);
+  box-shadow: inset 0 1px 0 rgba(36, 31, 25, 0.06);
 }
 
 .icon-btn {
@@ -5540,13 +5540,13 @@ async function handleRegenerate(message: Message) {
 .icon-btn:hover,
 .polish-btn:not(:disabled):hover {
   background: var(--sf-surface-3);
-  border-color: rgba(20, 24, 30, 0.40);
+  border-color: rgba(36, 31, 25, 0.40);
 }
 
 .send-btn.ready {
   background: var(--color-action-bg);
   color: var(--color-action-text);
-  box-shadow: 0 12px 28px rgba(20, 24, 30, 0.08), inset 0 1px 0 rgba(20, 24, 30, 0.10);
+  box-shadow: 0 12px 28px rgba(36, 31, 25, 0.08), inset 0 1px 0 rgba(36, 31, 25, 0.10);
 }
 
 .input-shell textarea {
@@ -5796,7 +5796,7 @@ async function handleRegenerate(message: Message) {
   --surface-glass: var(--sf-surface);
   --surface-glass-strong: var(--sf-surface);
   --surface-line: var(--sf-line);
-  --surface-shadow-soft: 0 4px 18px rgba(20, 24, 30, 0.05);
+  --surface-shadow-soft: 0 4px 18px rgba(36, 31, 25, 0.05);
   background: var(--sf-surface);
 }
 
@@ -5831,9 +5831,9 @@ async function handleRegenerate(message: Message) {
   width: 46px;
   height: 46px;
   margin-bottom: 14px;
-  border: 1px solid rgba(20, 24, 30, 0.32);
+  border: 1px solid rgba(36, 31, 25, 0.32);
   border-radius: 16px;
-  background: rgba(20, 24, 30, 0.14);
+  background: rgba(36, 31, 25, 0.14);
   color: var(--sf-ink);
 }
 
@@ -5857,7 +5857,7 @@ async function handleRegenerate(message: Message) {
   font-weight: 700;
   line-height: 1.12;
   letter-spacing: -0.035em;
-  color: rgba(20, 24, 30, 0.96);
+  color: rgba(36, 31, 25, 0.96);
 }
 
 .empty-copy {
@@ -5865,7 +5865,7 @@ async function handleRegenerate(message: Message) {
   margin: 14px auto 0;
   font-size: 13.5px;
   line-height: 1.7;
-  color: rgba(20, 24, 30, 0.55);
+  color: rgba(36, 31, 25, 0.55);
 }
 
 .quick-starts {
@@ -5887,7 +5887,7 @@ async function handleRegenerate(message: Message) {
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: rgba(20, 24, 30, 0.38);
+  color: rgba(36, 31, 25, 0.38);
 }
 
 .quick-start-block .quick-starts {
@@ -5899,9 +5899,9 @@ async function handleRegenerate(message: Message) {
   flex-direction: column;
   gap: 6px;
   padding: 14px 16px;
-  border: 1px solid rgba(20, 24, 30, 0.08);
+  border: 1px solid rgba(36, 31, 25, 0.08);
   border-radius: 16px;
-  background: rgba(20, 24, 30, 0.035);
+  background: rgba(36, 31, 25, 0.035);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -5914,8 +5914,8 @@ async function handleRegenerate(message: Message) {
 
 .quick-start:hover {
   transform: translateY(-1px);
-  border-color: rgba(20, 24, 30, 0.38);
-  background: rgba(20, 24, 30, 0.08);
+  border-color: rgba(36, 31, 25, 0.38);
+  background: rgba(36, 31, 25, 0.08);
 }
 
 .quick-start-head {
@@ -5928,20 +5928,20 @@ async function handleRegenerate(message: Message) {
 .quick-start-title {
   font-size: 13px;
   font-weight: 650;
-  color: rgba(20, 24, 30, 0.9);
+  color: rgba(36, 31, 25, 0.9);
 }
 
 .quick-start-head svg {
   flex: 0 0 auto;
   width: 14px;
   height: 14px;
-  color: rgba(20, 24, 30, 0.35);
+  color: rgba(36, 31, 25, 0.35);
 }
 
 .quick-start-desc {
   font-size: 11.5px;
   line-height: 1.5;
-  color: rgba(20, 24, 30, 0.45);
+  color: rgba(36, 31, 25, 0.45);
 }
 
 @media (max-width: 780px) {
@@ -5953,12 +5953,12 @@ async function handleRegenerate(message: Message) {
 /* ---------- 参数台 ---------- */
 
 .composer-console {
-  border-color: rgba(20, 24, 30, 0.10);
+  border-color: rgba(36, 31, 25, 0.10);
   border-radius: 26px;
-  background: rgba(20, 24, 30, 0.055);
+  background: rgba(36, 31, 25, 0.055);
   box-shadow:
-    0 26px 70px rgba(20, 24, 30, 0.08),
-    inset 0 1px 0 rgba(20, 24, 30, 0.07);
+    0 26px 70px rgba(36, 31, 25, 0.08),
+    inset 0 1px 0 rgba(36, 31, 25, 0.07);
 }
 
 .send-btn.ready {
@@ -5978,8 +5978,8 @@ async function handleRegenerate(message: Message) {
   gap: 12px;
   min-height: 54px;
   padding-right: 14px;
-  border-bottom: 1px solid rgba(20, 24, 30, 0.07);
-  background: linear-gradient(180deg, rgba(20, 24, 30, 0.04), rgba(20, 24, 30, 0.005));
+  border-bottom: 1px solid rgba(36, 31, 25, 0.07);
+  background: linear-gradient(180deg, rgba(36, 31, 25, 0.04), rgba(36, 31, 25, 0.005));
 }
 
 .composer-tabs {
@@ -5998,7 +5998,7 @@ async function handleRegenerate(message: Message) {
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: rgba(20, 24, 30, 0.5);
+  color: rgba(36, 31, 25, 0.5);
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
@@ -6008,13 +6008,13 @@ async function handleRegenerate(message: Message) {
 }
 
 .composer-tab:hover {
-  color: rgba(20, 24, 30, 0.86);
-  background: rgba(20, 24, 30, 0.04);
+  color: rgba(36, 31, 25, 0.86);
+  background: rgba(36, 31, 25, 0.04);
 }
 
 .composer-tab.is-active {
   color: var(--sf-ink);
-  background: rgba(20, 24, 30, 0.08);
+  background: rgba(36, 31, 25, 0.08);
 }
 
 .composer-tab.is-active::after {
@@ -6037,10 +6037,10 @@ async function handleRegenerate(message: Message) {
   max-width: 46%;
   padding: 5px 10px;
   overflow: hidden;
-  border: 1px solid rgba(20, 24, 30, 0.08);
+  border: 1px solid rgba(36, 31, 25, 0.08);
   border-radius: 9px;
-  background: rgba(20, 24, 30, 0.045);
-  color: rgba(20, 24, 30, 0.68);
+  background: rgba(36, 31, 25, 0.045);
+  color: rgba(36, 31, 25, 0.68);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -6053,14 +6053,14 @@ async function handleRegenerate(message: Message) {
   height: 6px;
   border-radius: 50%;
   background: var(--sf-ink);
-  box-shadow: 0 0 0 3px rgba(20, 24, 30, 0.14);
+  box-shadow: 0 0 0 3px rgba(36, 31, 25, 0.14);
 }
 
 .composer-bar-extra {
   padding-left: 7px;
   margin-left: 1px;
-  border-left: 1px solid rgba(20, 24, 30, 0.12);
-  color: rgba(20, 24, 30, 0.5);
+  border-left: 1px solid rgba(36, 31, 25, 0.12);
+  color: rgba(36, 31, 25, 0.5);
 }
 
 .composer-section-head {
@@ -6072,7 +6072,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .composer-section-title {
-  color: rgba(20, 24, 30, 0.42);
+  color: rgba(36, 31, 25, 0.42);
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.14em;
@@ -6088,10 +6088,10 @@ async function handleRegenerate(message: Message) {
 
 .composer-section-chip {
   padding: 2px 7px;
-  border: 1px solid rgba(20, 24, 30, 0.07);
+  border: 1px solid rgba(36, 31, 25, 0.07);
   border-radius: 6px;
-  background: rgba(20, 24, 30, 0.045);
-  color: rgba(20, 24, 30, 0.5);
+  background: rgba(36, 31, 25, 0.045);
+  color: rgba(36, 31, 25, 0.5);
   font-size: 10px;
   font-weight: 600;
   white-space: nowrap;
@@ -6109,7 +6109,7 @@ async function handleRegenerate(message: Message) {
 
 .composer-tab-static:hover {
   color: var(--sf-ink);
-  background: rgba(20, 24, 30, 0.08);
+  background: rgba(36, 31, 25, 0.08);
 }
 
 @media (max-width: 980px) {
@@ -6150,12 +6150,12 @@ async function handleRegenerate(message: Message) {
     min-height: 0;
     padding: 0;
     overflow: hidden;
-    border: 1px solid rgba(20, 24, 30, 0.09);
+    border: 1px solid rgba(36, 31, 25, 0.09);
     border-radius: 26px;
-    background: rgba(20, 24, 30, 0.05);
+    background: rgba(36, 31, 25, 0.05);
     box-shadow:
-      0 26px 70px rgba(20, 24, 30, 0.08),
-      inset 0 1px 0 rgba(20, 24, 30, 0.06);
+      0 26px 70px rgba(36, 31, 25, 0.08),
+      inset 0 1px 0 rgba(36, 31, 25, 0.06);
   }
 
   .composer-bar {
@@ -6242,9 +6242,9 @@ async function handleRegenerate(message: Message) {
     min-width: 0;
     min-height: 78px;
     padding: 11px 12px;
-    border: 1px solid rgba(20, 24, 30, 0.12);
+    border: 1px solid rgba(36, 31, 25, 0.12);
     border-radius: 16px;
-    background: rgba(20, 24, 30, 0.085);
+    background: rgba(36, 31, 25, 0.085);
   }
 
   .meta-pill-model,
@@ -6254,7 +6254,7 @@ async function handleRegenerate(message: Message) {
 
   .meta-pill .meta-pill-label {
     flex: 0 0 auto;
-    color: rgba(20, 24, 30, 0.6);
+    color: rgba(36, 31, 25, 0.6);
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.04em;
@@ -6277,9 +6277,9 @@ async function handleRegenerate(message: Message) {
     align-items: center;
     height: 36px;
     padding: 0 10px;
-    border: 1px solid rgba(20, 24, 30, 0.09);
+    border: 1px solid rgba(36, 31, 25, 0.09);
     border-radius: 12px;
-    background: rgba(20, 24, 30, 0.08);
+    background: rgba(36, 31, 25, 0.08);
   }
 
   .meta-pill .model-slot select,
@@ -6303,7 +6303,7 @@ async function handleRegenerate(message: Message) {
   }
 
   .meta-pill .duration-select:disabled {
-    color: rgba(20, 24, 30, 0.62);
+    color: rgba(36, 31, 25, 0.62);
     cursor: not-allowed;
   }
 
@@ -6318,7 +6318,7 @@ async function handleRegenerate(message: Message) {
   }
 
   .meta-pill .duration-caret {
-    color: rgba(20, 24, 30, 0.55);
+    color: rgba(36, 31, 25, 0.55);
     font-size: 11px;
   }
 
@@ -6337,9 +6337,9 @@ async function handleRegenerate(message: Message) {
     height: 36px;
     gap: 3px;
     padding: 2px;
-    border: 1px solid rgba(20, 24, 30, 0.08);
+    border: 1px solid rgba(36, 31, 25, 0.08);
     border-radius: 12px;
-    background: rgba(20, 24, 30, 0.08);
+    background: rgba(36, 31, 25, 0.08);
   }
 
   /* 视频模型最多有 5~6 个生成方式，400px 参数栏里单行会换行并溢出；
@@ -6366,20 +6366,20 @@ async function handleRegenerate(message: Message) {
     border: 0;
     border-radius: 9px;
     background: transparent;
-    color: rgba(20, 24, 30, 0.78);
+    color: rgba(36, 31, 25, 0.78);
     font-size: 12px;
     font-weight: 600;
   }
 
   .meta-pill .switch-btn:not(.active):hover {
-    background: rgba(20, 24, 30, 0.08);
+    background: rgba(36, 31, 25, 0.08);
     color: var(--sf-ink);
   }
 
   .meta-pill .switch-btn.active {
     background: var(--sf-surface-3);
     color: var(--sf-surface);
-    box-shadow: 0 2px 8px rgba(20, 24, 30, 0.08);
+    box-shadow: 0 2px 8px rgba(36, 31, 25, 0.08);
   }
 
   .meta-pill .switch-btn:disabled {
@@ -6410,9 +6410,9 @@ async function handleRegenerate(message: Message) {
     min-height: 0;
     margin: 10px 14px 14px;
     padding: 12px 14px;
-    border: 1px solid rgba(20, 24, 30, 0.13);
+    border: 1px solid rgba(36, 31, 25, 0.13);
     border-radius: 20px;
-    background: rgba(20, 24, 30, 0.07);
+    background: rgba(36, 31, 25, 0.07);
     box-shadow: none;
   }
 
@@ -6426,9 +6426,9 @@ async function handleRegenerate(message: Message) {
   }
 
   .input-shell:focus-within {
-    border-color: rgba(20, 24, 30, 0.45);
-    background: rgba(20, 24, 30, 0.06);
-    box-shadow: 0 0 0 3px rgba(20, 24, 30, 0.12);
+    border-color: rgba(36, 31, 25, 0.45);
+    background: rgba(36, 31, 25, 0.06);
+    box-shadow: 0 0 0 3px rgba(36, 31, 25, 0.12);
   }
 
   .composer-actions {
@@ -6462,9 +6462,9 @@ async function handleRegenerate(message: Message) {
   min-width: 0;
   min-height: 64px;
   padding: 10px 12px;
-  border: 1px dashed rgba(20, 24, 30, 0.18);
+  border: 1px dashed rgba(36, 31, 25, 0.18);
   border-radius: 16px;
-  background: linear-gradient(180deg, rgba(20, 24, 30, 0.05), rgba(20, 24, 30, 0.022));
+  background: linear-gradient(180deg, rgba(36, 31, 25, 0.05), rgba(36, 31, 25, 0.022));
   transition: border-color 0.16s ease, background 0.16s ease;
 }
 
@@ -6474,15 +6474,15 @@ async function handleRegenerate(message: Message) {
 
 .upload-mini-row:hover,
 .upload-card-row:hover {
-  border-color: rgba(20, 24, 30, 0.45);
-  background: linear-gradient(180deg, rgba(20, 24, 30, 0.1), rgba(20, 24, 30, 0.02));
+  border-color: rgba(36, 31, 25, 0.45);
+  background: linear-gradient(180deg, rgba(36, 31, 25, 0.1), rgba(36, 31, 25, 0.02));
 }
 
 .upload-mini-row.has-file,
 .upload-card-row.has-file {
   border-style: solid;
   border-color: rgba(52, 211, 153, 0.42);
-  background: linear-gradient(180deg, rgba(52, 211, 153, 0.1), rgba(20, 24, 30, 0.02));
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.1), rgba(36, 31, 25, 0.02));
 }
 
 .upload-mini-row .upload-icon-btn {
@@ -6490,9 +6490,9 @@ async function handleRegenerate(message: Message) {
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 1px solid rgba(20, 24, 30, 0.16);
+  border: 1px solid rgba(36, 31, 25, 0.16);
   border-radius: 13px;
-  background: rgba(20, 24, 30, 0.07);
+  background: rgba(36, 31, 25, 0.07);
   color: var(--sf-ink);
   font-size: 20px;
   font-weight: 400;
@@ -6500,8 +6500,8 @@ async function handleRegenerate(message: Message) {
 }
 
 .upload-mini-row:hover .upload-icon-btn {
-  border-color: rgba(20, 24, 30, 0.5);
-  background: rgba(20, 24, 30, 0.16);
+  border-color: rgba(36, 31, 25, 0.5);
+  background: rgba(36, 31, 25, 0.16);
   color: var(--sf-ink);
 }
 
@@ -6521,7 +6521,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .upload-mini-row .upload-label {
-  color: rgba(20, 24, 30, 0.92);
+  color: rgba(36, 31, 25, 0.92);
   font-size: 12.5px;
   font-weight: 700;
   line-height: 1.2;
@@ -6530,7 +6530,7 @@ async function handleRegenerate(message: Message) {
 .upload-mini-row .upload-hint {
   display: -webkit-box;
   overflow: hidden;
-  color: rgba(20, 24, 30, 0.45);
+  color: rgba(36, 31, 25, 0.45);
   font-size: 10.5px;
   line-height: 1.5;
   white-space: normal;
@@ -6543,9 +6543,9 @@ async function handleRegenerate(message: Message) {
   flex: 0 0 auto;
   width: 44px;
   height: 44px;
-  border: 1px solid rgba(20, 24, 30, 0.14);
+  border: 1px solid rgba(36, 31, 25, 0.14);
   border-radius: 11px;
-  background: rgba(20, 24, 30, 0.05);
+  background: rgba(36, 31, 25, 0.05);
   object-fit: cover;
 }
 
@@ -6562,8 +6562,8 @@ async function handleRegenerate(message: Message) {
   padding: 3px 8px;
   overflow: hidden;
   border-radius: 7px;
-  background: rgba(20, 24, 30, 0.06);
-  color: rgba(20, 24, 30, 0.6);
+  background: rgba(36, 31, 25, 0.06);
+  color: rgba(36, 31, 25, 0.6);
   font-size: 10.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6602,43 +6602,43 @@ async function handleRegenerate(message: Message) {
   width: 100%;
   min-height: 48px;
   padding: 0 14px;
-  border: 1px dashed rgba(20, 24, 30, 0.18);
+  border: 1px dashed rgba(36, 31, 25, 0.18);
   border-radius: 14px;
-  background: rgba(20, 24, 30, 0.03);
+  background: rgba(36, 31, 25, 0.03);
   color: var(--sf-ink);
   font-size: 12px;
 }
 
 .reference-input::placeholder {
-  color: rgba(20, 24, 30, 0.32);
+  color: rgba(36, 31, 25, 0.32);
 }
 
 .reference-input:focus {
   outline: none;
   border-style: solid;
-  border-color: rgba(20, 24, 30, 0.5);
-  box-shadow: 0 0 0 3px rgba(20, 24, 30, 0.12);
+  border-color: rgba(36, 31, 25, 0.5);
+  box-shadow: 0 0 0 3px rgba(36, 31, 25, 0.12);
 }
 
 /* 素材 / 动作控制容器与卡片保持同一套圆角与底色 */
 .multimodal-panel,
 .motion-control-panel,
 .subject-reference-card {
-  border: 1px solid rgba(20, 24, 30, 0.1);
+  border: 1px solid rgba(36, 31, 25, 0.1);
   border-radius: 16px;
-  background: rgba(20, 24, 30, 0.035);
+  background: rgba(36, 31, 25, 0.035);
 }
 
 .motion-control-note,
 .multimodal-note {
-  color: rgba(20, 24, 30, 0.78);
+  color: rgba(36, 31, 25, 0.78);
   font-size: 11.5px;
   line-height: 1.5;
 }
 
 .motion-control-note small,
 .multimodal-note small {
-  color: rgba(20, 24, 30, 0.45);
+  color: rgba(36, 31, 25, 0.45);
   font-size: 10.5px;
 }
 
@@ -6658,7 +6658,7 @@ async function handleRegenerate(message: Message) {
   flex: 0 0 auto;
   margin: auto 0 0;
   padding-top: 14px;
-  color: rgba(20, 24, 30, 0.26);
+  color: rgba(36, 31, 25, 0.26);
   font-size: 10.5px;
   line-height: 1.6;
 }
@@ -6672,28 +6672,28 @@ async function handleRegenerate(message: Message) {
 
 .multimodal-group {
   padding: 10px;
-  border: 1px dashed rgba(20, 24, 30, 0.16);
+  border: 1px dashed rgba(36, 31, 25, 0.16);
   border-radius: 14px;
-  background: rgba(20, 24, 30, 0.03);
+  background: rgba(36, 31, 25, 0.03);
 }
 
 .multimodal-group-title {
-  color: rgba(20, 24, 30, 0.86);
+  color: rgba(36, 31, 25, 0.86);
   font-size: 11px;
   font-weight: 600;
 }
 
 .multimodal-group-count {
-  color: rgba(20, 24, 30, 0.5);
+  color: rgba(36, 31, 25, 0.5);
   font-size: 10px;
 }
 
 .multimodal-add-btn {
   width: 52px;
   height: 52px;
-  border: 1px dashed rgba(20, 24, 30, 0.22);
+  border: 1px dashed rgba(36, 31, 25, 0.22);
   border-radius: 12px;
-  background: rgba(20, 24, 30, 0.05);
+  background: rgba(36, 31, 25, 0.05);
   color: var(--sf-ink);
   font-size: 20px;
   font-weight: 400;
@@ -6701,15 +6701,15 @@ async function handleRegenerate(message: Message) {
 }
 
 .multimodal-add-btn:hover {
-  border-color: rgba(20, 24, 30, 0.5);
-  background: rgba(20, 24, 30, 0.14);
+  border-color: rgba(36, 31, 25, 0.5);
+  background: rgba(36, 31, 25, 0.14);
   color: var(--sf-ink);
 }
 
 /* 参数区滚动条：常驻细条，提示还有内容 */
 .composer-control-panel {
   scrollbar-width: thin;
-  scrollbar-color: rgba(20, 24, 30, 0.16) transparent;
+  scrollbar-color: rgba(36, 31, 25, 0.16) transparent;
 }
 
 .composer-control-panel::-webkit-scrollbar {
@@ -6718,7 +6718,7 @@ async function handleRegenerate(message: Message) {
 
 .composer-control-panel::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.16);
+  background: rgba(36, 31, 25, 0.16);
 }
 
 .composer-control-panel::-webkit-scrollbar-track {
@@ -6728,7 +6728,7 @@ async function handleRegenerate(message: Message) {
 /* 输入框左下角的操作提示 */
 .composer-hint {
   margin-right: auto;
-  color: rgba(20, 24, 30, 0.32);
+  color: rgba(36, 31, 25, 0.32);
   font-size: 10.5px;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -6737,7 +6737,7 @@ async function handleRegenerate(message: Message) {
 /* 对话面板头：与配音 / Skill 页的 studio-panel-head 对齐 */
 .chat-stage-head {
   flex: 0 0 auto;
-  background: linear-gradient(90deg, rgba(20, 24, 30, 0.07), rgba(20, 24, 30, 0) 62%);
+  background: linear-gradient(90deg, rgba(36, 31, 25, 0.07), rgba(36, 31, 25, 0) 62%);
 }
 
 /* 稍窄的桌面端给对话区再让 40px，参数栏仍保持可读宽度 */
@@ -6797,8 +6797,8 @@ async function handleRegenerate(message: Message) {
 
 /* 扩图模式：上传区用暖色强调，和普通参考图区分 */
 .upload-card-row.is-expand-upload {
-  border-color: rgba(20, 24, 30, 0.34);
-  background: linear-gradient(180deg, rgba(20, 24, 30, 0.09), rgba(20, 24, 30, 0.02));
+  border-color: rgba(36, 31, 25, 0.34);
+  background: linear-gradient(180deg, rgba(36, 31, 25, 0.09), rgba(36, 31, 25, 0.02));
 }
 
 .upload-card-row.is-expand-upload.has-file {
@@ -6824,7 +6824,7 @@ async function handleRegenerate(message: Message) {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(20, 24, 30, 0.28);
+  background: rgba(36, 31, 25, 0.28);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
 }
@@ -6838,7 +6838,7 @@ async function handleRegenerate(message: Message) {
   border-radius: 22px;
   background: var(--sf-surface);
   color: var(--sf-ink);
-  box-shadow: 0 24px 70px rgba(20, 24, 30, 0.16);
+  box-shadow: 0 24px 70px rgba(36, 31, 25, 0.16);
   animation: expand-modal-in 0.22s ease-out;
 }
 
@@ -6863,7 +6863,7 @@ async function handleRegenerate(message: Message) {
 .expand-modal-kicker {
   display: block;
   margin-bottom: 4px;
-  color: rgba(20, 24, 30, 0.62);
+  color: rgba(36, 31, 25, 0.62);
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.18em;
@@ -6883,18 +6883,18 @@ async function handleRegenerate(message: Message) {
   justify-content: center;
   width: 30px;
   height: 30px;
-  border: 1px solid rgba(20, 24, 30, 0.12);
+  border: 1px solid rgba(36, 31, 25, 0.12);
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.05);
-  color: rgba(20, 24, 30, 0.72);
+  background: rgba(36, 31, 25, 0.05);
+  color: rgba(36, 31, 25, 0.72);
   font-size: 20px;
   line-height: 1;
   cursor: pointer;
 }
 
 .expand-modal-close:hover {
-  border-color: rgba(20, 24, 30, 0.34);
-  background: rgba(20, 24, 30, 0.12);
+  border-color: rgba(36, 31, 25, 0.34);
+  background: rgba(36, 31, 25, 0.12);
   color: var(--sf-ink);
 }
 
@@ -6902,9 +6902,9 @@ async function handleRegenerate(message: Message) {
   position: relative;
   margin-top: 14px;
   overflow: hidden;
-  border: 1px solid rgba(20, 24, 30, 0.1);
+  border: 1px solid rgba(36, 31, 25, 0.1);
   border-radius: 14px;
-  background: rgba(20, 24, 30, 0.08);
+  background: rgba(36, 31, 25, 0.08);
   aspect-ratio: 16 / 8;
 }
 
@@ -6920,10 +6920,10 @@ async function handleRegenerate(message: Message) {
   right: 8px;
   bottom: 8px;
   padding: 4px 8px;
-  border: 1px solid rgba(20, 24, 30, 0.12);
+  border: 1px solid rgba(36, 31, 25, 0.12);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.92);
-  color: rgba(20, 24, 30, 0.82);
+  color: rgba(36, 31, 25, 0.82);
   font-size: 9.5px;
   font-weight: 600;
   backdrop-filter: blur(10px);
@@ -6951,17 +6951,17 @@ async function handleRegenerate(message: Message) {
   gap: 5px;
   min-height: 88px;
   padding: 9px 6px 8px;
-  border: 1px solid rgba(20, 24, 30, 0.11);
+  border: 1px solid rgba(36, 31, 25, 0.11);
   border-radius: 13px;
-  background: rgba(20, 24, 30, 0.045);
-  color: rgba(20, 24, 30, 0.86);
+  background: rgba(36, 31, 25, 0.045);
+  color: rgba(36, 31, 25, 0.86);
   cursor: pointer;
   transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
 
 .expand-ratio-btn:hover:not(:disabled) {
-  border-color: rgba(20, 24, 30, 0.42);
-  background: rgba(20, 24, 30, 0.13);
+  border-color: rgba(36, 31, 25, 0.42);
+  background: rgba(36, 31, 25, 0.13);
   transform: translateY(-2px);
 }
 
@@ -6984,7 +6984,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .expand-ratio-size {
-  color: rgba(20, 24, 30, 0.38);
+  color: rgba(36, 31, 25, 0.38);
   font-size: 8.5px;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -7010,11 +7010,11 @@ async function handleRegenerate(message: Message) {
   gap: 12px;
   margin-top: 16px;
   padding-top: 13px;
-  border-top: 1px solid rgba(20, 24, 30, 0.08);
+  border-top: 1px solid rgba(36, 31, 25, 0.08);
 }
 
 .expand-modal-hint {
-  color: rgba(20, 24, 30, 0.36);
+  color: rgba(36, 31, 25, 0.36);
   font-size: 10px;
   line-height: 1.45;
 }
@@ -7023,18 +7023,18 @@ async function handleRegenerate(message: Message) {
   flex: 0 0 auto;
   min-height: 32px;
   padding: 0 16px;
-  border: 1px solid rgba(20, 24, 30, 0.14);
+  border: 1px solid rgba(36, 31, 25, 0.14);
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.06);
-  color: rgba(20, 24, 30, 0.78);
+  background: rgba(36, 31, 25, 0.06);
+  color: rgba(36, 31, 25, 0.78);
   font-size: 11px;
   font-weight: 650;
   cursor: pointer;
 }
 
 .expand-modal-cancel:hover {
-  border-color: rgba(20, 24, 30, 0.32);
-  background: rgba(20, 24, 30, 0.1);
+  border-color: rgba(36, 31, 25, 0.32);
+  background: rgba(36, 31, 25, 0.1);
   color: var(--sf-ink);
 }
 
@@ -7099,10 +7099,10 @@ async function handleRegenerate(message: Message) {
   gap: 6px;
   min-height: 36px;
   padding: 0 15px;
-  border: 1px solid rgba(20, 24, 30, 0.10);
+  border: 1px solid rgba(36, 31, 25, 0.10);
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.045);
-  color: rgba(20, 24, 30, 0.76);
+  background: rgba(36, 31, 25, 0.045);
+  color: rgba(36, 31, 25, 0.76);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
@@ -7110,8 +7110,8 @@ async function handleRegenerate(message: Message) {
 }
 
 .header-action:hover {
-  border-color: rgba(20, 24, 30, 0.07);
-  background: rgba(20, 24, 30, 0.12);
+  border-color: rgba(36, 31, 25, 0.07);
+  background: rgba(36, 31, 25, 0.12);
   color: var(--sf-ink);
 }
 
@@ -7122,7 +7122,7 @@ async function handleRegenerate(message: Message) {
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.07);
+  background: rgba(36, 31, 25, 0.07);
   color: var(--sf-ink);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
@@ -7159,7 +7159,7 @@ async function handleRegenerate(message: Message) {
   padding: 2px 8px 8px 2px;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
-  scrollbar-color: rgba(20, 24, 30, 0.07) rgba(20, 24, 30, 0.04);
+  scrollbar-color: rgba(36, 31, 25, 0.07) rgba(36, 31, 25, 0.04);
   overscroll-behavior: contain;
 }
 
@@ -7169,13 +7169,13 @@ async function handleRegenerate(message: Message) {
 
 .gallery-area::-webkit-scrollbar-track {
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.04);
+  background: rgba(36, 31, 25, 0.04);
 }
 
 .gallery-area::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.07);
+  background: rgba(36, 31, 25, 0.07);
   background-clip: padding-box;
 }
 
@@ -7195,10 +7195,10 @@ async function handleRegenerate(message: Message) {
   place-items: center;
   width: 54px;
   height: 54px;
-  border: 1px solid rgba(20, 24, 30, 0.1);
+  border: 1px solid rgba(36, 31, 25, 0.1);
   border-radius: 18px;
-  background: rgba(20, 24, 30, 0.04);
-  color: rgba(20, 24, 30, 0.07);
+  background: rgba(36, 31, 25, 0.04);
+  color: rgba(36, 31, 25, 0.07);
 }
 
 .empty-mark svg {
@@ -7208,7 +7208,7 @@ async function handleRegenerate(message: Message) {
 
 .gallery-empty h2 {
   margin: 0;
-  color: rgba(20, 24, 30, 0.94);
+  color: rgba(36, 31, 25, 0.94);
   font-size: clamp(20px, 2vw, 26px);
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -7217,7 +7217,7 @@ async function handleRegenerate(message: Message) {
 .gallery-empty p {
   max-width: 520px;
   margin: 0;
-  color: rgba(20, 24, 30, 0.44);
+  color: rgba(36, 31, 25, 0.44);
   font-size: 12.5px;
   line-height: 1.7;
 }
@@ -7235,9 +7235,9 @@ async function handleRegenerate(message: Message) {
   flex-direction: column;
   gap: 4px;
   padding: 12px 14px;
-  border: 1px solid rgba(20, 24, 30, 0.08);
+  border: 1px solid rgba(36, 31, 25, 0.08);
   border-radius: 14px;
-  background: rgba(20, 24, 30, 0.03);
+  background: rgba(36, 31, 25, 0.03);
   color: inherit;
   text-align: left;
   cursor: pointer;
@@ -7245,19 +7245,19 @@ async function handleRegenerate(message: Message) {
 }
 
 .starter:hover {
-  border-color: rgba(20, 24, 30, 0.07);
-  background: rgba(20, 24, 30, 0.09);
+  border-color: rgba(36, 31, 25, 0.07);
+  background: rgba(36, 31, 25, 0.09);
   transform: translateY(-1px);
 }
 
 .starter-title {
-  color: rgba(20, 24, 30, 0.9);
+  color: rgba(36, 31, 25, 0.9);
   font-size: 12.5px;
   font-weight: 650;
 }
 
 .starter-desc {
-  color: rgba(20, 24, 30, 0.4);
+  color: rgba(36, 31, 25, 0.4);
   font-size: 10.5px;
   line-height: 1.5;
 }
@@ -7283,7 +7283,7 @@ async function handleRegenerate(message: Message) {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  color: rgba(20, 24, 30, 0.9);
+  color: rgba(36, 31, 25, 0.9);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -7292,7 +7292,7 @@ async function handleRegenerate(message: Message) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  color: rgba(20, 24, 30, 0.36);
+  color: rgba(36, 31, 25, 0.36);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -7350,7 +7350,7 @@ async function handleRegenerate(message: Message) {
   position: relative;
   margin: 0;
   overflow: hidden;
-  border: 1px solid rgba(20, 24, 30, 0.08);
+  border: 1px solid rgba(36, 31, 25, 0.08);
   border-radius: 16px;
   aspect-ratio: 16 / 9;
   background: var(--sf-surface);
@@ -7359,7 +7359,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .video-tile:hover {
-  border-color: rgba(20, 24, 30, 0.07);
+  border-color: rgba(36, 31, 25, 0.07);
   transform: translateY(-2px);
 }
 
@@ -7379,17 +7379,17 @@ async function handleRegenerate(message: Message) {
   place-items: center;
   width: 46px;
   height: 46px;
-  border: 1px solid rgba(20, 24, 30, 0.24);
+  border: 1px solid rgba(36, 31, 25, 0.24);
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.92);
-  color: rgba(20, 24, 30, 0.9);
+  color: rgba(36, 31, 25, 0.9);
   transform: translate(-50%, -50%);
   backdrop-filter: blur(10px);
   transition: background 0.2s ease, transform 0.2s ease;
 }
 
 .video-tile:hover .tile-play {
-  background: rgba(20, 24, 30, 0.07);
+  background: rgba(36, 31, 25, 0.07);
   transform: translate(-50%, -50%) scale(1.06);
 }
 
@@ -7410,7 +7410,7 @@ async function handleRegenerate(message: Message) {
   padding: 0 5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.92);
-  color: rgba(20, 24, 30, 0.8);
+  color: rgba(36, 31, 25, 0.8);
   font-size: 10px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -7443,10 +7443,10 @@ async function handleRegenerate(message: Message) {
 .tile-tools :deep(.add-to-project) {
   min-height: 26px;
   padding: 0 9px;
-  border-color: rgba(20, 24, 30, 0.16);
+  border-color: rgba(36, 31, 25, 0.16);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.94);
-  color: rgba(20, 24, 30, 0.82);
+  color: rgba(36, 31, 25, 0.82);
   font-size: 11px;
   font-weight: 500;
 }
@@ -7458,10 +7458,10 @@ async function handleRegenerate(message: Message) {
 .tile-btn {
   min-height: 26px;
   padding: 0 9px;
-  border: 1px solid rgba(20, 24, 30, 0.16);
+  border: 1px solid rgba(36, 31, 25, 0.16);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.94);
-  color: rgba(20, 24, 30, 0.82);
+  color: rgba(36, 31, 25, 0.82);
   font-size: 10px;
   font-weight: 600;
   cursor: pointer;
@@ -7470,15 +7470,15 @@ async function handleRegenerate(message: Message) {
 }
 
 .tile-btn:hover {
-  border-color: rgba(20, 24, 30, 0.07);
-  background: rgba(20, 24, 30, 0.07);
+  border-color: rgba(36, 31, 25, 0.07);
+  background: rgba(36, 31, 25, 0.07);
   color: var(--sf-ink);
 }
 
 .tile-size {
   margin-left: auto;
   overflow: hidden;
-  color: rgba(20, 24, 30, 0.42);
+  color: rgba(36, 31, 25, 0.42);
   font-size: 9.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -7492,7 +7492,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .tile-pending:hover {
-  border-color: rgba(20, 24, 30, 0.08);
+  border-color: rgba(36, 31, 25, 0.08);
   transform: none;
 }
 
@@ -7501,9 +7501,9 @@ async function handleRegenerate(message: Message) {
   inset: 0;
   background: linear-gradient(
     110deg,
-    rgba(20, 24, 30, 0.02) 20%,
-    rgba(20, 24, 30, 0.07) 42%,
-    rgba(20, 24, 30, 0.02) 64%
+    rgba(36, 31, 25, 0.02) 20%,
+    rgba(36, 31, 25, 0.07) 42%,
+    rgba(36, 31, 25, 0.02) 64%
   );
   background-size: 220% 100%;
   animation: video-shimmer 1.5s linear infinite;
@@ -7520,7 +7520,7 @@ async function handleRegenerate(message: Message) {
 
 .tile-pending-text {
   position: relative;
-  color: rgba(20, 24, 30, 0.34);
+  color: rgba(36, 31, 25, 0.34);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -7533,15 +7533,15 @@ async function handleRegenerate(message: Message) {
   gap: 10px;
   flex: 0 0 auto;
   padding: 12px 14px 11px;
-  border: 1px solid rgba(20, 24, 30, 0.09);
+  border: 1px solid rgba(36, 31, 25, 0.09);
   border-radius: 20px;
   background: var(--sf-surface);
-  box-shadow: 0 1px 2px rgba(20, 24, 30, 0.04);
+  box-shadow: 0 1px 2px rgba(36, 31, 25, 0.04);
   transition: border-color 0.24s ease;
 }
 
 .prompt-card:focus-within {
-  border-color: rgba(20, 24, 30, 0.07);
+  border-color: rgba(36, 31, 25, 0.07);
 }
 
 .prompt-field {
@@ -7558,7 +7558,7 @@ async function handleRegenerate(message: Message) {
   padding: 11px 2px;
   border: 0;
   background: transparent;
-  color: rgba(20, 24, 30, 0.94);
+  color: rgba(36, 31, 25, 0.94);
   font: inherit;
   font-size: 14px;
   line-height: 1.55;
@@ -7567,7 +7567,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .prompt-input::placeholder {
-  color: rgba(20, 24, 30, 0.32);
+  color: rgba(36, 31, 25, 0.32);
 }
 
 .prompt-buttons {
@@ -7581,10 +7581,10 @@ async function handleRegenerate(message: Message) {
 .ghost-pill {
   min-height: 32px;
   padding: 0 12px;
-  border: 1px solid rgba(20, 24, 30, 0.12);
+  border: 1px solid rgba(36, 31, 25, 0.12);
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.05);
-  color: rgba(20, 24, 30, 0.72);
+  background: rgba(36, 31, 25, 0.05);
+  color: rgba(36, 31, 25, 0.72);
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
@@ -7592,8 +7592,8 @@ async function handleRegenerate(message: Message) {
 }
 
 .ghost-pill:hover:not(:disabled) {
-  border-color: rgba(20, 24, 30, 0.07);
-  background: rgba(20, 24, 30, 0.14);
+  border-color: rgba(36, 31, 25, 0.07);
+  background: rgba(36, 31, 25, 0.14);
   color: var(--sf-ink);
 }
 
@@ -7673,10 +7673,10 @@ async function handleRegenerate(message: Message) {
   min-height: 24px;
   padding: 0 10px;
   overflow: hidden;
-  border: 1px solid rgba(20, 24, 30, 0.08);
+  border: 1px solid rgba(36, 31, 25, 0.08);
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.045);
-  color: rgba(20, 24, 30, 0.58);
+  background: rgba(36, 31, 25, 0.045);
+  color: rgba(36, 31, 25, 0.58);
   font-size: 10.5px;
   font-weight: 600;
   white-space: nowrap;
@@ -7684,7 +7684,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .pchip-model {
-  color: rgba(20, 24, 30, 0.82);
+  color: rgba(36, 31, 25, 0.82);
 }
 
 .pchip-warn {
@@ -7696,7 +7696,7 @@ async function handleRegenerate(message: Message) {
 .pchip-action {
   display: none;
   margin-left: auto;
-  border-color: rgba(20, 24, 30, 0.07);
+  border-color: rgba(36, 31, 25, 0.07);
   color: var(--sf-ink);
   cursor: pointer;
 }
@@ -7708,10 +7708,10 @@ async function handleRegenerate(message: Message) {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid rgba(20, 24, 30, 0.08);
+  border: 1px solid rgba(36, 31, 25, 0.08);
   border-radius: 22px;
   background: var(--sf-surface);
-  box-shadow: 0 1px 2px rgba(20, 24, 30, 0.04);
+  box-shadow: 0 1px 2px rgba(36, 31, 25, 0.04);
 }
 
 .rail-head {
@@ -7720,11 +7720,11 @@ async function handleRegenerate(message: Message) {
   justify-content: space-between;
   flex: 0 0 auto;
   padding: 14px 16px 10px;
-  border-bottom: 1px solid rgba(20, 24, 30, 0.06);
+  border-bottom: 1px solid rgba(36, 31, 25, 0.06);
 }
 
 .rail-title {
-  color: rgba(20, 24, 30, 0.86);
+  color: rgba(36, 31, 25, 0.86);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -7735,10 +7735,10 @@ async function handleRegenerate(message: Message) {
   display: none;
   width: 26px;
   height: 26px;
-  border: 1px solid rgba(20, 24, 30, 0.12);
+  border: 1px solid rgba(36, 31, 25, 0.12);
   border-radius: 50%;
   background: transparent;
-  color: rgba(20, 24, 30, 0.6);
+  color: rgba(36, 31, 25, 0.6);
   font-size: 11px;
   cursor: pointer;
 }
@@ -7753,7 +7753,7 @@ async function handleRegenerate(message: Message) {
   overflow-y: auto;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
-  scrollbar-color: rgba(20, 24, 30, 0.07) rgba(20, 24, 30, 0.05);
+  scrollbar-color: rgba(36, 31, 25, 0.07) rgba(36, 31, 25, 0.05);
   overscroll-behavior: contain;
 }
 
@@ -7767,13 +7767,13 @@ async function handleRegenerate(message: Message) {
 
 .rail-scroll::-webkit-scrollbar-track {
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.045);
+  background: rgba(36, 31, 25, 0.045);
 }
 
 .rail-scroll::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.07);
+  background: rgba(36, 31, 25, 0.07);
   background-clip: padding-box;
 }
 
@@ -7782,13 +7782,13 @@ async function handleRegenerate(message: Message) {
   flex-direction: column;
   gap: 9px;
   padding: 12px;
-  border: 1px solid rgba(20, 24, 30, 0.07);
+  border: 1px solid rgba(36, 31, 25, 0.07);
   border-radius: 16px;
-  background: rgba(20, 24, 30, 0.028);
+  background: rgba(36, 31, 25, 0.028);
 }
 
 .rail-label {
-  color: rgba(20, 24, 30, 0.46);
+  color: rgba(36, 31, 25, 0.46);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -7797,7 +7797,7 @@ async function handleRegenerate(message: Message) {
 
 .rail-hint {
   margin: 0;
-  color: rgba(20, 24, 30, 0.36);
+  color: rgba(36, 31, 25, 0.36);
   font-size: 10.5px;
   line-height: 1.6;
 }
@@ -7819,10 +7819,10 @@ async function handleRegenerate(message: Message) {
 .chip {
   min-height: 30px;
   padding: 0 13px;
-  border: 1px solid rgba(20, 24, 30, 0.1);
+  border: 1px solid rgba(36, 31, 25, 0.1);
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.04);
-  color: rgba(20, 24, 30, 0.66);
+  background: rgba(36, 31, 25, 0.04);
+  color: rgba(36, 31, 25, 0.66);
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
@@ -7830,7 +7830,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .chip:hover:not(:disabled) {
-  border-color: rgba(20, 24, 30, 0.07);
+  border-color: rgba(36, 31, 25, 0.07);
   color: var(--sf-ink);
 }
 
@@ -7862,17 +7862,17 @@ async function handleRegenerate(message: Message) {
   align-items: center;
   gap: 6px;
   padding: 9px 4px 7px;
-  border: 1px solid rgba(20, 24, 30, 0.09);
+  border: 1px solid rgba(36, 31, 25, 0.09);
   border-radius: 12px;
-  background: rgba(20, 24, 30, 0.03);
-  color: rgba(20, 24, 30, 0.5);
+  background: rgba(36, 31, 25, 0.03);
+  color: rgba(36, 31, 25, 0.5);
   font-size: 10px;
   cursor: pointer;
   transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
 }
 
 .ratio-chip:hover:not(:disabled) {
-  border-color: rgba(20, 24, 30, 0.07);
+  border-color: rgba(36, 31, 25, 0.07);
   color: var(--sf-ink);
 }
 
@@ -7922,7 +7922,7 @@ async function handleRegenerate(message: Message) {
   z-index: 110;
   display: flex;
   justify-content: flex-end;
-  background: rgba(20, 24, 30, 0.28);
+  background: rgba(36, 31, 25, 0.28);
   backdrop-filter: blur(6px);
 }
 
@@ -7931,7 +7931,7 @@ async function handleRegenerate(message: Message) {
   flex-direction: column;
   width: min(100%, 400px);
   padding: 18px 16px;
-  border-left: 1px solid rgba(20, 24, 30, 0.08);
+  border-left: 1px solid rgba(36, 31, 25, 0.08);
   background: var(--sf-surface);
   animation: video-slide-in 0.26s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -7949,11 +7949,11 @@ async function handleRegenerate(message: Message) {
   justify-content: space-between;
   flex: 0 0 auto;
   padding-bottom: 12px;
-  border-bottom: 1px solid rgba(20, 24, 30, 0.07);
+  border-bottom: 1px solid rgba(36, 31, 25, 0.07);
 }
 
 .history-kicker {
-  color: rgba(20, 24, 30, 0.34);
+  color: rgba(36, 31, 25, 0.34);
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -7970,17 +7970,17 @@ async function handleRegenerate(message: Message) {
 .history-close {
   width: 28px;
   height: 28px;
-  border: 1px solid rgba(20, 24, 30, 0.12);
+  border: 1px solid rgba(36, 31, 25, 0.12);
   border-radius: 50%;
   background: transparent;
-  color: rgba(20, 24, 30, 0.6);
+  color: rgba(36, 31, 25, 0.6);
   font-size: 11px;
   cursor: pointer;
 }
 
 .history-empty {
   margin: 22px 2px;
-  color: rgba(20, 24, 30, 0.4);
+  color: rgba(36, 31, 25, 0.4);
   font-size: 12px;
   line-height: 1.7;
 }
@@ -8003,9 +8003,9 @@ async function handleRegenerate(message: Message) {
   gap: 10px;
   width: 100%;
   padding: 8px;
-  border: 1px solid rgba(20, 24, 30, 0.07);
+  border: 1px solid rgba(36, 31, 25, 0.07);
   border-radius: 14px;
-  background: rgba(20, 24, 30, 0.025);
+  background: rgba(36, 31, 25, 0.025);
   color: inherit;
   text-align: left;
   cursor: pointer;
@@ -8013,13 +8013,13 @@ async function handleRegenerate(message: Message) {
 }
 
 .history-item-btn:hover {
-  border-color: rgba(20, 24, 30, 0.07);
-  background: rgba(20, 24, 30, 0.08);
+  border-color: rgba(36, 31, 25, 0.07);
+  background: rgba(36, 31, 25, 0.08);
 }
 
 .history-item.active .history-item-btn {
-  border-color: rgba(20, 24, 30, 0.07);
-  background: rgba(20, 24, 30, 0.12);
+  border-color: rgba(36, 31, 25, 0.07);
+  background: rgba(36, 31, 25, 0.12);
 }
 
 .history-thumb {
@@ -8030,7 +8030,7 @@ async function handleRegenerate(message: Message) {
   height: 52px;
   overflow: hidden;
   border-radius: 10px;
-  background: rgba(20, 24, 30, 0.05);
+  background: rgba(36, 31, 25, 0.05);
 }
 
 .history-thumb img {
@@ -8040,7 +8040,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .history-thumb-empty {
-  color: rgba(20, 24, 30, 0.4);
+  color: rgba(36, 31, 25, 0.4);
   font-size: 13px;
 }
 
@@ -8056,13 +8056,13 @@ async function handleRegenerate(message: Message) {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  color: rgba(20, 24, 30, 0.82);
+  color: rgba(36, 31, 25, 0.82);
   font-size: 11.5px;
   line-height: 1.45;
 }
 
 .history-meta {
-  color: rgba(20, 24, 30, 0.34);
+  color: rgba(36, 31, 25, 0.34);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
@@ -8076,7 +8076,7 @@ async function handleRegenerate(message: Message) {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(20, 24, 30, 0.28);
+  background: rgba(36, 31, 25, 0.28);
   backdrop-filter: blur(10px);
 }
 
@@ -8086,10 +8086,10 @@ async function handleRegenerate(message: Message) {
   gap: 12px;
   width: min(100%, 920px);
   padding: 16px;
-  border: 1px solid rgba(20, 24, 30, 0.1);
+  border: 1px solid rgba(36, 31, 25, 0.1);
   border-radius: 22px;
   background: var(--sf-surface);
-  box-shadow: 0 30px 90px rgba(20, 24, 30, 0.08);
+  box-shadow: 0 30px 90px rgba(36, 31, 25, 0.08);
 }
 
 .video-preview-head {
@@ -8099,7 +8099,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .video-preview-kicker {
-  color: rgba(20, 24, 30, 0.34);
+  color: rgba(36, 31, 25, 0.34);
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -8116,10 +8116,10 @@ async function handleRegenerate(message: Message) {
 .video-preview-close {
   width: 30px;
   height: 30px;
-  border: 1px solid rgba(20, 24, 30, 0.12);
+  border: 1px solid rgba(36, 31, 25, 0.12);
   border-radius: 50%;
   background: transparent;
-  color: rgba(20, 24, 30, 0.62);
+  color: rgba(36, 31, 25, 0.62);
   font-size: 12px;
   cursor: pointer;
 }
@@ -8136,7 +8136,7 @@ async function handleRegenerate(message: Message) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  color: rgba(20, 24, 30, 0.5);
+  color: rgba(36, 31, 25, 0.5);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -8202,7 +8202,7 @@ async function handleRegenerate(message: Message) {
     inset: 0;
     z-index: 111;
     display: block;
-    background: rgba(20, 24, 30, 0.28);
+    background: rgba(36, 31, 25, 0.28);
     backdrop-filter: blur(4px);
   }
 

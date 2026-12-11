@@ -3,7 +3,7 @@
     <!-- 背景：ASCII 渐隐层，鼠标掠过时字符会被打散重排 -->
     <div class="login-ambient" aria-hidden="true">
       <GradientASCII
-        :colors="['#31373f', '#2f6fed', '#6d7785', '#c3c6ca']"
+        :colors="['#3a322a', '#b4553a', '#8a7358', '#d8c3a5']"
         shape="horizon"
         characters=" .:-=+*x#%@"
         :cell-size="14"
@@ -455,8 +455,8 @@ async function handleSubmit() {
   background: rgba(255, 253, 249, 0.96);
   backdrop-filter: blur(18px) saturate(1.1);
   box-shadow:
-    0 30px 70px -40px rgba(15, 23, 36, 0.45),
-    0 2px 10px rgba(15, 23, 36, 0.05);
+    0 30px 70px -40px rgba(50, 38, 25, 0.45),
+    0 2px 10px rgba(50, 38, 25, 0.05);
 }
 
 @keyframes login-card-in {
@@ -541,9 +541,9 @@ async function handleSubmit() {
 }
 
 .input-shell:focus-within {
-  border-color: rgba(47, 111, 237, 0.55);
+  border-color: rgba(180, 85, 58, 0.55);
   background: var(--sf-surface);
-  box-shadow: 0 0 0 3px rgba(47, 111, 237, 0.09);
+  box-shadow: 0 0 0 3px rgba(180, 85, 58, 0.09);
 }
 
 .input-shell.has-error {
@@ -643,7 +643,7 @@ async function handleSubmit() {
 }
 
 .plain-input:focus {
-  border-color: rgba(47, 111, 237, 0.55);
+  border-color: rgba(180, 85, 58, 0.55);
 }
 
 .field-hint {
@@ -694,7 +694,7 @@ async function handleSubmit() {
 }
 
 .submit-button:hover:not(:disabled) {
-  background: #30363f;
+  background: #37322b;
   box-shadow: var(--sf-shadow-md);
 }
 

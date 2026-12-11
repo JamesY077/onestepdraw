@@ -312,7 +312,7 @@ async function copyContent() {
 
 .ref-template-copy strong {
   overflow: hidden;
-  color: #323840;
+  color: #4a2f26;
   font-size: 10.5px;
   font-weight: 600;
   text-overflow: ellipsis;
@@ -320,7 +320,7 @@ async function copyContent() {
 }
 
 .ref-template-copy small {
-  color: #9097a1;
+  color: #ad9185;
   font-size: 9px;
 }
 
@@ -365,7 +365,7 @@ async function copyContent() {
   height: 26px;
   flex: none;
   border-radius: 5px;
-  background: #f1f2f3;
+  background: #f2f2ec;
   color: var(--sf-ink-3);
 }
 
@@ -407,7 +407,7 @@ async function copyContent() {
   height: 26px;
   flex: none;
   border-radius: 5px;
-  background: #edeeef;
+  background: #f4ece7;
   object-fit: cover;
 }
 
@@ -432,7 +432,7 @@ async function copyContent() {
 
 .ref-clip-copy strong {
   overflow: hidden;
-  color: #323840;
+  color: #4a2f26;
   font-size: 9.5px;
   font-weight: 600;
   text-overflow: ellipsis;
@@ -440,7 +440,7 @@ async function copyContent() {
 }
 
 .ref-clip-copy small {
-  color: #9299a3;
+  color: #b09286;
   font-size: 8.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -459,7 +459,7 @@ async function copyContent() {
 .user-bubble {
   padding: 10px 14px;
   border-radius: 16px 16px 4px 16px;
-  background: #f2f2f3;
+  background: #f2f2ef;
   color: var(--sf-ink);
   font-size: 14.5px;
   line-height: 1.7;
@@ -470,7 +470,7 @@ async function copyContent() {
 .reasoning-block {
   margin-bottom: 12px;
   padding: 9px 12px;
-  border: 1px solid #eaebec;
+  border: 1px solid #ebebe6;
   border-radius: 10px;
   background: var(--sf-surface-2);
 }

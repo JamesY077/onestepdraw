@@ -87,9 +87,9 @@ function statusLabel(status: AgentToolActivityStatus): string {
 .run-trace {
   margin-bottom: 12px;
   overflow: hidden;
-  border: 1px solid #e7e8e9;
+  border: 1px solid #e9e8e2;
   border-radius: 11px;
-  background: #fafafa;
+  background: #fafaf7;
 }
 
 .run-trace summary {
@@ -153,7 +153,7 @@ function statusLabel(status: AgentToolActivityStatus): string {
 
 .run-body {
   padding: 0 12px 11px 27px;
-  border-top: 1px solid #edeeef;
+  border-top: 1px solid #efeee9;
 }
 
 .run-plan,
@@ -167,7 +167,7 @@ function statusLabel(status: AgentToolActivityStatus): string {
   display: grid;
   gap: 6px;
   padding-bottom: 10px;
-  border-bottom: 1px solid #edeeef;
+  border-bottom: 1px solid #efeee9;
 }
 
 .run-plan li {
@@ -184,7 +184,7 @@ function statusLabel(status: AgentToolActivityStatus): string {
   height: 6px;
   flex: none;
   margin-top: 5px;
-  border: 1px solid #c5c8cc;
+  border: 1px solid #c8c7c0;
   border-radius: 50%;
 }
 
@@ -223,7 +223,7 @@ function statusLabel(status: AgentToolActivityStatus): string {
   flex: none;
   margin-top: 6px;
   border-radius: 50%;
-  background: #b3b8be;
+  background: #b8b7b0;
 }
 
 .activity-state.is-running {
@@ -240,7 +240,7 @@ function statusLabel(status: AgentToolActivityStatus): string {
 }
 
 .activity-state.is-stopped {
-  background: #a3a9b1;
+  background: #aaa89f;
 }
 
 .activity-copy {

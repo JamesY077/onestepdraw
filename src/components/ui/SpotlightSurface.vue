@@ -6,7 +6,7 @@
     :surface="`var(--sf-surface)`"
     :border="`var(--sf-line)`"
     shadow="none"
-    spotlight-color="#2f6fed"
+    spotlight-color="#b4553a"
     :intensity="0.14"
     :spotlight-size="300"
     :softness="0.74"

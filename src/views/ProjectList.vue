@@ -348,7 +348,7 @@ async function handleDelete(item: EditProject) {
   bottom: 10px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(20, 24, 30, 0.72);
+  background: rgba(36, 31, 25, 0.72);
   color: var(--sf-surface);
   font-family: var(--sf-font-mono);
   font-size: 10.5px;

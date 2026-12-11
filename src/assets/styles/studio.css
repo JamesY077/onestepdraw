@@ -222,9 +222,9 @@
 
 .studio-field:focus {
   outline: none;
-  border-color: rgba(47, 111, 237, 0.5);
+  border-color: rgba(180, 85, 58, 0.5);
   background: var(--sf-surface);
-  box-shadow: 0 0 0 3px rgba(47, 111, 237, 0.09);
+  box-shadow: 0 0 0 3px rgba(180, 85, 58, 0.09);
 }
 
 /* ---------- 滚动条 ---------- */

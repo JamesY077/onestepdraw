@@ -185,14 +185,14 @@ async function handleClick(event: MouseEvent) {
 .markdown-body :deep(blockquote) {
   margin: 0 0 0.9em;
   padding: 0.15em 0 0.15em 1em;
-  border-left: 2px solid #dddee0;
+  border-left: 2px solid #deded9;
   color: #5f5f59;
 }
 
 .markdown-body :deep(a) {
   color: var(--sf-ink);
   text-decoration: underline;
-  text-decoration-color: #c7c9cd;
+  text-decoration-color: #c9c9c3;
   text-underline-offset: 3px;
 }
 
@@ -203,7 +203,7 @@ async function handleClick(event: MouseEvent) {
 .markdown-body :deep(code) {
   padding: 0.16em 0.4em;
   border-radius: 5px;
-  background: #f0f1f2;
+  background: #f1f1ed;
   color: var(--sf-ink);
   font-family: 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace;
   font-size: 0.88em;
@@ -222,9 +222,9 @@ async function handleClick(event: MouseEvent) {
 .markdown-body :deep(.md-code) {
   margin: 0 0 1em;
   overflow: hidden;
-  border: 1px solid #e7e8e9;
+  border: 1px solid #e8e8e3;
   border-radius: 12px;
-  background: #fbfbfb;
+  background: #fbfbf9;
 }
 
 .markdown-body :deep(.md-code-head) {
@@ -232,8 +232,8 @@ async function handleClick(event: MouseEvent) {
   align-items: center;
   justify-content: space-between;
   padding: 7px 12px;
-  border-bottom: 1px solid #ecedee;
-  background: #f6f6f6;
+  border-bottom: 1px solid #ededE8;
+  background: #f6f6f3;
   color: #8a8a84;
   font-size: 11.5px;
   font-weight: 600;
@@ -281,7 +281,7 @@ async function handleClick(event: MouseEvent) {
 .markdown-body :deep(th),
 .markdown-body :deep(td) {
   padding: 8px 10px;
-  border: 1px solid #e7e8e9;
+  border: 1px solid #e8e8e3;
   text-align: left;
 }
 

@@ -250,8 +250,8 @@ function regenerate(shotId: string) {
 .shot-reference-status.is-running, .shot-production-status.is-running { color: #9a5a12; }
 .shot-reference-status.is-failed, .shot-production-status.is-failed { color: #b14b3c; }
 .shot-reference-status.is-pending { color: #9a5a12; }
-.shot-media { position: relative; display: grid; height: 156px; margin-top: 9px; overflow: hidden; place-items: center; border-radius: 7px; background: #e6e7e9; }
-.shot-media img, .shot-media video { width: 100%; height: 100%; object-fit: contain; background: #e6e7e9; }
+.shot-media { position: relative; display: grid; height: 156px; margin-top: 9px; overflow: hidden; place-items: center; border-radius: 7px; background: #e9e7e0; }
+.shot-media img, .shot-media video { width: 100%; height: 100%; object-fit: contain; background: #e9e7e0; }
 .shot-media-source { position: absolute; right: 6px; bottom: 6px; padding: 3px 6px; border-radius: 4px; background: rgba(31, 34, 30, .72); color: #fff; font-size: 8px; pointer-events: none; }
 .shot-media-empty { display: flex; align-items: center; flex-direction: column; gap: 7px; color: var(--sf-ink-3); }
 .shot-media-mark { color: var(--sf-terra-strong); font-family: var(--sf-font-serif); font-size: 28px; }
