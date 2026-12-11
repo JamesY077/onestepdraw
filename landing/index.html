@@ -27,6 +27,7 @@
           <a class="brand" href="/" aria-label="Stepframe 首页">
             <img src="./images/app-icon.svg" width="28" height="28" alt="" />
             <span>Stepframe</span>
+            <span class="badge" aria-label="测试版">BETA</span>
           </a>
           <nav class="nav__links" aria-label="主导航">
             <a href="#position">定位</a>
@@ -40,17 +41,23 @@
 
     <main>
       <section class="hero">
-        <div class="sky" aria-hidden="true">
-          <span class="bubble bubble--1"></span>
-          <span class="bubble bubble--2"></span>
-          <span class="bubble bubble--3"></span>
-          <span class="bubble bubble--4"></span>
-          <span class="bubble bubble--5"></span>
-        </div>
+        <video
+          class="hero__film"
+          src="./media/hero.mp4"
+          poster="./media/hero-poster.jpg"
+          autoplay
+          muted
+          loop
+          playsinline
+          preload="auto"
+          aria-hidden="true"
+        ></video>
+        <div class="hero__scrim" aria-hidden="true"></div>
         <div class="container hero__inner">
+          <p class="hero__kicker">macOS 上的 AI 视频创作工作台 · BETA</p>
           <h1>一句话，<br />做一支片子。</h1>
           <p class="lead">
-            Stepframe 是 macOS 上的 AI 视频创作工作台。文案、配音、动画在一条流水线上，从一句话到成片都在本机完成。
+            Stepframe 把文案、配音、动画、图片、视频和剪辑收进同一个桌面应用。用对话驱动，每一步都能手动接管。
           </p>
           <div class="actions">
             <a
@@ -79,6 +86,11 @@
             </p>
             <p>它面向独立创作者和内容团队：不需要会写代码，也不需要在多个工具之间来回搬素材。</p>
           </div>
+          <figure class="motion reveal">
+            <video src="./media/flow.mp4" poster="./media/flow-poster.jpg" muted loop playsinline preload="none"></video>
+            <figcaption>从一句话到成片：分镜、时间轴与导出都在同一条流水线上。</figcaption>
+          </figure>
+
           <dl class="figures reveal">
             <div class="figure">
               <dt>模板风格</dt>
@@ -99,6 +111,10 @@
       <section class="craft" id="craft" aria-labelledby="craft-head">
         <div class="container">
           <h2 id="craft-head" class="reveal">能做什么</h2>
+          <figure class="motion reveal">
+            <video src="./media/craft.mp4" poster="./media/craft-poster.jpg" muted loop playsinline preload="none"></video>
+            <figcaption>对话定方向，生成出结果，剪辑落时间轴。</figcaption>
+          </figure>
           <ul class="cards">
             <li class="card reveal">
               <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -119,7 +135,7 @@
                 <path d="M4 5h16v14H4zM8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4" />
               </svg>
               <h3>出动画</h3>
-              <p>选一个 OpenMotion 模板，或描述想要的动效，生成可以继续编辑的工程。</p>
+              <p>选一个动效模板，或描述想要的动效，生成可以继续编辑的工程。</p>
             </li>
             <li class="card reveal">
               <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -150,6 +166,10 @@
       <section class="traits" id="traits" aria-labelledby="traits-head">
         <div class="container">
           <h2 id="traits-head" class="reveal">特点</h2>
+          <figure class="motion reveal">
+            <video src="./media/voice.mp4" poster="./media/voice-poster.jpg" muted loop playsinline preload="none"></video>
+            <figcaption>字幕与动效按配音的真实波形逐字对齐。</figcaption>
+          </figure>
           <ul class="traits__list">
             <li class="trait reveal">
               <h3>逐字时间来自真实音频</h3>
@@ -231,6 +251,28 @@
         } catch {
           /* 离线或清单不可读：保留默认版本 */
         }
+      })();
+
+      // 动效视频：进入视口才播放，离开就暂停；关掉动效时只留封面。
+      (() => {
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const films = document.querySelectorAll('.motion video');
+        if (!films.length) return;
+        if (reduced || !('IntersectionObserver' in window)) {
+          films.forEach((film) => film.removeAttribute('autoplay'));
+          return;
+        }
+        const observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              const film = entry.target;
+              if (entry.isIntersecting) film.play().catch(() => {});
+              else film.pause();
+            }
+          },
+          { rootMargin: '0px 0px -10% 0px', threshold: 0.2 },
+        );
+        films.forEach((film) => observer.observe(film));
       })();
 
       // 滚动进入时逐个浮现；关掉动效或脚本没跑时，内容本来就是可见的。

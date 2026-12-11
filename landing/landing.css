@@ -40,6 +40,18 @@
   text-decoration: none;
 }
 
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, var(--color-accent) 26%, transparent);
+  color: var(--color-sky-ink);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
 .brand img {
   width: 28px;
   height: 28px;
@@ -130,7 +142,7 @@
   gap: var(--space-sm);
 }
 
-/* —— 首屏：桃粉天空 + 漂浮的玻璃球 —— */
+/* —— 首屏：一条 15 秒的 AI 生成短片铺满，文字压在左侧暗部 —— */
 
 .hero {
   position: relative;
@@ -139,102 +151,34 @@
   min-height: 100svh;
   padding-top: calc(var(--nav-h) + var(--space-2xl));
   padding-bottom: var(--space-3xl);
-  color: var(--color-sky-ink);
-  background-color: var(--color-sky-top);
+  color: var(--color-ink);
+  background-color: #0d0b1c;
   overflow: clip;
 }
 
-.sky {
+.hero__film {
   position: absolute;
   inset: 0;
   z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
-.sky::before {
-  content: "";
+.hero__scrim {
   position: absolute;
-  inset: -25%;
+  inset: 0;
+  z-index: 0;
   background:
-    radial-gradient(38% 38% at 30% 28%, var(--color-wash-pink) 0%, transparent 70%),
-    radial-gradient(42% 42% at 72% 62%, var(--color-wash-peach) 0%, transparent 70%),
-    linear-gradient(180deg, var(--color-sky-top) 0%, var(--color-sky-bottom) 100%);
-  animation: drift 26s var(--ease-in-out) infinite alternate;
+    linear-gradient(90deg, rgba(10, 8, 24, 0.9) 0%, rgba(10, 8, 24, 0.62) 40%, rgba(10, 8, 24, 0.16) 72%, rgba(10, 8, 24, 0.34) 100%),
+    linear-gradient(180deg, rgba(10, 8, 24, 0.5) 0%, rgba(10, 8, 24, 0) 28%, rgba(10, 8, 24, 0.62) 100%);
 }
 
-.bubble {
-  position: absolute;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at 32% 28%,
-    var(--bubble-hi) 0%,
-    var(--bubble-mid) 55%,
-    var(--bubble-lo) 100%
-  );
-  box-shadow: var(--shadow-bubble);
-  animation: float var(--dur-float) var(--ease-in-out) infinite;
-}
-
-.bubble--1 {
-  top: 10%;
-  right: 7%;
-  width: 320px;
-  height: 320px;
-  animation-duration: 11s;
-}
-
-.bubble--2 {
-  top: 44%;
-  right: 25%;
-  width: 180px;
-  height: 180px;
-  animation-duration: 14s;
-  animation-delay: -3s;
-}
-
-.bubble--3 {
-  top: 20%;
-  right: 36%;
-  width: 110px;
-  height: 110px;
-  animation-duration: 9s;
-  animation-delay: -5s;
-}
-
-.bubble--4 {
-  bottom: 8%;
-  right: 3%;
-  width: 240px;
-  height: 240px;
-  animation-duration: 13s;
-  animation-delay: -7s;
-}
-
-.bubble--5 {
-  top: 64%;
-  right: 43%;
-  width: 84px;
-  height: 84px;
-  animation-duration: 10s;
-  animation-delay: -2s;
-}
-
-@keyframes drift {
-  from {
-    transform: translate3d(-2%, -1.5%, 0) scale(1);
-  }
-  to {
-    transform: translate3d(2%, 1.5%, 0) scale(1.06);
-  }
-}
-
-@keyframes float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-14px);
-  }
+.hero__kicker {
+  margin: 0 0 var(--space-md);
+  font-size: var(--text-sm);
+  letter-spacing: 0.14em;
+  color: var(--color-accent);
 }
 
 .hero__inner {
@@ -249,9 +193,9 @@
 }
 
 .hero .lead {
-  max-width: 40ch;
+  max-width: 42ch;
   margin-top: var(--space-lg);
-  color: var(--color-sky-muted);
+  color: var(--color-ink-2);
 }
 
 .hero .actions {
@@ -259,30 +203,32 @@
 }
 
 .hero .btn--primary {
-  background: var(--color-sky-ink);
-  color: var(--color-sky-pill);
+  background: var(--color-ink);
+  color: var(--color-paper);
 }
 
 .hero .btn--primary:hover {
-  background: var(--color-sky-ink-2);
+  background: var(--color-ink-2);
 }
 
 .hero .btn--secondary {
-  border-color: color-mix(in oklab, var(--color-sky-ink) 38%, transparent);
-  color: var(--color-sky-ink);
+  border-color: color-mix(in oklab, var(--color-ink) 42%, transparent);
+  color: var(--color-ink);
+  backdrop-filter: blur(8px);
 }
 
 .hero .btn--secondary:hover {
-  background: color-mix(in oklab, var(--color-sky-ink) 8%, transparent);
+  background: color-mix(in oklab, var(--color-ink) 12%, transparent);
 }
 
 .hero__meta {
   margin-top: var(--space-lg);
   font-size: var(--text-sm);
-  color: var(--color-sky-muted);
+  color: var(--color-muted);
 }
 
 /* 首屏文字落定一次，依次上来 */
+.js .hero__kicker,
 .js .hero h1,
 .js .hero .lead,
 .js .hero .actions,
@@ -290,16 +236,20 @@
   animation: rise var(--dur-long) var(--ease-out) both;
 }
 
+.js .hero h1 {
+  animation-delay: 60ms;
+}
+
 .js .hero .lead {
-  animation-delay: 80ms;
+  animation-delay: 140ms;
 }
 
 .js .hero .actions {
-  animation-delay: 160ms;
+  animation-delay: 220ms;
 }
 
 .js .hero__meta {
-  animation-delay: 240ms;
+  animation-delay: 300ms;
 }
 
 @keyframes rise {
@@ -323,6 +273,37 @@
 .js .reveal.is-in {
   opacity: 1;
   transform: none;
+}
+
+/* —— 动效说明块：一条循环短片 + 一句说明 —— */
+
+.motion {
+  margin: var(--space-2xl) 0 0;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-window);
+  background: #15122a;
+  box-shadow: var(--shadow-window);
+  overflow: hidden;
+}
+
+.position__grid .motion {
+  grid-column: 1 / -1;
+}
+
+.motion video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: #15122a;
+}
+
+.motion figcaption {
+  padding: var(--space-md) var(--space-lg);
+  border-top: var(--rule-hair) solid var(--color-rule);
+  font-size: var(--text-sm);
+  color: var(--color-muted);
 }
 
 /* —— 定位 —— */
@@ -590,18 +571,4 @@
     grid-column: 1 / -1;
   }
 
-  .bubble--3,
-  .bubble--5 {
-    display: none;
-  }
-
-  .bubble--1 {
-    width: 200px;
-    height: 200px;
-  }
-
-  .bubble--4 {
-    width: 150px;
-    height: 150px;
-  }
 }
