@@ -5,21 +5,21 @@
  * assets/panel-sXX.png，供 build-sketch-comic-shots.mjs 写入的页面直接引用。
  *
  * 用法：
- *   AIPING_API_KEY=sk-xxx node scripts/generate-sketch-comic-panels.mjs
+ *   STEPFRAME_API_KEY=sk-xxx node scripts/generate-sketch-comic-panels.mjs
  *   # 或复用本机已登录的 key 文件：
- *   AIPING_API_KEY=$(cat /tmp/aiping-key.txt) node scripts/...
+ *   STEPFRAME_API_KEY=$(cat /tmp/aiping-key.txt) node scripts/...
  *
- * 可选：AIPING_API_BASE（默认 https://aiping.cn/api/v1）、ONESTEP_DATA_DIR、--force
+ * 可选：STEPFRAME_API_BASE（默认 https://aiping.cn/api/v1）、ONESTEP_DATA_DIR、--force
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 
-const API_BASE = (process.env.AIPING_API_BASE || 'https://aiping.cn/api/v1').replace(/\/+$/, '')
-const API_KEY = process.env.AIPING_API_KEY || ''
-const MODEL = process.env.AIPING_IMAGE_MODEL || 'MiniMax-H3-Image'
-const SIZE = process.env.AIPING_IMAGE_SIZE || '2720x1536'
+const API_BASE = (process.env.STEPFRAME_API_BASE || 'https://aiping.cn/api/v1').replace(/\/+$/, '')
+const API_KEY = process.env.STEPFRAME_API_KEY || ''
+const MODEL = process.env.STEPFRAME_IMAGE_MODEL || 'MiniMax-H3-Image'
+const SIZE = process.env.STEPFRAME_IMAGE_SIZE || '2720x1536'
 const force = process.argv.includes('--force')
 
 const dataDir = process.env.ONESTEP_DATA_DIR
@@ -56,7 +56,7 @@ const SHOTS = {
 
 function assertKey() {
   if (!API_KEY) {
-    console.error('缺少 AIPING_API_KEY。示例：AIPING_API_KEY=$(cat /tmp/aiping-key.txt) node scripts/generate-sketch-comic-panels.mjs')
+    console.error('缺少 STEPFRAME_API_KEY。示例：STEPFRAME_API_KEY=$(cat /tmp/aiping-key.txt) node scripts/generate-sketch-comic-panels.mjs')
     process.exit(1)
   }
 }

@@ -130,7 +130,7 @@ function createProxy(prefix, targetBase, stripPrefix = false) {
 }
 
 const proxies = [
-  { prefix: '/api', handler: createProxy('/api', process.env.AIPING_TARGET || 'https://aiping.cn') },
+  { prefix: '/api', handler: createProxy('/api', process.env.STEPFRAME_TARGET || 'https://aiping.cn') },
   {
     prefix: '/v2fun-assets',
     handler: createProxy('/v2fun-assets', 'https://oss-cn-1.v2fun.art', true),

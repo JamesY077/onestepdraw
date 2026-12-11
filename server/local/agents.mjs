@@ -454,7 +454,7 @@ export function buildRunPrompt({
       ]
     : mode === 'create'
     ? [
-        '生成能力（已注入 AIPING_API_KEY 与 AIPING_BASE_URL 环境变量，直接运行即可）：',
+        '生成能力（已注入 STEPFRAME_API_KEY 与 STEPFRAME_BASE_URL 环境变量，直接运行即可）：',
         '默认用图片/视频生成完成任务；用户本轮明确要求动效工程、模板复刻或代码动画时，直接用本机 /local/motion/* 服务创建、读取、写入与渲染 动效模板库 / 可编辑动效工程 工程，不要声称只能切换动画模式。',
         '- 生成图片：node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9',
         '- 生成视频：node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --resolution 768P --duration 5',
@@ -809,15 +809,15 @@ export function runAgent({
     ONESTEP_BASE_URL: baseUrl,
     ONESTEP_ALLOW_GENERATION: allowGeneration ? '1' : '0',
   }
-  // DSH 聊天仍需要模型凭据，但普通模式不暴露生成脚本约定的 AIPING_API_KEY。
+  // DSH 聊天仍需要模型凭据，但普通模式不暴露生成脚本约定的 STEPFRAME_API_KEY。
   if (apiKey) env.ONESTEP_CHAT_API_KEY = apiKey
-  if ((allowGeneration || allowVoice) && apiKey) env.AIPING_API_KEY = apiKey
+  if ((allowGeneration || allowVoice) && apiKey) env.STEPFRAME_API_KEY = apiKey
   if (allowVoice) env.ONESTEP_ALLOW_VOICE = '1'
   if (!allowGeneration && !allowVoice) {
-    delete env.AIPING_API_KEY
-    delete env.AIPING_KEY
+    delete env.STEPFRAME_API_KEY
+    delete env.STEPFRAME_KEY
   }
-  if (apiBaseUrl) env.AIPING_BASE_URL = apiBaseUrl
+  if (apiBaseUrl) env.STEPFRAME_BASE_URL = apiBaseUrl
 
   let patchPath = ''
   let cleanupPatch = () => {}

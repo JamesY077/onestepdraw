@@ -10,7 +10,7 @@ export interface ChatModel {
   created: number
 }
 
-const CACHE_KEY = 'onestep_aiping_models_v1'
+const CACHE_KEY = 'onestep_models_v1'
 const CACHE_TTL = 6 * 60 * 60 * 1000
 const CHAT_TYPES = new Set(['llm', 'vlm'])
 const SKIP_PATTERN = /ocr|embedding|rerank/i

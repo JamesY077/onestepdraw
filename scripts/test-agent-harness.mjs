@@ -12,7 +12,7 @@ const storage = {
 }
 globalThis.localStorage = storage
 globalThis.sessionStorage = storage
-storage.setItem('aiping_api_auth_session', JSON.stringify({
+storage.setItem('stepframe_api_auth_session', JSON.stringify({
   apiKey: 'mock-only-key',
   apiBaseUrl: 'https://mock.local/v1',
   sessionId: 'mock-session',
@@ -678,14 +678,14 @@ try {
   assert.match(createLocalPrompt, /不要声称只能切换动画模式/)
   const blockedLocalGeneration = spawnSync(process.execPath, ['scripts/onestep-generate.mjs', 'image', '--prompt', 'mock'], {
     cwd: process.cwd(),
-    env: { ...process.env, ONESTEP_ALLOW_GENERATION: '0', AIPING_API_KEY: 'mock-only-key' },
+    env: { ...process.env, ONESTEP_ALLOW_GENERATION: '0', STEPFRAME_API_KEY: 'mock-only-key' },
     encoding: 'utf8',
   })
   assert.equal(blockedLocalGeneration.status, 1)
   assert.match(blockedLocalGeneration.stderr, /普通对话.*禁用/)
   const blockedVoice = spawnSync(process.execPath, ['scripts/onestep-generate.mjs', 'voice', '--text', 'mock'], {
     cwd: process.cwd(),
-    env: { ...process.env, ONESTEP_ALLOW_GENERATION: '0', AIPING_API_KEY: 'mock-only-key' },
+    env: { ...process.env, ONESTEP_ALLOW_GENERATION: '0', STEPFRAME_API_KEY: 'mock-only-key' },
     encoding: 'utf8',
   })
   assert.equal(blockedVoice.status, 1)
@@ -696,7 +696,7 @@ try {
       preset: {
         id: 'custom',
         output: 'text',
-        args: () => ['-e', 'console.log(JSON.stringify({generation:process.env.ONESTEP_ALLOW_GENERATION,voice:process.env.ONESTEP_ALLOW_VOICE||"",api:process.env.AIPING_API_KEY||"",chat:process.env.ONESTEP_CHAT_API_KEY||""}))'],
+        args: () => ['-e', 'console.log(JSON.stringify({generation:process.env.ONESTEP_ALLOW_GENERATION,voice:process.env.ONESTEP_ALLOW_VOICE||"",api:process.env.STEPFRAME_API_KEY||"",chat:process.env.ONESTEP_CHAT_API_KEY||""}))'],
       },
       command: process.execPath,
       prompt: 'mock',

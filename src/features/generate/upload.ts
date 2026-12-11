@@ -283,7 +283,7 @@ function postImageToUploadService(dataUri: string): Promise<string> {
  * 仅缓存公网 URL（dataURI 降级结果不缓存，避免把大字符串留在内存里）。
  * 同时写入 sessionStorage，页面刷新后同一会话内仍可复用。
  */
-const IMAGE_URL_CACHE_STORAGE_KEY = 'aiping_upload_url_cache'
+const IMAGE_URL_CACHE_STORAGE_KEY = 'stepframe_upload_url_cache'
 const IMAGE_URL_CACHE_LIMIT = 40
 
 const imageResultCache = new Map<string, string>()

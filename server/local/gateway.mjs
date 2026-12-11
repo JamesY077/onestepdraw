@@ -718,7 +718,7 @@ export function createGatewayService({
     // 只在本次请求内使用，不落盘、不进任务记录。
     const header = String(req.headers['x-stepframe-api-key'] || '').trim()
     const fromBody = typeof body?.apiKey === 'string' ? body.apiKey.trim() : ''
-    return header || fromBody || String(process.env.AIPING_API_KEY || '').trim()
+    return header || fromBody || String(process.env.STEPFRAME_API_KEY || '').trim()
   }
 
   function apiBaseFrom(req, body) {

@@ -4,10 +4,10 @@ export const ACCOUNT_API_BASE_URL = 'https://aiping.cn/api/v1'
 export const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
 
 /** 旧版 localStorage 凭据 key（仅用于迁移后清理）。 */
-const API_AUTH_STORAGE_KEY = 'aiping_api_auth'
+const API_AUTH_STORAGE_KEY = 'stepframe_api_auth'
 /** 新版 sessionStorage 凭据 key：浏览器会话结束即自动清除，降低凭据落盘暴露面。 */
-const API_AUTH_SESSION_STORAGE_KEY = 'aiping_api_auth_session'
-const API_SESSION_READY_STORAGE_KEY = 'aiping_api_session_ready'
+const API_AUTH_SESSION_STORAGE_KEY = 'stepframe_api_auth_session'
+const API_SESSION_READY_STORAGE_KEY = 'stepframe_api_session_ready'
 
 /**
  * 浏览器里凭据只放 sessionStorage，关掉页面就没了；

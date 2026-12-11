@@ -6,9 +6,9 @@
 public/templates/code-animation/<code>.jpg，并记录到 .cache 的 manifest。
 
 用法：
-  AIPING_API_KEY=... python3 scripts/generate-template-stills.py
-  AIPING_API_KEY=... python3 scripts/generate-template-stills.py --only K4,Z1,H2
-  AIPING_API_KEY=... python3 scripts/generate-template-stills.py --force --workers 3
+  STEPFRAME_API_KEY=... python3 scripts/generate-template-stills.py
+  STEPFRAME_API_KEY=... python3 scripts/generate-template-stills.py --only K4,Z1,H2
+  STEPFRAME_API_KEY=... python3 scripts/generate-template-stills.py --force --workers 3
   python3 scripts/generate-template-stills.py --dry-run
 """
 
@@ -37,7 +37,7 @@ IMAGES = CACHE / "generated"
 POSTER_DIR = WORKDIR / "public" / "templates" / "code-animation"
 BUILTIN = WORKDIR / "src" / "features" / "template" / "builtin.ts"
 
-API_BASE = os.environ.get("AIPING_API_BASE", "https://aiping.cn/api/v1")
+API_BASE = os.environ.get("STEPFRAME_API_BASE", "https://aiping.cn/api/v1")
 MODEL = "Doubao-Seedream-5.0-lite"
 POSTER_WIDTH = 560
 POSTER_HEIGHT = 315
@@ -201,9 +201,9 @@ def main() -> int:
             print(build_prompt(entry))
         return 0
 
-    key = os.environ.get("AIPING_API_KEY", "").strip()
+    key = os.environ.get("STEPFRAME_API_KEY", "").strip()
     if not key:
-        raise SystemExit("缺少 AIPING_API_KEY")
+        raise SystemExit("缺少 STEPFRAME_API_KEY")
 
     IMAGES.mkdir(parents=True, exist_ok=True)
     manifest = load_manifest()
