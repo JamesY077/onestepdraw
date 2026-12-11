@@ -80,6 +80,29 @@ license: MIT
 - 默认克制：grain 0.05、vignette 0.22、camera 0.09；不能盖住主体与字幕。
 - 产物：`final.mp4`、`subtitles.srt`、`report.json`。
 
+## 可选增强 Skill（模板库按需加载）
+
+阶段顺序不变；增强 Skill 只在对应阶段被点名或条件命中时加载。同一支片只选一个主导演：内置 HyperFrames / cinetic / motionmaxxing，三者不叠加。
+
+| 阶段 | Skill | 什么时候用 |
+| --- | --- | --- |
+| 0 之后 | 参考动画复刻（reanimate） | 用户给参考网站/录屏/GIF，要「照着动」 |
+| 0.5 之后 | 音乐卡点（librosa） | 有强节奏 BGM，需要切点落拍 |
+| 0.5 之后 | 开放音效检索（Openverse） | 缺音效/底乐，需要可商用与署名 |
+| 1 之前 | 动效语言（motion-design） | 入场/退场/转场曲线与时长没定 |
+| 1 之前 | 风格配方（mg-styles-15 / 绘画 / 手绘） | 需要先定 ground、光、材质、字体 |
+| 1 | 发布片导演（cinetic） | 20–60 秒发布片、预告、品牌短片 |
+| 2 | 逐词时间戳（WhisperX） | 需要词级字幕，或校对数字、年份、专名 |
+| 3 | 公式动画（Manim） | 公式、几何、推导、算法步骤 |
+| 3 | Blender 3D 资产 | 真实 3D 产品/角色/场景 |
+| 3–4 | 合成器分镜（EffectCraft） | 多层合成、关键帧、Lottie |
+| 4 | Remotion 工程 | 目标工程是 React/Remotion |
+| 5 | Three.js 粒子与后期 | 粒子、Bloom、景深、暗角 |
+| 5 之后 | 动效品控（motionmaxxing） | 交付前查死帧、重点、页面装饰 |
+| 6 | 本地转码与质检（ffmpeg-skill） | 平台适配、响度、客观检查 |
+
+启用规则：工具型 Skill 只产出素材或参数，不接管时间轴；方法与审查类 Skill 可以否决交付，但只修最大的一处再复检。
+
 ## 交付自检（全部通过才算 done）
 
 - 成片时长与分镜总时长差 ≤0.35s。

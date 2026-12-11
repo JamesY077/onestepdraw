@@ -65,6 +65,12 @@ export const ANIMATION_PIPELINE_SOP = `【动画成片流水线 · stepframe-flo
 7. 动效优化（video-shotcraft）：景深/多层位移、光扫、颗粒、暗角、闪切转场；克制使用，不能盖住主体与字幕。
 8. 成片视觉审查：复核字幕超行/顶进画面中部、像素比、黑边/空帧/拉伸；有音轨时核对音画同步；问题自动修正一次并写进报告。
 
+增强 Skill（模板库按需加载，不改变上面的顺序）：
+- 复刻参考动效 → reanimate；定动效语言 → motion-design；发布片/预告导演 → cinetic；交付前品控 → motionmaxxing。
+- 公式动画 → Manim；3D 资产 → Blender；粒子与后期 → three.quarks / postprocessing；多层合成 → EffectCraft。
+- 卡点 → librosa；音效与底乐 → Openverse；词级字幕 → WhisperX；平台适配与客观质检 → ffmpeg-skill；React 工程 → Remotion Skills。
+- 同一支片只选一个主导演（内置 HyperFrames / cinetic / motionmaxxing）；工具型 Skill 只产出素材或参数，不接管时间轴。
+
 不同步的处理原则：宁可牺牲一点画面完整度，也不能让画面停、不能让配音停。能在换气/句读间隔里吸收的漂移就在那里吸收；吸收不了就慢放或拆镜，不要用定格帧、循环格或空镜凑时长。
 执行方式：调用 run_animation_pipeline 一次提交分镜、逐镜旁白（shotNarration）与音频路径，宿主按上面的顺序执行并返回成片、逐字稿、EDL、自检与视觉审查报告。不要用 generate_image / generate_video 替代这条链，也不要在没有跑流水线时声称「已完成成片」。
 AIGC 融入：AIGC 生成的图片/视频就是第 4 步的素材（图片会自动补成缓推镜头），与代码动画镜头共用同一条后期链；AIGC 只负责画面内容，字幕、调色、动效分层仍统一处理。

@@ -32,6 +32,27 @@
 | 6 | 动效优化（video-shotcraft） | 5 | `final.mp4`、`report.json` |
 | 7 | 成片视觉审查 | 6 | `report.json` 里的 `visual`、必要时自动修正 |
 
+### 阶段增强 Skill（按需加载，不改变阶段顺序）
+
+这些能力放在「Skill 模板库」，只在对应阶段按需启用；同一支片只选一个主导演（HyperFrames / cinetic / motionmaxxing），工具型 Skill 不得与主线抢时间轴。
+
+| 阶段 | Skill | 触发条件 |
+| --- | --- | --- |
+| 0 需求澄清后 | `reference-reanimate` | 用户给了参考网站、录屏、GIF、Lottie，要求复刻动效 |
+| 0.5 文案与配音后 | `beat-sync` | 有强节奏 BGM，需要卡点 |
+| 0.5 音频准备 | `audio-assets` | 缺音效或底乐，需要可商用且可追溯 |
+| 1 分镜规划前 | `motion-language` | 动效节奏没定，或多镜风格不统一 |
+| 1 分镜规划前 | `style-recipes` | 需要定视觉世界（MG / 绘画 / 手绘） |
+| 1 分镜规划 | `cinetic-director` | 20–60 秒发布片、功能预告、品牌短片 |
+| 2 语音转写 | `word-timestamps` | 需要词级字幕或数字/专名校对 |
+| 3 准备画面 | `manim-math` | 公式、几何、推导、算法步骤 |
+| 3 准备画面 | `blender-3d` | 需要真实 3D 产品、角色、场景 |
+| 3–5 合成镜头 | `effectcraft` | 多层合成、按属性关键帧、导出 Lottie |
+| 5 字幕与基础动画 | `three-effects` | 粒子、Bloom、景深、暗角等后期 |
+| 5 字幕与基础动画 | `remotion-engine` | 工程本身就是 React / Remotion |
+| 6 动效优化 | `motion-qa` | 交付前的死帧、重点、页面装饰检查 |
+| 7 审查与导出 | `ffmpeg-toolkit` | 平台适配、响度、成片客观质检 |
+
 ### 1. 分镜规划
 
 `normalizeStoryboard` 是唯一入口：镜号唯一、时长 1–60s、按顺序累加；`aspect_ratio` + `resolution` 推导真实画幅。`resolution` 按长边计，默认 **2K**，最高 **4K**：16:9 的 2K = 2560×1440、4K = 3840×2160；9:16 的 2K = 1440×2560、4K = 2160×3840。剪辑台导出、动效工程与流水线共用这套尺寸。EDL 记录每镜「从哪个素材取哪段、放到成片哪里」，后续复查只改 EDL，不动视频。
