@@ -1,16 +1,16 @@
 /**
- * OpenMotion 模板目录快照。
+ * 动效模板目录快照。
  *
- * 由 scripts/import-openmotion-templates.mjs 生成，请勿手改。
- * 来源：OpenMotion（https://github.com/nexu-io/openmotion，Apache-2.0）。
+ * 由 scripts/import-motion-templates.mjs 生成，请勿手改。
+ * 来源：动效模板公开目录（Apache-2.0）。
  * 含 hosted 目录与随应用发布的黑五营销精选（Black Friday references）。
  * 参考视频、品牌、截图与字体的原始权利归各自作者，导出目录不代表重新授权；
  * 每条模板保留 sourceUrl 署名，复刻产物属于独立的再创作。
  * 生成时间：2026-12-07，共 345 条。
  */
-import type { OpenMotionTemplate } from './openmotionTypes'
+import type { MotionTemplate } from './motionTemplateTypes'
 
-export const OPENMOTION_TEMPLATES_RAW: OpenMotionTemplate[] = [
+export const MOTION_TEMPLATES_RAW: MotionTemplate[] = [
   {
     "id": "motion-a28f0e5d-aa8b-45a7-87f9-9afcac65a09b",
     "name": "免费语音输入",
@@ -3174,7 +3174,7 @@ export const OPENMOTION_TEMPLATES_RAW: OpenMotionTemplate[] = [
   },
   {
     "id": "motion-fac0e564-4bc2-4c97-be24-3847cbdcdbb5",
-    "name": "状态词与 HyperFrames",
+    "name": "状态词与 动效引擎",
     "summary": "状态词用低亮度等宽字快速变化，接着切为暗色双三角。绿色从下方向上填入标志，再让白色品牌字标展开。",
     "style": "纯黑舞台、粗白字标、绿色几何标志，下方极小字幕。",
     "reviewFocus": "状态词用低亮度等宽字快速变化，接着切为暗色双三角。绿色从下方向上填入标志，再让白色品牌字标展开。；字标就位后保持稳定，绿色继续作为唯一高饱和色。字幕位于底部安全区，不随主标志缩放。替换产品时保留短促建立、长段停留的比例。",
@@ -8832,7 +8832,7 @@ export const OPENMOTION_TEMPLATES_RAW: OpenMotionTemplate[] = [
 
 
 /** 模板库只保留「有视觉依据」的条目：封面、参考视频或可编辑工程至少有一个，并且有风格/动效说明。 */
-export const OPENMOTION_TEMPLATES = OPENMOTION_TEMPLATES_RAW.filter(
+export const MOTION_TEMPLATES = MOTION_TEMPLATES_RAW.filter(
   (template) =>
     Boolean(template.cover || template.video || template.editable) &&
     Boolean(template.style?.trim() || template.motionDoc?.trim() || template.summary?.trim()),

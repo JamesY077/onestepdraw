@@ -58,7 +58,7 @@ export const minimaxHailuo23Model: VideoModelModule = {
       seconds: 6,
       size: '1080P',
     },
-    code: `import { generateVideo } from '@/api/aiping'
+    code: `import { generateVideo } from '@/api/stepframe'
 
 await generateVideo({
   model: 'MiniMax-Hailuo-2.3',

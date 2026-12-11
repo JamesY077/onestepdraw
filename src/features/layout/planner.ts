@@ -1,4 +1,4 @@
-import { chatCompletion } from '@/api/aiping'
+import { chatCompletion } from '@/api/stepframe'
 import { buildTextExtraBody } from '@/models/text'
 import type { MossLayout, MossLayoutItem } from '@/types/layout'
 import {

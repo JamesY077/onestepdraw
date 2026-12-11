@@ -31,7 +31,7 @@
 - 地面是一张印刷纸：草纹、雪面、水面、金属地板都用平印纹理 + 剪纸层做出来，不用照片贴图。
 - 世界要「密」：大大小小的纸片形成前后层次，但轮廓要一眼可数；树冠 15–25 片叶子，每片约为冠幅的 1/7。
 
-## 六、在 HyperFrames 里落地
+## 六、在动效工程里落地
 - 主 composition：`data-width="1280" data-height="720"`（或题目要求的画幅），`data-composition-id="main"`；使用 paused GSAP 时间轴并注册 `window.__timelines`，不自动播放、不用无限循环。
 - 优先 SVG + CSS：纸片用 `<g>`/`<div>` 分层，剪影用 path，纸纹用 SVG turbulence/pattern 或极轻的 CSS 噪点；需要真 3D 插接时再用 three.js（CDN），但保持正交/长焦相机与平光。
 - 每个镜头只表达一个动作阶段；转场用纸页翻动、抽拉或铰链立起承接，不做溶解叠化。

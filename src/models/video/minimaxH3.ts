@@ -29,7 +29,7 @@ export const minimaxH3Model: VideoModelModule = {
       aspect_ratio: '16:9',
       resolution: '768P',
     },
-    code: `import { generateVideo } from '@/api/aiping'
+    code: `import { generateVideo } from '@/api/stepframe'
 
 await generateVideo({
   model: 'MiniMax-H3',

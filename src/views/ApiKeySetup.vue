@@ -34,7 +34,7 @@
       </div>
       <span class="local-pill">
         <i class="pill-dot" aria-hidden="true" />
-        本地运行 · 数据不出设备
+        本地工程 · 按需调用账号模型
       </span>
     </header>
 
@@ -87,23 +87,24 @@
             <BrandMark :size="36" />
           </div>
           <div>
-            <p class="card-kicker sf-kicker">Connect</p>
-            <h2 id="login-title">连接 AIPing</h2>
+            <p class="card-kicker sf-kicker">Sign in</p>
+            <h2 id="login-title">登录 Stepframe</h2>
           </div>
         </div>
-        <p class="card-copy">填入 API Key，验证通过后就开始创作。</p>
+        <p class="card-copy">填入账号 API Key，验证通过后即可使用 Stepframe Agent、图片、视频与 Skill。</p>
+        <p v-if="reasonNote" class="reason-note">{{ reasonNote }}</p>
 
         <form class="login-form" @submit.prevent="handleSubmit">
           <div class="field">
             <label for="api-key">API Key</label>
-            <div class="input-shell" :class="{ 'has-error': !!error && !apiBaseUrlInvalid }">
+            <div class="input-shell" :class="{ 'has-error': !!error }">
               <input
                 id="api-key"
                 ref="apiKeyInputRef"
                 v-model="apiKey"
                 :type="showKey ? 'text' : 'password'"
                 class="text-input"
-                placeholder="sk-..."
+                placeholder="QC-…"
                 autocomplete="off"
                 spellcheck="false"
                 @paste="handleKeyPaste"
@@ -125,40 +126,14 @@
             </div>
           </div>
 
-          <button type="button" class="advanced-toggle" @click="showAdvanced = !showAdvanced">
-            <span>高级设置</span>
-            <svg
-              class="advanced-chevron"
-              :class="{ open: showAdvanced }"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.9"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </button>
-
-          <div v-if="showAdvanced" class="advanced-panel">
-            <label for="api-base-url">服务地址</label>
-            <input
-              id="api-base-url"
-              v-model="apiBaseUrl"
-              class="plain-input"
-              placeholder="https://aiping.cn/api/v1"
-              spellcheck="false"
-            />
-            <p class="field-hint">默认使用 AIPing 官方接口，一般无需修改。</p>
+          <div v-if="error" class="error-banner" role="alert">
+            <span v-if="errorCode" class="error-code">{{ errorCode }}</span>
+            <span>{{ error }}</span>
           </div>
 
-          <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
-
           <button type="submit" class="submit-button" :disabled="!apiKey.trim() || isLoading">
-              <span v-if="!isLoading">连接并开始</span>
-              <span v-else>正在验证连接…</span>
+              <span v-if="!isLoading">验证并登录</span>
+              <span v-else>正在验证账号…</span>
               <svg v-if="!isLoading" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12h14M13 6l6 6-6 6" />
               </svg>
@@ -167,10 +142,10 @@
         </form>
 
         <div class="card-links">
-          <a class="key-helper" href="https://aiping.cn/user/apikey" target="_blank" rel="noopener noreferrer">
-            获取 AIPing API Key
-            <span aria-hidden="true">↗</span>
-          </a>
+          <p class="key-note">
+            API Key 由 Stepframe 账号提供，格式为
+            <code>QC-</code> 加两段 32 位字符。登录状态在本自然周内有效。
+          </p>
           <p class="privacy-note">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
@@ -186,21 +161,21 @@
       <span class="sf-mono">Stepframe 1.0</span>
       <span class="footer-dot" aria-hidden="true">·</span>
       <span>Local AI Creative Agent</span>
-      <span class="footer-dot" aria-hidden="true">·</span>
-      <span class="sf-mono">DeepSeek-V4.1-Flash-1017</span>
     </footer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '@/components/agent/BrandMark.vue'
 import GradientASCII from '@/components/bits/GradientASCII.vue'
 import TextReveal from '@/components/ui/TextReveal.vue'
 import { useReducedMotion } from '@/composables/useReducedMotion'
 import { useApiStore } from '@/stores/apiStore'
-import { AIPING_PUBLIC_API_BASE_URL, isOpenAiBaseUrlFormat } from '@/api/config'
+import { ACCOUNT_API_BASE_URL } from '@/api/config'
+import { findErrorCode } from '@/features/errors/codes'
+import { normalizeApiKeyInput, isValidApiKeyFormat } from '@/features/auth/access'
 import { BRAND_NAME_EN } from '@/features/brand'
 import { SESSION_SCOPE } from '@/utils/platform'
 
@@ -210,17 +185,26 @@ const apiStore = useApiStore()
 const reduced = useReducedMotion()
 
 const apiKey = ref('')
-const apiBaseUrl = ref(AIPING_PUBLIC_API_BASE_URL)
 const showKey = ref(false)
-const showAdvanced = ref(false)
 const isLoading = ref(false)
 const error = ref('')
-const apiBaseUrlInvalid = ref(false)
+const errorCode = ref('')
 const apiKeyInputRef = ref<HTMLInputElement | null>(null)
 
+const reason = computed(() => (typeof route.query.reason === 'string' ? route.query.reason : ''))
+
+const reasonNote = computed(() => {
+  if (reason.value === 'agent') return '使用 Stepframe Agent 需要先登录账号。'
+  if (reason.value === 'media') return '生成图片或视频需要先登录账号。'
+  if (reason.value === 'locked') return '这个功能区需要登录后才能使用。'
+  if (reason.value === 'expired' || route.query.expired) return '登录已过期，请重新验证 API Key。'
+  return ''
+})
+
 onMounted(() => {
-  if (route.query.expired) {
-    error.value = '登录已过期，请重新连接 API Key。'
+  if (reason.value === 'expired' || route.query.expired) {
+    error.value = '登录已过期，请重新验证 API Key。'
+    errorCode.value = findErrorCode('AUTH_EXPIRED')?.code || ''
   }
   apiKeyInputRef.value?.focus()
 })
@@ -231,7 +215,7 @@ onMounted(() => {
  */
 function handleKeyPaste(event: ClipboardEvent) {
   const raw = event.clipboardData?.getData('text') ?? ''
-  const cleaned = raw.replace(/\s+/g, '')
+  const cleaned = normalizeApiKeyInput(raw)
   if (!cleaned || cleaned === raw) return
   event.preventDefault()
   apiKey.value = cleaned
@@ -248,23 +232,25 @@ async function handleSubmit() {
   if (!apiKey.value.trim() || isLoading.value) return
 
   error.value = ''
-  apiBaseUrlInvalid.value = false
+  errorCode.value = ''
 
-  if (!isOpenAiBaseUrlFormat(apiBaseUrl.value)) {
-    apiBaseUrlInvalid.value = true
-    showAdvanced.value = true
-    error.value = '服务地址格式不正确，请填写以 /v1 结尾的接口地址。'
+  const normalizedKey = normalizeApiKeyInput(apiKey.value)
+  if (!isValidApiKeyFormat(normalizedKey)) {
+    apiKey.value = normalizedKey
+    error.value = 'API Key 格式不正确：应为 QC- 开头，后接两段 32 位十六进制字符。'
+    errorCode.value = findErrorCode('AUTH_KEY_FORMAT')?.code || ''
     return
   }
 
   isLoading.value = true
-  const ok = await apiStore.testAndSave(apiKey.value.trim(), apiBaseUrl.value.trim())
+  const ok = await apiStore.testAndSave(normalizedKey, ACCOUNT_API_BASE_URL)
   isLoading.value = false
 
   if (ok) {
     router.replace(resolveRedirectTarget())
   } else {
     error.value = apiStore.connectionError || '连接失败，请检查 API Key 是否正确。'
+    errorCode.value = findErrorCode('AUTH_CONNECT_FAILED')?.code || ''
   }
 }
 </script>
@@ -513,6 +499,17 @@ async function handleSubmit() {
   line-height: 1.65;
 }
 
+.reason-note {
+  margin: -6px 0 14px;
+  padding: 8px 10px;
+  border: 1px solid rgba(180, 85, 58, 0.18);
+  border-radius: 9px;
+  background: rgba(180, 85, 58, 0.06);
+  color: var(--sf-terra-strong);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
 .login-form {
   display: flex;
   flex-direction: column;
@@ -653,7 +650,18 @@ async function handleSubmit() {
   line-height: 1.5;
 }
 
+.error-code {
+  font-family: var(--sf-font-mono);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  opacity: 0.82;
+}
+
 .error-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   margin-top: 12px;
   padding: 9px 11px;
   border: 1px solid var(--sf-danger-soft);
@@ -733,22 +741,16 @@ async function handleSubmit() {
   border-top: 1px solid var(--sf-line-soft);
 }
 
-.key-helper {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  align-self: flex-start;
-  color: var(--sf-terra);
-  font-size: 11.5px;
-  font-weight: 580;
-  text-decoration: none;
-  transition: color var(--sf-dur-1) var(--sf-ease-out);
+.key-note {
+  margin: 0;
+  color: var(--sf-ink-3);
+  font-size: 10.5px;
+  line-height: 1.65;
 }
 
-.key-helper:hover {
-  color: var(--sf-terra-strong);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.key-note code {
+  font-family: var(--sf-font-mono);
+  font-size: 10px;
 }
 
 .privacy-note {

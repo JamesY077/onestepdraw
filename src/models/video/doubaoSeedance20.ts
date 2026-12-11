@@ -31,7 +31,7 @@ export const doubaoSeedance20Model: VideoModelModule = {
       audio: true,
       watermark: false,
     },
-    code: `import { generateVideo } from '@/api/aiping'
+    code: `import { generateVideo } from '@/api/stepframe'
 
 await generateVideo({
   model: 'Doubao-Seedance-2.0',

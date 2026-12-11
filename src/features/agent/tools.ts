@@ -214,7 +214,7 @@ export function stripAgentMotionClipBlocks(content: string): string {
 const CREATIVE_HANDOFF_FENCE = /```onestep-mode-handoff[ \t]*\r?\n([\s\S]*?)```/
 export function inferCreativeEngine(value: unknown): 'animation' | 'aigc' {
   const text = String(value || '')
-  return /openmotion|hyperframes|动效|代码动画|模板复刻|参考复刻|做同款/i.test(text) ? 'animation' : 'aigc'
+  return /动效|代码动画|模板复刻|参考复刻|做同款/i.test(text) ? 'animation' : 'aigc'
 }
 
 export function normalizeAgentCreativeHandoff(value: unknown): AgentCreativeHandoff | null {

@@ -87,14 +87,19 @@
     </nav>
 
     <footer class="sidebar-foot">
-      <div class="account-row">
-        <span class="status-dot" aria-hidden="true" />
+      <button
+        type="button"
+        class="account-row"
+        :title="signedIn ? '账号已登录' : '去登录'"
+        @click="signedIn ? undefined : $emit('login')"
+      >
+        <span class="status-dot" :class="{ idle: !signedIn }" aria-hidden="true" />
         <div class="account-copy">
-          <span class="account-title">AIPing 已连接</span>
-          <span class="account-key">{{ maskedKey }}</span>
+          <span class="account-title">{{ signedIn ? '账号已登录' : '未登录' }}</span>
+          <span class="account-key">{{ signedIn ? maskedKey : '点击登录，启用生成与 Skill' }}</span>
         </div>
-      </div>
-      <button type="button" class="logout-button" title="退出登录" aria-label="退出登录" @click="$emit('logout')">
+      </button>
+      <button v-if="signedIn" type="button" class="logout-button" title="退出登录" aria-label="退出登录" @click="$emit('logout')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M14 8V6.4A1.4 1.4 0 0 0 12.6 5H6.4A1.4 1.4 0 0 0 5 6.4v11.2A1.4 1.4 0 0 0 6.4 19h6.2a1.4 1.4 0 0 0 1.4-1.4V16" />
           <path d="M10 12h10m-3-3 3 3-3 3" />
@@ -112,7 +117,7 @@ import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { AGENT_CONVERSATION_CONCURRENCY, useAgentStore } from '@/stores/agentStore'
 import type { AgentConversation } from '@/types/agent'
 import { confirmDialog } from '@/features/ui/dialog'
-import { getApiKey } from '@/api/config'
+import { getApiKey, hasActiveApiSession } from '@/api/config'
 
 const props = defineProps<{
   conversations: AgentConversation[]
@@ -124,6 +129,7 @@ const emit = defineEmits<{
   (event: 'select', id: string): void
   (event: 'delete', id: string): void
   (event: 'logout'): void
+  (event: 'login'): void
   (event: 'close'): void
 }>()
 
@@ -131,9 +137,11 @@ const query = ref('')
 const workspaceStore = useWorkspaceStore()
 const agentStore = useAgentStore()
 
+const signedIn = computed(() => hasActiveApiSession())
+
 const maskedKey = computed(() => {
   const key = getApiKey()
-  if (!key) return '未连接'
+  if (!key) return '未设置 API Key'
   if (key.length <= 10) return key
   return `API Key ····${key.slice(-4)}`
 })
@@ -496,6 +504,17 @@ async function handleDelete(conversation: AgentConversation) {
   min-width: 0;
 }
 
+.account-row {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-row:hover .account-title {
+  color: var(--sf-ink);
+}
+
 .status-dot {
   width: 7px;
   height: 7px;
@@ -503,6 +522,11 @@ async function handleDelete(conversation: AgentConversation) {
   border-radius: 50%;
   background: #4e9d6c;
   box-shadow: 0 0 0 3px rgba(78, 157, 108, 0.12);
+}
+
+.status-dot.idle {
+  background: var(--sf-ink-4);
+  box-shadow: none;
 }
 
 .account-copy {

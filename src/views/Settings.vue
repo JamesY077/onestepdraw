@@ -25,7 +25,7 @@
 
         <span :class="['status-pill', apiStore.isConnected ? 'ok' : 'idle']">
           <i aria-hidden="true" />
-          {{ apiStore.isConnected ? '已连接' : '未验证' }}
+          {{ apiStore.isConnected ? '已登录' : '未登录' }}
         </span>
       </header>
 
@@ -53,35 +53,34 @@
           <!-- 账号与连接 -->
           <section id="account" class="panel">
             <div class="panel-head">
-              <h2>账号与连接</h2>
-              <p>步帧通过 AIPing 调用模型。密钥只存放在{{ SESSION_SCOPE }}。</p>
+              <h2>账号</h2>
+              <p>账号就是 API Key。密钥只存放在{{ SESSION_SCOPE }}，不会写入工程或素材目录。</p>
             </div>
 
             <div class="detail-list">
               <div class="detail-row">
-                <span class="detail-label">服务地址</span>
-                <span class="detail-value mono">{{ settingsApiBaseUrl }}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-label">API 密钥</span>
+                <span class="detail-label">账号</span>
                 <span class="detail-value mono">{{ maskedKeyText }}</span>
               </div>
               <div class="detail-row">
-                <span class="detail-label">连接状态</span>
+                <span class="detail-label">登录状态</span>
                 <span :class="['tag', apiStore.isConnected ? 'ok' : 'idle']">
-                  {{ apiStore.isConnected ? '已连接' : '未验证' }}
+                  {{ apiStore.isConnected ? '已登录' : '未登录' }}
                 </span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">登录周期</span>
+                <span class="detail-value">本自然周内有效，每周一 00:00 重新验证</span>
               </div>
             </div>
 
             <div class="panel-actions">
-              <button class="btn ghost" type="button" @click="openEditConfig">编辑配置</button>
-              <button class="btn solid" type="button" :disabled="testing" @click="handleTest">
+              <button class="btn ghost" type="button" @click="openEditConfig">
+                {{ apiStore.apiKey ? '更换 API Key' : '登录账号' }}
+              </button>
+              <button class="btn solid" type="button" :disabled="testing || !apiStore.apiKey" @click="handleTest">
                 {{ testing ? '正在测试…' : '测试连接' }}
               </button>
-              <a class="text-link" href="https://aiping.cn/user/apikey" target="_blank" rel="noopener">
-                获取 AIPing 密钥 ↗
-              </a>
             </div>
 
             <p v-if="testStatus" :class="['notice', testStatusType]">{{ testStatus }}</p>
@@ -103,12 +102,6 @@
                 <span class="detail-label">仓库</span>
                 <a class="detail-value text-link" :href="repoUrl" target="_blank" rel="noopener">
                   {{ repoUrlLabel }}
-                </a>
-              </div>
-              <div class="detail-row">
-                <span class="detail-label">文档</span>
-                <a class="detail-value text-link" href="https://aiping.cn/docs" target="_blank" rel="noopener">
-                  aiping.cn/docs
                 </a>
               </div>
             </div>
@@ -197,7 +190,7 @@
             <div class="engine-row builtin-row">
               <div class="engine-row-main">
                 <strong>{{ BUILTIN_AGENT_NAME }} <span class="engine-vendor">项目内置</span></strong>
-                <span class="engine-meta">仅通过 AIPing 连接，不依赖本机 CLI</span>
+                <span class="engine-meta">使用账号模型，不依赖本机 CLI</span>
               </div>
               <button
                 class="btn tiny"
@@ -335,9 +328,7 @@
                   :placeholder="defaultPolishModel"
                   @blur="settingsStore.saveToStorage()"
                 />
-                <a href="https://www.aiping.cn/modelList" target="_blank" rel="noopener" class="text-link">
-                  查看官方模型列表 ↗
-                </a>
+                <p class="field-hint">填写账号已开放的模型 ID；留空时使用默认模型。</p>
               </div>
               <div class="field">
                 <label for="polish-system-prompt">系统提示词</label>
@@ -426,33 +417,64 @@
             </div>
           </section>
 
+          <!-- 报错码 -->
+          <section id="errors" class="panel">
+            <div class="panel-head">
+              <h2>报错码</h2>
+              <p>每个失败都有一个稳定报错码。先按码自查，反馈时一并提供，定位会快很多。</p>
+            </div>
+
+            <label class="error-search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="6.5" />
+                <path d="m16 16 3.4 3.4" />
+              </svg>
+              <input v-model="errorQuery" type="search" placeholder="搜索报错码、关键词或现象" aria-label="搜索报错码" />
+              <span>{{ errorTotal }} 条</span>
+            </label>
+
+            <div class="error-groups">
+              <details
+                v-for="(group, index) in errorGroups"
+                :key="group.category.id"
+                class="error-group"
+                :open="index === 0 || !!errorQuery"
+              >
+                <summary>
+                  <span>{{ group.category.label }}</span>
+                  <span class="error-group-count">{{ group.entries.length }}</span>
+                </summary>
+                <p class="error-group-desc">{{ group.category.description }}</p>
+                <div class="error-list">
+                  <div v-for="entry in group.entries" :key="entry.code" class="error-row">
+                    <div class="error-row-head">
+                      <span class="error-code">{{ entry.code }}</span>
+                      <strong>{{ entry.title }}</strong>
+                      <span v-if="entry.retryable" class="error-retry">可重试</span>
+                    </div>
+                    <p class="error-cause">{{ entry.cause }}</p>
+                    <p class="error-solution"><b>初步解决</b>{{ entry.solution }}</p>
+                  </div>
+                </div>
+              </details>
+              <p v-if="!errorGroups.length" class="error-empty">没有匹配的报错码，换个关键词试试。</p>
+            </div>
+          </section>
+
         </main>
       </div>
     </div>
 
     <div v-if="showEditConfig" class="modal-overlay" @click.self="showEditConfig = false">
       <div class="modal">
-        <h3>更新 API 访问信息</h3>
-        <p class="modal-lead">密钥只保存在{{ SESSION_SCOPE }}。</p>
-        <div class="field">
-          <label for="edit-base-url">服务地址</label>
-          <input
-            id="edit-base-url"
-            v-model="newApiBaseUrl"
-            class="text-input"
-            placeholder="https://aiping.cn/api/v1"
-          />
-          <p class="field-hint">需要 OpenAI baseURL 格式，例如：https://aiping.cn/api/v1。</p>
-        </div>
+        <h3>更新账号 API Key</h3>
+        <p class="modal-lead">验证通过后会替换本机保存的账号，密钥只保存在{{ SESSION_SCOPE }}。</p>
         <ApiKeyInput v-model="newApiKey" />
-        <a class="text-link" href="https://aiping.cn/user/apikey" target="_blank" rel="noopener">
-          获取 AIPing 密钥 ↗
-        </a>
         <p v-if="editStatus" :class="['notice', editStatusType]">{{ editStatus }}</p>
         <div class="panel-actions">
           <button class="btn ghost" type="button" @click="showEditConfig = false">取消</button>
-          <button class="btn solid" type="button" :disabled="!newApiBaseUrl || !newApiKey || saving" @click="handleSaveConfig">
-            {{ saving ? '正在保存…' : '保存修改' }}
+          <button class="btn solid" type="button" :disabled="!newApiKey || saving" @click="handleSaveConfig">
+            {{ saving ? '正在验证…' : '验证并保存' }}
           </button>
         </div>
       </div>
@@ -480,8 +502,9 @@ import { BUILTIN_AGENT_NAME, useLocalAgentStore } from '@/stores/localAgentStore
 import { DEFAULT_QUALITY_SKILLS } from '@/features/skill/builtin'
 import { maskApiKey } from '@/utils/format'
 import { SESSION_SCOPE, STORAGE_SCOPE } from '@/utils/platform'
-import { testConnectionWithDetail } from '@/api/aiping'
-import { AIPING_PUBLIC_API_BASE_URL, isOpenAiBaseUrlFormat } from '@/api/config'
+import { testConnectionWithDetail } from '@/api/stepframe'
+import { getErrorEntriesByCategory } from '@/features/errors/codes'
+import { isValidApiKeyFormat, normalizeApiKeyInput } from '@/features/auth/access'
 
 const router = useRouter()
 const apiStore = useApiStore()
@@ -493,8 +516,6 @@ const defaultQualitySkills = DEFAULT_QUALITY_SKILLS
 
 const showEditConfig = ref(false)
 const newApiKey = ref('')
-const newApiBaseUrl = ref('')
-const settingsApiBaseUrl = ref(apiStore.apiBaseUrl || AIPING_PUBLIC_API_BASE_URL)
 const saving = ref(false)
 const editStatus = ref('')
 const editStatusType = ref<'success' | 'error'>('success')
@@ -507,6 +528,25 @@ const defaultPolishSystemPrompt = DEFAULT_PROMPT_POLISH_SYSTEM_PROMPT
 const defaultPolishModel = DEFAULT_PROMPT_POLISH_MODEL
 const translationStatus = ref('')
 const defaultTranslationModel = DEFAULT_TRANSLATION_MODEL
+
+const errorQuery = ref('')
+const errorGroups = computed(() => {
+  const query = errorQuery.value.trim().toLowerCase()
+  return getErrorEntriesByCategory()
+    .map((group) => ({
+      ...group,
+      entries: query
+        ? group.entries.filter((entry) =>
+            [entry.code, entry.title, entry.cause, entry.solution]
+              .join(' ')
+              .toLowerCase()
+              .includes(query),
+          )
+        : group.entries,
+    }))
+    .filter((group) => group.entries.length > 0)
+})
+const errorTotal = computed(() => errorGroups.value.reduce((total, group) => total + group.entries.length, 0))
 
 const customName = ref(localAgentStore.custom.name)
 const customCommand = ref(localAgentStore.custom.command)
@@ -566,7 +606,7 @@ const navGroups = [
   {
     label: '全局设置',
     items: [
-      { id: 'account', label: '账号与连接' },
+      { id: 'account', label: '账号' },
       { id: 'about', label: '关于与数据' },
     ],
   },
@@ -581,6 +621,12 @@ const navGroups = [
     label: '安装与接入',
     items: [
       { id: 'agents', label: '本机 Agent' },
+    ],
+  },
+  {
+    label: '帮助与诊断',
+    items: [
+      { id: 'errors', label: '报错码' },
     ],
   },
 ]
@@ -642,7 +688,6 @@ onUnmounted(() => {
 /* ---------------------------------- 账号操作 ---------------------------------- */
 
 function openEditConfig() {
-  newApiBaseUrl.value = apiStore.apiBaseUrl || AIPING_PUBLIC_API_BASE_URL
   newApiKey.value = apiStore.apiKey || ''
   editStatus.value = ''
   showEditConfig.value = true
@@ -665,27 +710,28 @@ async function handleTest() {
 }
 
 async function handleSaveConfig() {
-  if (!newApiBaseUrl.value.trim() || !newApiKey.value.trim()) return
-  if (!isOpenAiBaseUrlFormat(newApiBaseUrl.value)) {
-    editStatus.value = '服务地址格式不正确，请填写 OpenAI baseURL 格式，例如：https://aiping.cn/api/v1。'
+  const key = normalizeApiKeyInput(newApiKey.value)
+  if (!key) return
+  if (!isValidApiKeyFormat(key)) {
+    editStatus.value = 'API Key 格式不正确：应为 QC- 开头，后接两段 32 位十六进制字符。'
     editStatusType.value = 'error'
     return
   }
 
   saving.value = true
   editStatus.value = ''
-  const ok = await apiStore.testAndSave(newApiKey.value.trim(), newApiBaseUrl.value.trim())
+  const ok = await apiStore.testAndSave(key, apiStore.apiBaseUrl)
   saving.value = false
   if (ok) {
-    settingsApiBaseUrl.value = apiStore.apiBaseUrl
-    editStatus.value = '保存成功，连接验证通过。'
+    newApiKey.value = ''
+    editStatus.value = '保存成功，账号验证通过。'
     editStatusType.value = 'success'
     setTimeout(() => {
       showEditConfig.value = false
       editStatus.value = ''
     }, 900)
   } else {
-    editStatus.value = apiStore.connectionError || '连接验证失败，请检查 Base URL 和 API Key。'
+    editStatus.value = apiStore.connectionError || '连接验证失败，请检查 API Key。'
     editStatusType.value = 'error'
   }
 }
@@ -700,7 +746,7 @@ async function handleClear() {
   if (!ok) return
   apiStore.clear()
   chatStore.clearMessages()
-  router.replace('/setup')
+  router.replace('/login')
 }
 
 /* ---------------------------------- 创作偏好 ---------------------------------- */
@@ -1867,6 +1913,157 @@ label {
   .engine-path {
     max-width: 100%;
   }
+}
+
+/* ------------------------------ 报错码 ------------------------------ */
+
+.error-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 14px;
+  padding: 0 12px;
+  border: 1px solid var(--sf-line);
+  border-radius: 10px;
+  background: var(--sf-surface-2);
+}
+
+.error-search svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--sf-ink-3);
+}
+
+.error-search input {
+  width: 100%;
+  min-height: 40px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--sf-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+}
+
+.error-search > span {
+  flex: none;
+  color: var(--sf-ink-3);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.error-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.error-group {
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 12px;
+  background: var(--sf-surface-2);
+  overflow: hidden;
+}
+
+.error-group summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 13px;
+  color: var(--sf-ink);
+  font-size: 12.5px;
+  font-weight: 620;
+  cursor: pointer;
+  list-style: none;
+}
+
+.error-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.error-group-count {
+  color: var(--sf-ink-3);
+  font-family: var(--sf-font-mono);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.error-group-desc {
+  margin: 0;
+  padding: 0 13px 10px;
+  color: var(--sf-ink-3);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.error-list {
+  border-top: 1px solid var(--sf-line-soft);
+}
+
+.error-row {
+  padding: 11px 13px;
+  border-bottom: 1px solid var(--sf-line-soft);
+}
+
+.error-row:last-child {
+  border-bottom: 0;
+}
+
+.error-row-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.error-row-head strong {
+  color: var(--sf-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.error-code {
+  color: var(--sf-terra-strong);
+  font-family: var(--sf-font-mono);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+}
+
+.error-retry {
+  padding: 1px 6px;
+  border: 1px solid var(--sf-line);
+  border-radius: 999px;
+  color: var(--sf-ink-3);
+  font-size: 9.5px;
+}
+
+.error-cause {
+  margin: 5px 0 0;
+  color: var(--sf-ink-3);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.error-solution {
+  margin: 4px 0 0;
+  color: var(--sf-ink-2);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.error-solution b {
+  margin-right: 6px;
+  color: var(--sf-terra-strong);
+  font-size: 10px;
+  font-weight: 620;
+}
+
+.error-empty {
+  margin: 4px 0 0;
+  color: var(--sf-ink-3);
+  font-size: 11.5px;
 }
 
 </style>

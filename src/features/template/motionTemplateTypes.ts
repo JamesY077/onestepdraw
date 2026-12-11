@@ -1,11 +1,11 @@
-/** OpenMotion 模板目录条目：元数据 + 远程资源地址，二进制按需缓存。 */
-export interface OpenMotionTemplateFile {
+/** 动效模板目录条目：元数据 + 远程资源地址，二进制按需缓存。 */
+export interface MotionTemplateFile {
   path: string
   url: string
   bytes: number
 }
 
-export interface OpenMotionTemplate {
+export interface MotionTemplate {
   id: string
   name: string
   summary: string
@@ -34,10 +34,10 @@ export interface OpenMotionTemplate {
   /** 是否有可编辑工程（index.html + 文件清单）。 */
   editable: boolean
   indexUrl: string
-  files: OpenMotionTemplateFile[]
+  files: MotionTemplateFile[]
 }
 
-export function openMotionTags(template: OpenMotionTemplate): string[] {
+export function motionTemplateTags(template: MotionTemplate): string[] {
   return [template.useCase, template.presentation]
     .flatMap((value) => value.split(/[,，、]/))
     .map((value) => value.trim())
@@ -45,13 +45,13 @@ export function openMotionTags(template: OpenMotionTemplate): string[] {
     .filter((value, index, all) => all.indexOf(value) === index)
 }
 
-/** 复刻提示词：与 OpenMotion 的模板交接格式对齐，但指向 Stepframe 自己的动效工程能力。 */
-export function buildOpenMotionHandoff(template: OpenMotionTemplate): string {
+/** 复刻提示词：与 动效模板库的模板交接格式对齐，但指向 Stepframe 自己的动效工程能力。 */
+export function buildMotionTemplateHandoff(template: MotionTemplate): string {
   const resource = template.editable
     ? '可编辑工程（含 index.html 与素材清单），在副本上改编'
     : '参考创作，仅有参考视频与 motion.md 动效说明，没有原片工程'
   const lines = [
-    `使用说明：请使用 Stepframe 的动效工程能力（HyperFrames 同源引擎）完成复刻，产物是可编辑工程，不是一次性视频。`,
+    `使用说明：请使用 Stepframe 的动效工程能力（内置动效引擎）完成复刻，产物是可编辑工程，不是一次性视频。`,
     `指定模板：${template.name}（${template.id}）`,
     `资源类型：${resource}。`,
     `参考视频：${template.video || '未提供'}`,
@@ -73,7 +73,7 @@ export function buildOpenMotionHandoff(template: OpenMotionTemplate): string {
 /** 「贴个视频链接，做同款」：没有目录条目时的参考复刻入口。 */
 export function buildReferenceRemakePrompt(url: string): string {
   return [
-    '使用说明：请使用 Stepframe 的动效工程能力（HyperFrames 同源引擎）做参考复刻，产物是可编辑工程。',
+    '使用说明：请使用 Stepframe 的动效工程能力（内置动效引擎）做参考复刻，产物是可编辑工程。',
     `参考视频链接：${url}`,
     '创作要求：先获取并逐镜分析这条参考（开场钩子、镜头顺序、运动路径、停留点、转场、字幕与配色），写成 motion.md 再开始搭建工程。',
     '保留参考的创作结构与动效语言，换成我的主题、文案与品牌；不承诺像素级复刻，交付时说明差距。',

@@ -1,14 +1,14 @@
 /**
  * V2Fun 3D 建模 / 视频动捕接口封装。
  *
- * 统一走 AIPing 的多模态异步任务协议：
+ * 统一走 账号服务的多模态异步任务协议：
  *   创建 -> 202/201 + task_uuid；查询 -> status/progress/result/metadata。
  * 请求体固定 `options.block = false`，由前端轮询查询接口。
  *
  * 文档：https://aiping.cn/docs/API/v2fun-api
  */
 
-import client from '@/api/aiping'
+import client from '@/api/stepframe'
 import { assetExtension } from '@/features/model3d/models'
 
 export const MESH_TASKS_ENDPOINT = '/multimodal/v2fun/3d_models/meshes'
@@ -357,7 +357,7 @@ function translateParamError(raw: string): string {
   return matched ? matched.text : raw
 }
 
-/** axios 错误 -> 用户可读文案（AIPing 错误体是 { code, msg, data }，上游校验可能是 { detail }）。 */
+/** axios 错误 -> 用户可读文案（账号服务的错误体是 { code, msg, data }，上游校验可能是 { detail }）。 */
 export function taskRequestError(error: unknown, fallback = '请求失败，请稍后重试。'): string {
   const anyError = error as {
     response?: { status?: number; data?: unknown }

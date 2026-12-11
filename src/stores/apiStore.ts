@@ -5,18 +5,19 @@ import {
   clearApiKey,
   getApiBaseUrlInputValue,
   getApiKey,
+  hasActiveApiSession,
   markApiSessionReady,
   clearApiSessionReady,
   saveApiAuth,
 } from '@/api/config'
-import { testConnectionWithDetail } from '@/api/aiping'
+import { testConnectionWithDetail } from '@/api/stepframe'
 import { restartApiSessionGuard, stopApiSessionGuard } from '@/utils/sessionGuard'
 import { useSettingsStore } from '@/stores/settingsStore'
 
 export const useApiStore = defineStore('api', () => {
   const apiKey = ref<string | null>(getApiKey())
   const apiBaseUrl = ref(getApiBaseUrlInputValue())
-  const isConnected = ref(false)
+  const isConnected = ref(hasActiveApiSession())
   const isTesting = ref(false)
   const connectionError = ref('')
 

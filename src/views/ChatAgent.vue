@@ -14,6 +14,7 @@
       @select="handleSelect"
       @delete="handleDelete"
       @logout="handleLogout"
+      @login="router.push('/login')"
       @close="sidebarOpen = false"
     />
 
@@ -75,12 +76,12 @@
       </header>
 
       <div v-if="store.authExpired" class="expired-banner" role="alert">
-        AIPing 登录已过期，正在返回登录页…
+        登录已过期，正在返回登录页…
       </div>
 
       <div v-else-if="localAgentStore.pendingSelection" class="engine-warning" role="status">
         <span>
-          没有检测到 {{ localAgentStore.pendingSelection.name }}，当前使用 Stepframe Agent（AIPing 连接）。
+          没有检测到 {{ localAgentStore.pendingSelection.name }}，当前使用 Stepframe Agent（账号模型）。
         </span>
         <button type="button" @click="localAgentStore.scan(true)">重新扫描</button>
       </div>
@@ -182,7 +183,7 @@
           </p>
           <p v-else-if="chatMode.isCreate" class="composer-mode-note">
             <i class="note-dot" aria-hidden="true" />
-            {{ chatMode.isAnimation ? '动画模式 · HyperFrames 工程会自动进入剪辑项目' : 'AIGC 模式 · 生成结果会自动进入剪辑项目' }}
+            {{ chatMode.isAnimation ? '动画模式 · 动效工程会自动进入剪辑项目' : 'AIGC 模式 · 生成结果会自动进入剪辑项目' }}
           </p>
           <AgentComposer
             ref="composerRef"
@@ -214,6 +215,7 @@ import SpotlightSurface from '@/components/ui/SpotlightSurface.vue'
 import TextReveal from '@/components/ui/TextReveal.vue'
 import { useAgentStore } from '@/stores/agentStore'
 import { useApiStore } from '@/stores/apiStore'
+import { checkSendAccess, openLoginPage, promptMediaLocked } from '@/features/auth/access'
 import { useLocalAgentStore } from '@/stores/localAgentStore'
 import { useModelStore } from '@/stores/modelStore'
 import { useChatModeStore, type CreativeEngineMode } from '@/stores/chatModeStore'
@@ -404,6 +406,17 @@ function handleEngineChange(engine: CreativeEngineMode) {
 
 async function handleSend(payload: ComposerSubmit, acknowledge: ComposerSendAck) {
   const { content, attachments, templates } = payload
+  const access = checkSendAccess({ content, attachments, creativeEngine: chatMode.creativeEngine })
+  if (access === 'media-locked') {
+    acknowledge(false)
+    if (await promptMediaLocked()) openLoginPage('media', route.fullPath)
+    return
+  }
+  if (access === 'agent-login') {
+    acknowledge(false)
+    openLoginPage('agent', route.fullPath)
+    return
+  }
   stickToBottom.value = true
   if (chatMode.isCreate) {
     const conversation = store.activeConversation || store.createConversation(true)

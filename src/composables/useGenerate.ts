@@ -1,4 +1,4 @@
-import { generateImage, generateVideo } from '@/api/aiping'
+import { generateImage, generateVideo } from '@/api/stepframe'
 import { useChatStore } from '@/stores/chatStore'
 import type { GenerateResult, GenerateType, ImageGenerationMode, UploadedFile } from '@/types/chat'
 import { EXPAND_IMAGE_INSTRUCTION } from '@/stores/settingsStore'

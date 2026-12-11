@@ -133,13 +133,13 @@ try {
   )
   assert.equal(agentToolsForMode('chat', 'animation').length, 4)
   assert.equal(normalizeAgentCreativeHandoff({
-    target: 'create', engine: 'animation', reason: '复刻动效', prompt: '用 OpenMotion 复刻并替换 Logo',
+    target: 'create', engine: 'animation', reason: '复刻动效', prompt: '用 动效模板库 复刻并替换 Logo',
   }).engine, 'animation')
   assert.equal(normalizeAgentCreativeHandoff({
     target: 'create', reason: '生成视频', prompt: '生成 5 秒视频',
   }).engine, 'aigc')
   assert.equal(normalizeAgentCreativeHandoff({
-    target: 'create', reason: '模板复刻', prompt: '用 HyperFrames 做同款',
+    target: 'create', reason: '模板复刻', prompt: '用 动效引擎 做同款',
   }).engine, 'animation')
 
   // 网关没有发送 finish_reason / [DONE] 就断开：标记 incomplete，交给 Harness 重试。
@@ -662,7 +662,7 @@ try {
   assert.match(chatLocalPrompt, /grill-me 创作澄清协议/)
   assert.match(createLocalPrompt, /node scripts\/onestep-generate\.mjs image/)
   assert.match(createLocalPrompt, /grill-me 创作澄清协议/)
-  assert.match(animationLocalPrompt, /HyperFrames/)
+  assert.match(animationLocalPrompt, /可编辑动效工程/)
   assert.match(animationLocalPrompt, /grill-me 创作澄清协议/, '动画创作也必须保留 grill-me 澄清，不能因为新流程跳过')
   assert.match(animationLocalPrompt, /onestep-ask/, '动画澄清同样用提问卡片')
   assert.match(animationLocalPrompt, /## 动画工程工作流/)
@@ -1132,14 +1132,14 @@ try {
   assert.ok(modelRequests[5].messages.some((message) => message.role === 'user' && message.content === '接下来生成具体视频素材'))
   assert.match(modelRequests[5].messages.filter((message) => message.role === 'user').at(-1).content, /请按上述要求生成具体视频素材/)
 
-  // OpenMotion + Logo：动画模式必须进入 Agent 和 motion 工具，不得被“替换”字样送入旧图片编辑。
+  // 动效模板库 + Logo：动画模式必须进入 Agent 和 motion 工具，不得被“替换”字样送入旧图片编辑。
   store.setCreativeEngine(textConversationId, 'animation')
   const animationRequestStart = modelRequests.length
   queuedResponses.push(
     { name: 'read_motion_template', args: { templateId: 'motion-dac924da-010f-4445-baf3-a39cb033e48f', includeDocument: false } },
-    { content: '已读取 OpenMotion 模板，下一步创建 HyperFrames 工程。', toolCalls: [] },
+    { content: '已读取 动效模板库 模板，下一步创建 动效引擎 工程。', toolCalls: [] },
   )
-  await store.sendMessage('使用 OpenMotion 做同款，替换为我的 Logo、文案与品牌', {
+  await store.sendMessage('使用 动效模板库 做同款，替换为我的 Logo、文案与品牌', {
     attachments: [{
       id: 'mock-logo', kind: 'image', name: 'Logo.svg', mime: 'image/svg+xml', size: 3,
       url: '/generated/uploads/Logo.svg', createdAt: Date.now(),
@@ -1685,13 +1685,13 @@ try {
     {
       name: 'suggest_create_mode',
       args: {
-        target: 'create', engine: 'animation', reason: '需要复刻 OpenMotion 动效',
-        prompt: '用指定 OpenMotion 模板创建 HyperFrames 工程并替换 Logo',
+        target: 'create', engine: 'animation', reason: '需要复刻 动效模板库 动效',
+        prompt: '用指定 动效模板库 模板创建 动效引擎 工程并替换 Logo',
       },
     },
     { content: '是否切换到动画模式？', toolCalls: [] },
   )
-  await store.sendMessage('帮我用 OpenMotion 复刻这个模板')
+  await store.sendMessage('帮我用 动效模板库 复刻这个模板')
   const animationHandoff = store.activeConversation.messages.at(-1).creativeHandoff
   assert.equal(animationHandoff.engine, 'animation')
   queuedResponses.push({ content: '已进入动画模式。', toolCalls: [] })
@@ -1716,7 +1716,7 @@ try {
     { name: 'create_motion_project', args: { name: '普通对话里的动效请求' } },
     { content: '需要切换到动画创作模式。', toolCalls: [] },
   )
-  await store.sendMessage('创建一个 HyperFrames 工程')
+  await store.sendMessage('创建一个 动效引擎 工程')
   const motionHandoff = store.activeConversation.messages.at(-1).creativeHandoff
   assert.equal(motionHandoff.engine, 'animation')
   queuedResponses.push({ content: '已进入动画模式。', toolCalls: [] })

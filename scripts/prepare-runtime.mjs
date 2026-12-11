@@ -2,7 +2,7 @@
  * 打包前把渲染引擎需要的 headless Chrome 固定到 .runtime/。
  *
  * 为什么需要它：Stepframe 的界面跑在 Electron 里，但导出 MP4 时要靠
- * HyperFrames 驱动一个真正的无头 Chromium 逐帧出图。官方 CLI 默认在
+ * 动效引擎 驱动一个真正的无头 Chromium 逐帧出图。官方 CLI 默认在
  * 首次渲染时把 chrome-headless-shell 下载到 ~/.cache，用户装完 App
  * 再等 200MB 下载、离线还导不出来。这里在构建阶段取到官方锁定的版本，
  * 由 electron-builder 一起塞进 Resources/chromium。

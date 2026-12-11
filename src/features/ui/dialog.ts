@@ -16,6 +16,10 @@ export interface DialogOptions {
   cancelText?: string
   /** 危险操作：确认按钮用赤陶色。 */
   danger?: boolean
+  /** 报错码（如 SF-1005）；提示型弹窗会在正文下展示。 */
+  code?: string
+  /** 初步解决方法；与 code 一起展示。 */
+  solution?: string
 }
 
 interface DialogState {
@@ -26,6 +30,8 @@ interface DialogState {
   confirmText: string
   cancelText: string
   danger: boolean
+  code: string
+  solution: string
 }
 
 export const dialogState = reactive<DialogState>({
@@ -36,6 +42,8 @@ export const dialogState = reactive<DialogState>({
   confirmText: '确定',
   cancelText: '取消',
   danger: false,
+  code: '',
+  solution: '',
 })
 
 let resolver: ((confirmed: boolean) => void) | null = null
@@ -53,6 +61,8 @@ function open(options: DialogOptions, mode: DialogMode): Promise<boolean> {
   dialogState.confirmText = options.confirmText || (mode === 'alert' ? '知道了' : '确定')
   dialogState.cancelText = options.cancelText || '取消'
   dialogState.danger = !!options.danger
+  dialogState.code = options.code || ''
+  dialogState.solution = options.solution || ''
   dialogState.open = true
   return new Promise((resolve) => {
     resolver = resolve

@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { AGENT_MODEL_ID } from '@/api/agent'
-import { fetchAipingChatModels, type AipingChatModel } from '@/api/models'
+import { fetchChatModels, type ChatModel } from '@/api/models'
 
 const MODEL_STORAGE_KEY = 'onestep_chat_model_v1'
 
@@ -16,12 +16,12 @@ function readSelectedId(): string {
 }
 
 export const useModelStore = defineStore('chatModel', () => {
-  const models = ref<AipingChatModel[]>([])
+  const models = ref<ChatModel[]>([])
   const status = ref<ModelStatus>('idle')
   const error = ref('')
   const selectedId = ref(readSelectedId())
 
-  const selectedModel = computed<AipingChatModel>(
+  const selectedModel = computed<ChatModel>(
     () =>
       models.value.find((model) => model.id === selectedId.value) || {
         id: selectedId.value,
@@ -47,7 +47,7 @@ export const useModelStore = defineStore('chatModel', () => {
     status.value = 'loading'
     error.value = ''
     try {
-      models.value = await fetchAipingChatModels(selectedId.value, force)
+      models.value = await fetchChatModels(selectedId.value, force)
       status.value = 'ready'
     } catch (err: any) {
       error.value = err?.message || '读取模型列表失败。'

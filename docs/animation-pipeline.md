@@ -5,7 +5,7 @@
 
 ## 为什么需要它
 
-逐镜 HyperFrames 只解决「这一镜的画面成立」，整片还会暴露另一类问题：
+逐镜 动效引擎 只解决「这一镜的画面成立」，整片还会暴露另一类问题：
 
 - 镜头之间没有统一调色，AIGC 素材和代码动画像两支片。
 - 字幕时间靠手写，和旁白对不上。
@@ -16,15 +16,15 @@
 
 ## 阶段总览
 
-流水线之前还有一步不能省：**0. 需求澄清（grill-me）**。只问会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案），一次一个、默认最多 2 问；用户说「直接做 / 按推荐」就按推荐值执行。协议原文在 `skills/grill-me/SKILL.md`，动画模式只复用提问方法，平台参数以 OpenMotion / HyperFrames 为准。
+流水线之前还有一步不能省：**0. 需求澄清（grill-me）**。只问会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案），一次一个、默认最多 2 问；用户说「直接做 / 按推荐」就按推荐值执行。协议原文在 `skills/grill-me/SKILL.md`，动画模式只复用提问方法，平台参数以 动效模板库 / 可编辑动效工程 为准。
 
 ### 0.5 文案与配音（默认必做）
 
-先逐镜定稿旁白，再配音，最后才排画面。旁白文本已经存在但片中没有音频时，先问一次要不要直接生成旁白：同意后内置对话调用 `generate_voiceover`（AIPing MiniMax Speech 2.8，按内容自动选音色），本机 Agent 用 `node scripts/onestep-generate.mjs voice --text "..." --tone narration`；生成的音频作为 `audio` 传给流水线。用户不要旁白时只留字幕，不调用语音模型。成片后改稿涉及字幕对时或换旁白，有音频就重新转写、没有就先补旁白再重跑。
+先逐镜定稿旁白，再配音，最后才排画面。旁白文本已经存在但片中没有音频时，先问一次要不要直接生成旁白：同意后内置对话调用 `generate_voiceover`（账号语音模型 MiniMax Speech 2.8，按内容自动选音色），本机 Agent 用 `node scripts/onestep-generate.mjs voice --text "..." --tone narration`；生成的音频作为 `audio` 传给流水线。用户不要旁白时只留字幕，不调用语音模型。成片后改稿涉及字幕对时或换旁白，有音频就重新转写、没有就先补旁白再重跑。
 
 | # | 阶段 | 依赖 | 产物 |
 | --- | --- | --- | --- |
-| 1 | 分镜规划（HyperFrames） | 用户确认的分镜、逐镜工程/素材 | `storyboard.json`、`edl.json` |
+| 1 | 分镜规划（动效引擎） | 用户确认的分镜、逐镜工程/素材 | `storyboard.json`、`edl.json` |
 | 2 | 语音转写与旁白对齐（本地语音模型） | 旁白或素材音轨 | `transcript.json`、`subtitles.srt`、按句读回写的镜头时长 |
 | 3 | 按旁白时长准备画面 | 2 | 按最终时长重新出片的动效/素材 |
 | 4 | 粗剪与调色（video-use） | 1+2+3 | `clips/`、`rough.mp4` |
@@ -34,7 +34,7 @@
 
 ### 阶段增强 Skill（按需加载，不改变阶段顺序）
 
-这些能力放在「Skill 模板库」，只在对应阶段按需启用；同一支片只选一个主导演（HyperFrames / cinetic / motionmaxxing），工具型 Skill 不得与主线抢时间轴。
+这些能力放在「Skill 模板库」，只在对应阶段按需启用；同一支片只选一个主导演（内置动效引擎 / cinetic / motionmaxxing），工具型 Skill 不得与主线抢时间轴。
 
 | 阶段 | Skill | 触发条件 |
 | --- | --- | --- |
@@ -123,7 +123,7 @@ AIGC 不单独开一条后期链：
 - `generate_image` / `generate_video` 的结果就是第 3 步的 `source`。
 - 图片自动补缓推镜头（`zoompan`），视频按 `sourceStart` 取段。
 - 字幕、调色、转场、动效分层统一由第 2–5 步处理，保证代码动画和 AIGC 素材看起来是同一支片。
-- 分镜里混排时，AIGC 镜头和 HyperFrames 镜头共用同一套时长/画幅/字幕规则。
+- 分镜里混排时，AIGC 镜头和 动效引擎 镜头共用同一套时长/画幅/字幕规则。
 
 ## 调用方式
 
@@ -198,7 +198,7 @@ npm run setup:pipeline
 | `THIRD-PARTY-NOTICES.txt` | `Resources/asr/` | MIT 许可声明（商用分发必须保留） |
 | Remotion 预编译 bundle（约 19MB） | `Resources/app/pipeline/remotion/bundle` | 只读加载，不写包体 |
 | `@remotion/renderer` + compositor | `Resources/app/node_modules/@remotion/renderer` | `require.resolve` |
-| `chrome-headless-shell` | `Resources/chromium` | 与 HyperFrames 共用 |
+| `chrome-headless-shell` | `Resources/chromium` | 与 动效引擎 共用 |
 | `ffmpeg` / `ffprobe` | `Resources/ffmpeg` | `bundledToolPath` |
 
 要点：
@@ -208,7 +208,7 @@ npm run setup:pipeline
 - 打包机需要先跑过一次 `setup:pipeline`（构建语音运行时就位和下载权重）；CI 缓存 `.runtime/` 可以跳过重复下载。
 - `prepare:pipeline -- --force` 强制重建 Remotion bundle，并自动剔除 sourcemap。
 - 模型用 **small 的 q5_1 量化版**（190MB，fp16 的 39%）：同一段中文实测与 fp16 输出一致，token 级时间戳完整保留，逐字高亮与镜头切点检查不受影响。base q5_1 只有 57MB，但实测会把「第一幕」听成「第一目」、「打着转」听成「打这转」，还会输出繁体，所以只作为可选项。
-- 运行时不联网：语音模型、Chromium、ffmpeg、Remotion bundle 都在安装包里；只有对话与 AIGC 生成需要访问 AIPing。
+- 运行时不联网：语音模型、Chromium、ffmpeg、Remotion bundle 都在安装包里；只有对话与 AIGC 生成需要访问账号服务。
 
 ## 导出预设
 

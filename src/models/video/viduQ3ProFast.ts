@@ -51,7 +51,7 @@ export const viduQ3ProFastModel: VideoModelModule = {
       duration: 5,
       resolution: '1080p',
     },
-    code: `import { generateVideo } from '@/api/aiping'
+    code: `import { generateVideo } from '@/api/stepframe'
 
 await generateVideo({
   model: 'ViduQ3-Pro-Fast',

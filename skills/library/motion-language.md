@@ -1,6 +1,6 @@
 ---
 name: 动效语言
-description: 在写分镜和代码之前，先定下这套片子怎么动：意图、层级、物理感、时长、缓动、stagger 与 12 条动画原则。输出一份可直接交给 GSAP / HyperFrames / Remotion 的动效规格。
+description: 在写分镜和代码之前，先定下这套片子怎么动：意图、层级、物理感、时长、缓动、stagger 与 12 条动画原则。输出一份可直接交给 GSAP / 动效引擎 / Remotion 的动效规格。
 license: MIT
 source: https://github.com/LottieFiles/motion-design-skill
 ---
@@ -59,7 +59,7 @@ source: https://github.com/LottieFiles/motion-design-skill
 1. 用一句话写「这套片子怎么动」：例如「短、快、落地稳，进入从 1.04 倍缩回，退出加速离开」。
 2. 填一张动效语言表，每行只能选一个值，全片复用。
 3. 给每个镜头标一个主动作和最多一个次动作，写清开始/结束状态。
-4. 把表交给实现层：GSAP 用 `ease` 与 `duration`，HyperFrames 用 paused timeline，Remotion 用 `interpolate` + `Easing`。
+4. 把表交给实现层：GSAP 用 `ease` 与 `duration`，动效引擎 用 paused timeline，Remotion 用 `interpolate` + `Easing`。
 5. 出片后抽帧检查：有没有匀速、有没有从零长出、有没有同一时刻三个焦点。
 
 ## 动效语言表

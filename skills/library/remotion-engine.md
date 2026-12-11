@@ -13,7 +13,7 @@ source: https://github.com/remotion-dev/skills
 - 需要数据驱动视频：同一套组件喂不同数据出多条片子。
 - 需要 Remotion 的 Studio 预览、`renderMedia` 批量渲染、字幕与音频能力。
 
-不适用：单文件 HTML 动画、纯 CSS/GSAP 网页动效、需要 HyperFrames 的 paused timeline 与 `renderAt(t)` 合约时。
+不适用：单文件 HTML 动画、纯 CSS/GSAP 网页动效、需要 动效引擎 的 paused timeline 与 `renderAt(t)` 合约时。
 
 ## 已装技能怎么用
 
@@ -69,10 +69,10 @@ source: https://github.com/remotion-dev/skills
 - ❌ 用 `requestAnimationFrame` 驱动画面，渲染结果与预览不一致。
 - ❌ 在 Remotion 里再装一套 GSAP 时间轴，和帧驱动打架。
 - ❌ 4 人以上公司直接用 Remotion 商用而不买许可。
-- ❌ 同时启用 HyperFrames 与 Remotion 两套主时间轴做同一支片。
+- ❌ 同时启用 动效引擎 与 Remotion 两套主时间轴做同一支片。
 
 ## Stepframe 里的位置
 
-- 与 HyperFrames 并列，二选一：已有 React 工程或需要数据驱动时选 Remotion，其余默认 HyperFrames。
+- 与 动效引擎 并列，二选一：已有 React 工程或需要数据驱动时选 Remotion，其余默认 动效引擎。
 - 放在「5. 字幕与基础动画」与「6. 动效优化」：写组件与动画；导出后仍走统一审查与转码。
 - 安装：本机已装 13 个 `remotion-*` skill（`~/.agents/skills/remotion-*`）；新工程内可 `npx remotion skills add`。

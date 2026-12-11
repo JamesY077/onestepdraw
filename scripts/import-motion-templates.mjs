@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * 把本机 OpenMotion 安装的模板目录快照导出成 Stepframe 的内置目录。
+ * 把动效模板目录快照导出成 Stepframe 的内置目录。
  *
  * 用法：
- *   node scripts/import-openmotion-templates.mjs [openmotionAppDir]
+ *   node scripts/import-motion-templates.mjs [motionAppDir]
  *
- * 默认读取 ~/.local/share/openmotion/apps/<最新版本>/ 与
- * ~/.local/share/openmotion/data/template-cache/<快照>/。
+ * 默认读取动效模板应用的数据目录：
+ * data/template-cache/<快照>/。
  * 只导出元数据与远程资源地址；封面、参考视频、motion.md 由本地服务按需下载缓存。
  * 署名与来源链接一并保留，参考素材的原始权利不因导出而改变。
  */
@@ -16,7 +16,7 @@ import os from 'node:os'
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const home = os.homedir()
-const omRoot = path.join(home, '.local/share/openmotion')
+const omRoot = path.join(home, '.local/share/motion-templates')
 
 function latestAppDir() {
   const apps = path.join(omRoot, 'apps')
@@ -30,7 +30,7 @@ function latestAppDir() {
 
 const appDir = process.argv[2] || latestAppDir()
 if (!appDir) {
-  console.error('未找到本机 OpenMotion 安装，请传入应用目录。')
+  console.error('未找到本机动效模板目录，请传入应用目录。')
   process.exit(1)
 }
 
@@ -172,23 +172,23 @@ for (const tpl of usableTemplates) {
 }
 
 const header = `/**
- * OpenMotion 模板目录快照。
+ * 动效模板目录快照。
  *
- * 由 scripts/import-openmotion-templates.mjs 生成，请勿手改。
- * 来源：OpenMotion（https://github.com/nexu-io/openmotion，Apache-2.0）。
+ * 由 scripts/import-motion-templates.mjs 生成，请勿手改。
+ * 来源：动效模板公开目录（Apache-2.0）。
  * 含 hosted 目录与随应用发布的黑五营销精选（Black Friday references）。
  * 参考视频、品牌、截图与字体的原始权利归各自作者，导出目录不代表重新授权；
  * 每条模板保留 sourceUrl 署名，复刻产物属于独立的再创作。
  * 生成时间：${new Date().toISOString().slice(0, 10)}，共 ${usableTemplates.length} 条。
  */
-import type { OpenMotionTemplate } from './openmotionTypes'
+import type { MotionTemplate } from './motionTemplateTypes'
 
-export const OPENMOTION_TEMPLATES_RAW: OpenMotionTemplate[] = `
+export const MOTION_TEMPLATES_RAW: MotionTemplate[] = `
 
 const footer = `
 
 /** 模板库只保留「有视觉依据」的条目：封面、参考视频或可编辑工程至少有一个，并且有风格/动效说明。 */
-export const OPENMOTION_TEMPLATES = OPENMOTION_TEMPLATES_RAW.filter(
+export const MOTION_TEMPLATES = MOTION_TEMPLATES_RAW.filter(
   (template) =>
     Boolean(template.cover || template.video || template.editable) &&
     Boolean(template.style?.trim() || template.motionDoc?.trim() || template.summary?.trim()),
@@ -196,7 +196,7 @@ export const OPENMOTION_TEMPLATES = OPENMOTION_TEMPLATES_RAW.filter(
 `
 
 fs.writeFileSync(
-  path.join(root, 'src/features/template/openmotionCatalog.ts'),
+  path.join(root, 'src/features/template/motionTemplateCatalog.ts'),
   `${header}${JSON.stringify(usableTemplates, null, 2)}\n${footer}`,
 )
 

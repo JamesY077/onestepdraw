@@ -1,5 +1,5 @@
 /**
- * OpenMotion 模板目录 + 动效工程的无付费回归。
+ * 动效模板库 模板目录 + 动效工程的无付费回归。
  * 不访问任何真实生成接口；motion.md 用本地 mock fetch，渲染 CLI 不在本测试里触发。
  */
 import assert from 'node:assert/strict'
@@ -60,12 +60,12 @@ function request(service, url, body) {
 }
 
 try {
-  const { OPENMOTION_TEMPLATES } = await vite.ssrLoadModule('/src/features/template/openmotionCatalog.ts')
+  const { MOTION_TEMPLATES } = await vite.ssrLoadModule('/src/features/template/motionTemplateCatalog.ts')
   const {
-    openMotionTags,
-    buildOpenMotionHandoff,
+    motionTemplateTags,
+    buildMotionTemplateHandoff,
     buildReferenceRemakePrompt,
-  } = await vite.ssrLoadModule('/src/features/template/openmotionTypes.ts')
+  } = await vite.ssrLoadModule('/src/features/template/motionTemplateTypes.ts')
   const { parseMotionVariables } = await vite.ssrLoadModule('/src/stores/motionStore.ts')
   const { useMotionStore } = await vite.ssrLoadModule('/src/stores/motionStore.ts')
   const { executeMotionTool, motionDimensions, motionSourceHasAsset } = await vite.ssrLoadModule('/src/features/agent/motionTools.ts')
@@ -105,31 +105,31 @@ try {
   const { flashComposerPrompt, consumeComposerPromptContext } = await vite.ssrLoadModule('/src/features/template/navigation.ts')
 
   // 1. 目录快照完整、ID 唯一、可编辑工程带文件清单。
-  assert.ok(OPENMOTION_TEMPLATES.length >= 340, `模板数量异常：${OPENMOTION_TEMPLATES.length}`)
-  assert.equal(new Set(OPENMOTION_TEMPLATES.map((item) => item.id)).size, OPENMOTION_TEMPLATES.length)
+  assert.ok(MOTION_TEMPLATES.length >= 340, `模板数量异常：${MOTION_TEMPLATES.length}`)
+  assert.equal(new Set(MOTION_TEMPLATES.map((item) => item.id)).size, MOTION_TEMPLATES.length)
   assert.ok(
-    OPENMOTION_TEMPLATES.every((item) => item.name && /^(motion|black-friday)-/.test(item.id)),
+    MOTION_TEMPLATES.every((item) => item.name && /^(motion|black-friday)-/.test(item.id)),
     '模板 ID 必须来自 hosted 目录或黑五精选',
   )
   assert.ok(
-    OPENMOTION_TEMPLATES.filter((item) => item.id.startsWith('black-friday-')).length >= 50,
+    MOTION_TEMPLATES.filter((item) => item.id.startsWith('black-friday-')).length >= 50,
     '黑五营销精选应已并入模板库',
   )
-  const editable = OPENMOTION_TEMPLATES.filter((item) => item.editable)
+  const editable = MOTION_TEMPLATES.filter((item) => item.editable)
   assert.ok(editable.length >= 4, '可编辑工程模板不应为空')
   assert.ok(editable.every((item) => item.files.length > 0))
   assert.ok(editable.every((item) => item.files.some((file) => file.path === 'index.html')))
   assert.ok(editable.every((item) => item.files.every((file) => file.url)))
   assert.equal(
-    OPENMOTION_TEMPLATES.find((item) => item.id === 'motion-dac924da-010f-4445-baf3-a39cb033e48f')?.editable,
+    MOTION_TEMPLATES.find((item) => item.id === 'motion-dac924da-010f-4445-baf3-a39cb033e48f')?.editable,
     false,
     '缺少 motion.js 下载地址的上游草稿必须按参考复刻处理',
   )
 
   // 2. 标签拆分与复刻交接提示词。
-  const sample = OPENMOTION_TEMPLATES.find((item) => item.motionDoc) || OPENMOTION_TEMPLATES[0]
-  assert.deepEqual(openMotionTags({ useCase: '产品发布', presentation: '图形动效, 实拍剪辑' }), ['产品发布', '图形动效', '实拍剪辑'])
-  const handoff = buildOpenMotionHandoff(sample)
+  const sample = MOTION_TEMPLATES.find((item) => item.motionDoc) || MOTION_TEMPLATES[0]
+  assert.deepEqual(motionTemplateTags({ useCase: '产品发布', presentation: '图形动效, 实拍剪辑' }), ['产品发布', '图形动效', '实拍剪辑'])
+  const handoff = buildMotionTemplateHandoff(sample)
   assert.ok(handoff.includes(sample.id))
   assert.ok(handoff.includes('不承诺精确复刻'))
   assert.ok(handoff.includes(sample.motionDoc))
@@ -141,7 +141,7 @@ try {
   }
   assert.equal(routeConversationRequest({
     content: `${handoff}\n替换 Logo 并修改文案`, attachments: [logo], creativeEngine: 'animation',
-  }), 'agent', '真实 OpenMotion 交接 + Logo 必须绕过旧附件编辑')
+  }), 'agent', '真实 动效模板库 交接 + Logo 必须绕过旧附件编辑')
   assert.equal(routeConversationRequest({
     content: '把 Logo 白色背景去掉', attachments: [logo], creativeEngine: 'aigc',
   }), 'attachment-media')
@@ -162,7 +162,7 @@ try {
 
   // 4.1 模板目录：前端登记后，本机 CLI Agent 用 HTTP 就能检索模板，不依赖宿主工具。
   const catalogPost = await request(service, '/local/motion/templates', {
-    openmotion: OPENMOTION_TEMPLATES.slice(0, 6).map((template) => ({
+    motion: MOTION_TEMPLATES.slice(0, 6).map((template) => ({
       id: template.id,
       name: template.name,
       summary: template.summary,
@@ -185,7 +185,7 @@ try {
     ],
   })
   assert.equal(catalogPost.status, 200)
-  assert.deepEqual(catalogPost.payload.totals, { openmotion: 6, builtin: 2 })
+  assert.deepEqual(catalogPost.payload.totals, { motion: 6, builtin: 2 })
   const searchBuiltin = await request(service, `/local/motion/templates?query=${encodeURIComponent('美漫')}`)
   assert.equal(searchBuiltin.payload.builtin[0]?.id, 'builtin:ca-cartoon', '换风格时必须能搜到内置风格模板')
   const searchTag = await request(service, '/local/motion/templates?tag=cartoon')
@@ -193,9 +193,9 @@ try {
   const fullBuiltin = await request(service, '/local/motion/templates?id=builtin:C7')
   assert.equal(fullBuiltin.payload.source, 'builtin')
   assert.match(fullBuiltin.payload.template.guide, /网点纸/)
-  const fullOpenMotion = await request(service, `/local/motion/templates?id=${encodeURIComponent(OPENMOTION_TEMPLATES[0].id)}`)
-  assert.equal(fullOpenMotion.payload.source, 'openmotion')
-  assert.ok(Array.isArray(fullOpenMotion.payload.template.files), '完整条目必须带工程文件清单')
+  const fullMotionTemplate = await request(service, `/local/motion/templates?id=${encodeURIComponent(MOTION_TEMPLATES[0].id)}`)
+  assert.equal(fullMotionTemplate.payload.source, 'motion')
+  assert.ok(Array.isArray(fullMotionTemplate.payload.template.files), '完整条目必须带工程文件清单')
   const missingTemplate = await request(service, '/local/motion/templates?id=builtin:missing')
   assert.equal(missingTemplate.status, 404)
   // 目录落盘：服务重启后 CLI 仍能检索，不必等前端重新登记。
@@ -203,7 +203,7 @@ try {
   const afterRestart = await request(restarted, '/local/motion/templates?tag=cartoon')
   assert.ok(afterRestart.payload.builtin.some((item) => item.id === 'builtin:ca-cartoon'), '模板目录必须持久化')
   const renderEnv = motionRenderEnvironment({ PATH: '/mock/bin', HYPERFRAMES_FFMPEG_PATH: '/mock/ffmpeg' })
-  assert.equal(renderEnv.ELECTRON_RUN_AS_NODE, '1', 'Electron 启动 HyperFrames CLI 及 reaper 时必须强制使用 Node 模式')
+  assert.equal(renderEnv.ELECTRON_RUN_AS_NODE, '1', 'Electron 启动 动效引擎 CLI 及 reaper 时必须强制使用 Node 模式')
   assert.equal(renderEnv.HYPERFRAMES_NO_TELEMETRY, '1')
   assert.equal(renderEnv.HYPERFRAMES_FFMPEG_PATH, '/mock/ffmpeg', '显式 ffmpeg 配置不应被覆盖')
   assert.equal(renderEnv.PATH, '/mock/bin')
@@ -232,7 +232,7 @@ try {
   fs.writeFileSync(path.join(legacyDir, binaryName), '')
   assert.equal(bundledBrowserPath({ rootDir: legacyRoot, resourcesPath: '' }), path.join(legacyDir, binaryName))
   const bundledEnv = motionRenderEnvironment({ PATH: '/mock/bin' }, { rootDir: runtimeRoot, resourcesPath: '' })
-  assert.equal(bundledEnv.HYPERFRAMES_BROWSER_PATH, path.join(devRuntime, binaryName), '渲染前必须把内置 Chromium 指给 HyperFrames')
+  assert.equal(bundledEnv.HYPERFRAMES_BROWSER_PATH, path.join(devRuntime, binaryName), '渲染前必须把内置 Chromium 指给 动效引擎')
   const explicitEnv = motionRenderEnvironment(
     { HYPERFRAMES_BROWSER_PATH: '/custom/chrome' },
     { rootDir: runtimeRoot, resourcesPath: '' },
@@ -330,7 +330,7 @@ try {
   await assert.rejects(() => request(service, '/local/motion/discard', { id: '../../outside' }), /不存在|不合法/)
   await assert.rejects(
     () => request(service, '/local/motion/write', { id: project.id, content: '<html><body>只有场景，没有合成轨道</body></html>' }),
-    /HyperFrames 合成结构不完整/,
+    /动效工程结构不完整/,
     '非法源码必须写回失败，不能成功保存后只显示播放器占位页',
   )
   assert.equal(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), starter, '校验失败不得覆盖上一份可用工程')
@@ -343,7 +343,7 @@ try {
   assert.ok(afterParams.includes('#123456'))
   assert.equal(updated.payload.project.params.title, '新标题')
 
-  const incompleteTemplate = OPENMOTION_TEMPLATES.find((item) => item.id === 'motion-dac924da-010f-4445-baf3-a39cb033e48f')
+  const incompleteTemplate = MOTION_TEMPLATES.find((item) => item.id === 'motion-dac924da-010f-4445-baf3-a39cb033e48f')
   const referenceDraft = await request(service, '/local/motion/create', {
     name: '参考复刻',
     template: { ...incompleteTemplate, motionDoc: '', motionGuide: '' },
@@ -505,7 +505,7 @@ try {
     /目录里没有模板/,
   )
 
-  // 5.0 内置 356 条风格模板也要能检索：用户说「做成美漫」时不能只翻 OpenMotion 目录。
+  // 5.0 内置 356 条风格模板也要能检索：用户说「做成美漫」时不能只翻 动效模板库 目录。
   const comicSearch = await executeMotionTool({ name: 'list_motion_templates', args: { query: '美漫', limit: 6 } }, {}, {})
   assert.ok(comicSearch.builtinTemplates.some((item) => item.name === '美漫网点'), '美漫风格必须能检索到')
   const comicTemplate = comicSearch.builtinTemplates.find((item) => item.name === '美漫网点')
@@ -619,7 +619,7 @@ try {
   const toolProject = editProjects.createProject('动效工具回归')
   assert.equal(toolProject.resolution, '2K', '新项目默认导出 2K')
   assert.equal(toolProject.fps, 60, '新项目默认 60fps')
-  const salsa = OPENMOTION_TEMPLATES.find((item) => item.id === 'motion-5eb6929e-d9f3-4a49-a69e-0363e45884dc')
+  const salsa = MOTION_TEMPLATES.find((item) => item.id === 'motion-5eb6929e-d9f3-4a49-a69e-0363e45884dc')
   const toolShot = {
     id: 'S01', prompt: '竖屏模板', duration: 4, timelineStart: 0, status: 'running',
     requiredAssetSources: [], requiredAssetPaths: [],
@@ -717,7 +717,7 @@ try {
   const animationPrompt = buildAgentSystemPrompt({ mode: 'create', creativeEngine: 'animation' })
   assert.ok(animationPrompt.includes('首帧已成立'), '动画模式系统提示词必须带成片契约')
   assert.ok(animationPrompt.includes('至少一次看得见的尺度或状态变化'), '成片契约必须要求主体发生可感知变化')
-  assert.ok(animationPrompt.includes('OpenMotion 模板、内置风格模板'), '契约必须明确覆盖内置风格模板')
+  assert.ok(animationPrompt.includes('动效模板、内置风格模板'), '契约必须明确覆盖内置风格模板')
   assert.ok(animationPrompt.includes('首帧状态') && animationPrompt.includes('视觉事件'), '动画模式必须带分镜三要素要求')
   assert.ok(animationPrompt.includes(MOTION_STANDARD_ID), '系统提示词必须带规范版本号，便于追溯')
   assert.ok(animationPrompt.includes('grill-me 创作澄清协议'), '动画创作必须注入 grill-me，不能因新流程跳过澄清')
@@ -758,7 +758,7 @@ try {
   assert.ok(fixPrompt.includes('S02') && fixPrompt.includes('0.4%'), '改稿提示必须带上实测问题')
   assert.ok(fixPrompt.includes('第 0 帧'), '首帧空白必须给出可执行的改法')
 
-  console.log('✓ OpenMotion 目录、复刻提示词、参数契约、动效工程服务与 Agent 动效工具全部通过（无付费调用）')
+  console.log('✓ 动效模板库 目录、复刻提示词、参数契约、动效工程服务与 Agent 动效工具全部通过（无付费调用）')
 } finally {
   await vite.close()
   fs.rmSync(dataDir, { recursive: true, force: true })

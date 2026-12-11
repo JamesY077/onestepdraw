@@ -102,7 +102,7 @@ function getApiErrorMessage(error: any, fallback = '请求失败，请稍后重�
   const data = error?.response?.data
   const detail = data?.detail
   const detailMessage = typeof detail === 'string' ? detail : detail?.message || detail?.error
-  // AIPing 的错误体是 { code, msg, data }，msg 里才是上游真实原因（如“RPM 超限”“并发已满”）。
+  // 账号服务的错误体是 { code, msg, data }，msg 里才是上游真实原因（如“RPM 超限”“并发已满”）。
   const rawMessage =
     detailMessage ||
     data?.message ||
@@ -285,7 +285,9 @@ export async function chatCompletion(params: ChatCompletionRequest): Promise<str
     return content
   } catch (error: any) {
     if (error instanceof AppError || !error?.response) throw error
-    throw new AppError(getApiErrorMessage(error, '文本生成失败，请稍后重试。'))
+    throw new AppError(getApiErrorMessage(error, '文本生成失败，请稍后重试。'), {
+      code: 'SF-2010',
+    })
   }
 }
 
@@ -416,7 +418,9 @@ export async function generateImage(params: ImageGenerateRequest): Promise<Image
             const response = await postImageWithRetry(endpoint, alternateBody)
             return response.data
           } catch (retryError: any) {
-            throw new AppError(getApiErrorMessage(retryError, '图片尺寸参数未被当前模型接受，请切换模型或比例后重试。'))
+            throw new AppError(getApiErrorMessage(retryError, '图片尺寸参数未被当前模型接受，请切换模型或比例后重试。'), {
+              code: 'SF-4002',
+            })
           }
         }
       }
@@ -430,15 +434,19 @@ export async function generateImage(params: ImageGenerateRequest): Promise<Image
           const response = await postImageWithRetry(endpoint, alternateBody)
           return response.data
         } catch (retryError: any) {
-          throw new AppError(getApiErrorMessage(retryError, '图片尺寸参数未被当前模型接受，请切换模型或比例后重试。'))
+          throw new AppError(getApiErrorMessage(retryError, '图片尺寸参数未被当前模型接受，请切换模型或比例后重试。'), {
+            code: 'SF-4002',
+          })
         }
       }
 
-      throw new AppError(getApiErrorMessage(error, '图片尺寸参数未被当前模型接受，请切换模型或比例后重试。'))
+      throw new AppError(getApiErrorMessage(error, '图片尺寸参数未被当前模型接受，请切换模型或比例后重试。'), {
+        code: 'SF-4002',
+      })
     }
     // 非 400 的失败（429 / 5xx / 网络）统一转成可读中文提示，避免把 Axios 原文抛给用户。
     throw new AppError(getApiErrorMessage(error, '图片生成失败，请稍后重试。'), {
-      code: error?.response?.status ? `http_${error.response.status}` : 'network',
+      code: 'SF-4001',
     })
   }
 }
@@ -490,7 +498,7 @@ async function postVideoCreateWithRetry(endpoint: string, body: Record<string, u
 }
 
 /** 判断当前配置的服务地址是否为 AI Ping 官方地址。 */
-function isAipingApiConfigured(): boolean {
+function isAccountApiConfigured(): boolean {
   const baseUrl = getApiBaseUrl()
   if (!baseUrl) return false
   if (baseUrl === '/api/v1') return true
@@ -520,20 +528,28 @@ function resolveSeedanceCreateError(error: any): AppError | null {
   const msg = readUpstreamMessage(error)
 
   if (status === 401 || status === 403) {
-    return new AppError('Seedance 2.0 系列仅支持已开通白名单的账号调用。当前 API Key 未开通白名单权限，请联系服务商开通后重试。')
+    return new AppError('Seedance 2.0 系列仅支持已开通白名单的账号调用。当前 API Key 未开通白名单权限，请联系服务商开通后重试。', {
+      code: 'SF-5003',
+    })
   }
 
   if (status === 404 && /model参数.*不在支持列表/.test(msg)) {
-    return new AppError('当前 API Key 未开放 Seedance 2.0 视频模型，请先到服务商处开通该模型后重试。')
+    return new AppError('当前 API Key 未开放 Seedance 2.0 视频模型，请先到服务商处开通该模型后重试。', {
+      code: 'SF-5003',
+    })
   }
 
-  if (status === 500 && msg === '创建任务失败' && !isAipingApiConfigured()) {
-    return new AppError('当前服务地址暂不支持 Seedance 2.0。请到「设置 → 编辑配置」把服务地址改为 https://aiping.cn/api/v1 后重试。')
+  if (status === 500 && msg === '创建任务失败' && !isAccountApiConfigured()) {
+    return new AppError('当前服务地址暂不支持 Seedance 2.0。请检查账号服务地址后重试。', {
+      code: 'SF-5003',
+    })
   }
 
   // 参考视频仍被当成 base64 提交（通常是上传服务异常时的兜底路径）。
   if (/reference_video must be provided as a web url/i.test(msg)) {
-    return new AppError('Seedance 2.0 的参考视频需要公网 URL。请确认参考视频上传服务可用后重试。')
+    return new AppError('Seedance 2.0 的参考视频需要公网 URL。请确认参考视频上传服务可用后重试。', {
+      code: 'SF-5004',
+    })
   }
 
   // 参考视频时长超限：参考生视频与编辑视频的上限不同。
@@ -542,6 +558,7 @@ function resolveSeedanceCreateError(error: any): AppError | null {
     const maxSeconds = Math.floor(Number(durationMatch[1]))
     return new AppError(
       `参考视频时长超出当前模型限制（最多 ${maxSeconds} 秒）。请换用更短的视频；如果只是想编辑这段视频，请改用「编辑视频」模式（支持 4-30 秒）。`,
+      { code: 'SF-5004' },
     )
   }
 
@@ -550,6 +567,7 @@ function resolveSeedanceCreateError(error: any): AppError | null {
     const received = msg.match(/received:\s*"?(\d+)/i)?.[1]
     return new AppError(
       `当前模型不支持 ${received ? `${received} 秒` : '该'}时长。实测范围：Seedance 2.0 / 2.0-fast / 2.0-mini 为 4-15 秒，Seedance 2.5 为 4-30 秒。`,
+      { code: 'SF-5004' },
     )
   }
 
@@ -558,12 +576,15 @@ function resolveSeedanceCreateError(error: any): AppError | null {
     return new AppError(
       '这段提示词被识别为「视频续写/延长」，输出比例必须跟随参考视频，不能指定 16:9 等固定比例。' +
         '请把画面比例改为「自适应」，或把提示词改成「参考视频中的动作/风格」这类描述后重试。',
+      { code: 'SF-5004' },
     )
   }
 
   // dataURI 图片格式不被上游接受（如 WebP 直传）。
   if (/invalid image format/i.test(msg)) {
-    return new AppError('参考图格式不受支持。请把图片另存为 PNG / JPG 后重新上传。')
+    return new AppError('参考图格式不受支持。请把图片另存为 PNG / JPG 后重新上传。', {
+      code: 'SF-3001',
+    })
   }
 
   return null
@@ -675,7 +696,9 @@ async function generateSeedanceVideo(params: VideoGenerateRequest, canonicalMode
 
     const resolvedError = resolveSeedanceCreateError(error)
     if (resolvedError) throw resolvedError
-    throw new AppError(getApiErrorMessage(error, 'Seedance 视频生成失败，请确认账号已完成白名单接入后重试。'))
+    throw new AppError(getApiErrorMessage(error, 'Seedance 视频生成失败，请确认账号已完成白名单接入后重试。'), {
+      code: 'SF-5001',
+    })
   }
 }
 
@@ -747,7 +770,9 @@ async function generateMinimaxH3Video(params: VideoGenerateRequest, canonicalMod
         'MiniMax-H3 服务暂时不可用（503）。如果当前上传了多张本地图片，请稍后重试，或先压缩图片、减少参考图数量、改用公网图片链接后再试。',
       )
     }
-    throw new AppError(getApiErrorMessage(error, 'MiniMax-H3 视频生成失败，请切换模型或调整参数后重试。'))
+    throw new AppError(getApiErrorMessage(error, 'MiniMax-H3 视频生成失败，请切换模型或调整参数后重试。'), {
+      code: 'SF-5001',
+    })
   }
 }
 
@@ -793,7 +818,9 @@ async function generateKlingV4Video(params: VideoGenerateRequest, canonicalModel
       )
     }
 
-    throw new AppError(getApiErrorMessage(error, 'Kling 4.0 视频生成失败，请稍后重试或切换其他模型。'))
+    throw new AppError(getApiErrorMessage(error, 'Kling 4.0 视频生成失败，请稍后重试或切换其他模型。'), {
+      code: 'SF-5001',
+    })
   }
 }
 
@@ -900,7 +927,9 @@ export async function generateVideo(params: VideoGenerateRequest): Promise<Video
         }
       }
 
-      throw new AppError(getApiErrorMessage(lastError, '视频比例参数未被当前模型接受，请切换模型或比例后重试。'))
+      throw new AppError(getApiErrorMessage(lastError, '视频比例参数未被当前模型接受，请切换模型或比例后重试。'), {
+        code: 'SF-5004',
+      })
     }
     throw error
   }
@@ -1148,7 +1177,7 @@ export async function testConnectionWithDetail(testKey?: string, testBaseUrl?: s
       return { ok: false, message: '请先填写 Base URL。' }
     }
 
-    // 用 /models 接口验证 API Key 是否有效（AIPing 支持此接口）
+    // 用 /models 接口验证 API Key 是否有效（账号服务支持此接口）
     const res = await client.get('/models', {
       baseURL,
       skipAuthRedirect: true,

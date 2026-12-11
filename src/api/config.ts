@@ -1,6 +1,6 @@
 import { IS_DESKTOP_APP } from '@/utils/platform'
 
-export const AIPING_PUBLIC_API_BASE_URL = 'https://aiping.cn/api/v1'
+export const ACCOUNT_API_BASE_URL = 'https://aiping.cn/api/v1'
 export const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
 
 /** 旧版 localStorage 凭据 key（仅用于迁移后清理）。 */
@@ -173,7 +173,7 @@ export function isOpenAiBaseUrlFormat(baseUrl: string): boolean {
   }
 }
 
-export function isAipingBaseUrl(baseUrl: string): boolean {
+export function isAccountApiBaseUrl(baseUrl: string): boolean {
   return normalizeApiBaseUrl(baseUrl) === '/api/v1'
 }
 
@@ -197,8 +197,8 @@ export function getApiBaseUrl(): string {
 }
 
 export function getApiBaseUrlInputValue(): string {
-  const value = parseStoredApiAuth()?.apiBaseUrl || AIPING_PUBLIC_API_BASE_URL
-  return isAipingBaseUrl(value) ? AIPING_PUBLIC_API_BASE_URL : value.trim().replace(/\/+$/, '')
+  const value = parseStoredApiAuth()?.apiBaseUrl || ACCOUNT_API_BASE_URL
+  return isAccountApiBaseUrl(value) ? ACCOUNT_API_BASE_URL : value.trim().replace(/\/+$/, '')
 }
 
 export function saveApiBaseUrl(baseUrl: string): void {

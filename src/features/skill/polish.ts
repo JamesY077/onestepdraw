@@ -2,7 +2,7 @@
 // 有已选 Skill 时，润色不能脱离规范自由扩写，而要按规范补齐画面元素，
 // 让润色结果与真正下发给模型的提示词保持同一套约束。
 
-import { polishPrompt } from '@/api/aiping'
+import { polishPrompt } from '@/api/stepframe'
 import { DEFAULT_PROMPT_POLISH_SYSTEM_PROMPT } from '@/stores/settingsStore'
 import { normalizeSkillContents, summarizeSkillContents } from './apply'
 

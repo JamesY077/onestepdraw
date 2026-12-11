@@ -1,7 +1,7 @@
 <template>
   <section class="mi" aria-label="动效工程">
     <header class="mi-head">
-      <span class="mi-tag">HyperFrames 动效工程</span>
+      <span class="mi-tag">动效引擎 动效工程</span>
       <a v-if="state.meta?.sourceUrl" :href="state.meta.sourceUrl" target="_blank" rel="noreferrer noopener">
         原作署名
       </a>
@@ -109,7 +109,7 @@
           {{ reviewSummary.errorCount }} error · {{ reviewSummary.warningCount }} warning
         </span>
       </div>
-      <p class="mi-hint">官方 HyperFrames check 复查字体、运行时与对比度，并额外检查 5% 动作安全区、10% 文字安全区、文字重叠与过近。</p>
+      <p class="mi-hint">官方 动效检查 复查字体、运行时与对比度，并额外检查 5% 动作安全区、10% 文字安全区、文字重叠与过近。</p>
       <div class="mi-row mi-review-actions">
         <button type="button" class="mi-primary" :disabled="reviewRunning" @click="runReview">
           {{ reviewRunning ? '正在复查…' : '运行复查校验' }}
@@ -133,7 +133,7 @@
 
     <div class="mi-block">
       <strong>渲染导出</strong>
-      <p class="mi-hint">用 HyperFrames CLI 在本机渲染 MP4，与预览是同一工程、同一组参数。</p>
+      <p class="mi-hint">用 本机渲染工具 在本机渲染 MP4，与预览是同一工程、同一组参数。</p>
       <button type="button" class="mi-primary mi-render" :disabled="rendering" @click="renderNow">
         {{ state.renderStatus === 'queued' ? '排队中…' : state.renderStatus === 'running' ? '正在渲染…' : '渲染为 MP4' }}
       </button>
@@ -145,7 +145,7 @@
       <pre v-if="state.renderStatus === 'failed' && state.renderLog" class="mi-log">{{ state.renderLog }}</pre>
       <div v-if="state.renderUrl" class="mi-result">
         <video :src="state.renderUrl" controls playsinline />
-        <!-- 时间轴固定使用 HyperFrames 实时预览，避免某次导出的 MP4 快照变成空白旧画面。 -->
+        <!-- 时间轴固定使用 动效实时预览，避免某次导出的 MP4 快照变成空白旧画面。 -->
         <a class="mi-primary" :href="state.renderUrl" :download="`${clip.name || 'motion'}.mp4`">下载 MP4</a>
         <p v-if="state.renderProbe" class="mi-hint mi-verified">
           已校验：{{ state.renderProbe.width }}×{{ state.renderProbe.height }} ·

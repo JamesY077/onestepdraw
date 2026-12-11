@@ -1,4 +1,4 @@
-import type { OpenMotionTemplate } from '@/features/template/openmotionTypes'
+import type { MotionTemplate } from '@/features/template/motionTemplateTypes'
 
 export interface MotionProject {
   id: string
@@ -88,7 +88,7 @@ export async function listMotionProjects(): Promise<MotionProject[]> {
 
 export async function createMotionProject(input: {
   name: string
-  template?: OpenMotionTemplate
+  template?: MotionTemplate
   width?: number
   height?: number
   fps?: number
@@ -179,7 +179,7 @@ export interface MotionCheckReport {
   log: string
 }
 
-/** 官方 HyperFrames check：字体、安全区、重叠、对比度、运行时等复查。 */
+/** 官方 动效检查：字体、安全区、重叠、对比度、运行时等复查。 */
 export async function checkMotionProject(projectId: string, samples = 5): Promise<MotionCheckReport> {
   return request<MotionCheckReport>('/local/motion/check', { id: projectId, samples })
 }
@@ -230,12 +230,12 @@ export async function getMotionRenderJob(jobId: string): Promise<MotionRenderJob
  */
 export async function publishMotionTemplateCatalog(): Promise<void> {
   try {
-    const [{ OPENMOTION_TEMPLATES }, { BUILTIN_TEMPLATES }] = await Promise.all([
-      import('@/features/template/openmotionCatalog'),
+    const [{ MOTION_TEMPLATES }, { BUILTIN_TEMPLATES }] = await Promise.all([
+      import('@/features/template/motionTemplateCatalog'),
       import('@/features/template/builtin'),
     ])
     await request('/local/motion/templates', {
-      openmotion: OPENMOTION_TEMPLATES,
+      motion: MOTION_TEMPLATES,
       builtin: BUILTIN_TEMPLATES.map((template) => ({
         id: template.id,
         code: template.code,

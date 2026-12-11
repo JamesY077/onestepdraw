@@ -2,10 +2,10 @@
   <div class="om-zone">
     <section class="om-intro">
       <div class="om-intro-copy">
-        <span class="om-kicker">OpenMotion · HyperFrames</span>
+        <span class="om-kicker">动效模板库 · 动效引擎</span>
         <strong>贴个视频链接，做同款</strong>
         <p>
-          从 OpenMotion 的 {{ OPENMOTION_TEMPLATES.length }} 个动效模板直接复刻：保留镜头顺序、节奏与动效语言，
+          从 动效模板库的 {{ MOTION_TEMPLATES.length }} 个动效模板直接复刻：保留镜头顺序、节奏与动效语言，
           换成你的品牌和文案。产物是可编辑工程，不是一次性视频。
         </p>
         <div class="om-intro-links">
@@ -15,7 +15,7 @@
             target="_blank"
             rel="noopener noreferrer"
           >
-            <span>打开 OpenMotion 官网</span>
+            <span>打开 动效模板库 官网</span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M7 17 17 7" />
               <path d="M9 7h8v8" />
@@ -42,7 +42,7 @@
           <circle cx="11" cy="11" r="6.5" />
           <path d="m16 16 4.5 4.5" />
         </svg>
-        <input v-model="query" type="search" placeholder="搜索模板名、品牌、风格或标签" aria-label="搜索 OpenMotion 模板" />
+        <input v-model="query" type="search" placeholder="搜索模板名、品牌、风格或标签" aria-label="搜索 动效模板" />
       </label>
       <div class="om-sort" role="group" aria-label="排序">
         <button
@@ -103,7 +103,7 @@
           <h3>{{ template.name }}</h3>
           <p>{{ template.summary || template.style }}</p>
           <div class="om-tags">
-            <span v-for="value in openMotionTags(template).slice(0, 3)" :key="value">{{ value }}</span>
+            <span v-for="value in motionTemplateTags(template).slice(0, 3)" :key="value">{{ value }}</span>
           </div>
         </div>
       </article>
@@ -194,13 +194,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { OPENMOTION_TEMPLATES } from '@/features/template/openmotionCatalog'
+import { MOTION_TEMPLATES } from '@/features/template/motionTemplateCatalog'
 import {
-  buildOpenMotionHandoff,
+  buildMotionTemplateHandoff,
   buildReferenceRemakePrompt,
-  openMotionTags,
-  type OpenMotionTemplate,
-} from '@/features/template/openmotionTypes'
+  motionTemplateTags,
+  type MotionTemplate,
+} from '@/features/template/motionTemplateTypes'
 import { createMotionProject, motionAssetUrl, fetchMotionText } from '@/api/motion'
 import { clearTemplatesReturn, flashComposerPrompt, peekTemplatesReturn, sanitizeReturnPath } from '@/features/template/navigation'
 import { useChatModeStore } from '@/stores/chatModeStore'
@@ -226,17 +226,17 @@ const notice = ref('')
 const creating = ref(false)
 const brokenCovers = ref(new Set<string>())
 
-const detail = ref<OpenMotionTemplate | null>(null)
+const detail = ref<MotionTemplate | null>(null)
 const doc = ref('')
 const docLoading = ref(false)
 const docError = ref('')
 
-const editableCount = computed(() => OPENMOTION_TEMPLATES.filter((item) => item.editable).length)
+const editableCount = computed(() => MOTION_TEMPLATES.filter((item) => item.editable).length)
 
 const tagOptions = computed(() => {
   const counts = new Map<string, number>()
-  for (const template of OPENMOTION_TEMPLATES) {
-    for (const value of openMotionTags(template)) counts.set(value, (counts.get(value) || 0) + 1)
+  for (const template of MOTION_TEMPLATES) {
+    for (const value of motionTemplateTags(template)) counts.set(value, (counts.get(value) || 0) + 1)
   }
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -246,9 +246,9 @@ const tagOptions = computed(() => {
 
 const filtered = computed(() => {
   const keyword = query.value.trim().toLowerCase()
-  const list = OPENMOTION_TEMPLATES.filter((template) => {
+  const list = MOTION_TEMPLATES.filter((template) => {
     if (editableOnly.value && !template.editable) return false
-    if (tag.value && !openMotionTags(template).includes(tag.value)) return false
+    if (tag.value && !motionTemplateTags(template).includes(tag.value)) return false
     if (!keyword) return true
     const haystack = [template.name, template.summary, template.style, template.brand, template.useCase, template.presentation, template.reviewFocus]
       .join(' ')
@@ -268,7 +268,7 @@ function formatDuration(seconds: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
-async function openDetail(template: OpenMotionTemplate) {
+async function openDetail(template: MotionTemplate) {
   detail.value = template
   doc.value = ''
   docError.value = ''
@@ -294,10 +294,10 @@ function returnToComposer() {
   void router.push(target)
 }
 
-function recreate(template: OpenMotionTemplate) {
+function recreate(template: MotionTemplate) {
   chatMode.setConversation('create')
   chatMode.setCreativeEngine('animation')
-  flashComposerPrompt(buildOpenMotionHandoff(template), 'animation')
+  flashComposerPrompt(buildMotionTemplateHandoff(template), 'animation')
   notice.value = '已把完整复刻要求放进创作对话输入框，确认后发送。'
   returnToComposer()
 }

@@ -223,7 +223,7 @@ export const useMotionStore = defineStore('motion', () => {
         }
         if (job.status === 'failed') throw new Error(job.error || '渲染失败')
       }
-      throw new Error('渲染超时，请到工程目录手动执行 hyperframes render。')
+      throw new Error('渲染超时，请到工程目录手动执行 动效渲染。')
     } catch (error) {
       state.renderStatus = 'failed'
       state.renderError = String((error as Error)?.message || error)

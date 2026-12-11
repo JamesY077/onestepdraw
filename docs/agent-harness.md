@@ -44,13 +44,13 @@ DSH 的核心价值不是“工具数量多”，而是以下运行时约束：
   → 无工具调用：解析提问卡片/旧时间轴格式，完成 Turn
 ```
 
-本机 Codex、DSH、Claude Code 等 CLI 选中后接管全部对话（普通与创作），其内部工具与权限由 CLI 自己管理；本期没有把 stdout 文本猜测成 Stepframe 已审批的结构化事件。普通模式的 CLI 提示词只提供文字任务与 `onestep-mode-handoff` 协议；创作模式按引擎追加上下文与协议：AIGC 注入 `onestep-timeline` 等回写块并优先使用生成脚本，动画模式则注入成片契约 `stepframe-motion/v1`、本机 `/local/motion/*` 接口清单与 `onestep-motion-clip` 入轨块。引擎只决定默认路径：用户本轮明确点名另一条路径时（动画模式要 AIGC 素材、AIGC 模式要代码动画），本机 Agent 也能直接调用，不再以开关 fail-closed 拒绝。两种创作模式都会注入真实的 `/local/motion/*` 端点（create/read/write/check/frames/render/templates）；前端启动后把 OpenMotion 与内置风格模板目录登记到本地服务，CLI Agent 用 `GET /local/motion/templates?query=` 检索，因此用户中途换风格时不会再回答“没有模板检索工具”。DSH 聊天凭据改用单独的 `ONESTEP_CHAT_API_KEY`。内置 Stepframe Agent 仍走下面的受控 Harness；两条路径都遵守同一份引擎白名单与分镜确认规则。
+本机 Codex、DSH、Claude Code 等 CLI 选中后接管全部对话（普通与创作），其内部工具与权限由 CLI 自己管理；本期没有把 stdout 文本猜测成 Stepframe 已审批的结构化事件。普通模式的 CLI 提示词只提供文字任务与 `onestep-mode-handoff` 协议；创作模式按引擎追加上下文与协议：AIGC 注入 `onestep-timeline` 等回写块并优先使用生成脚本，动画模式则注入成片契约 `stepframe-motion/v1`、本机 `/local/motion/*` 接口清单与 `onestep-motion-clip` 入轨块。引擎只决定默认路径：用户本轮明确点名另一条路径时（动画模式要 AIGC 素材、AIGC 模式要代码动画），本机 Agent 也能直接调用，不再以开关 fail-closed 拒绝。两种创作模式都会注入真实的 `/local/motion/*` 端点（create/read/write/check/frames/render/templates）；前端启动后把 动效模板库 与内置风格模板目录登记到本地服务，CLI Agent 用 `GET /local/motion/templates?query=` 检索，因此用户中途换风格时不会再回答“没有模板检索工具”。DSH 聊天凭据改用单独的 `ONESTEP_CHAT_API_KEY`。内置 Stepframe Agent 仍走下面的受控 Harness；两条路径都遵守同一份引擎白名单与分镜确认规则。
 
 ## 3. 模块职责
 
 ```text
 src/api/agent.ts
-  AIPing 请求、SSE 边界、原生 tool_calls 聚合、JSON 响应兼容
+  账号请求、SSE 边界、原生 tool_calls 聚合、JSON 响应兼容
 
 src/features/agent/harness.ts
   与 Vue/Pinia 无关的 Turn/Step 循环、取消、tool result 回注
@@ -84,11 +84,11 @@ src/components/agent/AgentRunTrace.vue
 | --- | --- | --- | --- |
 | 普通对话 | 聊天、灵感、建议、文案、脚本、分镜、提示词写作与润色 | `update_plan`、`suggest_create_mode` | 生成或编辑素材、修改时间轴、跳转工作台、附件直改 |
 | 创作对话 · AIGC | 图片/视频创作、完整分镜整片生成、素材承接、项目读取、时间轴编辑及工作台跳转 | AIGC 与通用工具 | 动效工程工具、未确认分镜的新视频生成、越界修改未选片段 |
-| 创作对话 · 动画 | OpenMotion / HyperFrames 工程、素材导入、项目读取与时间轴编辑 | 动效与通用工具、共享分镜草案 | 图片/视频付费生成、确认前创建/写回/渲染工程 |
+| 创作对话 · 动画 | 动效模板库 / 可编辑动效工程 工程、素材导入、项目读取与时间轴编辑 | 动效与通用工具、共享分镜草案 | 图片/视频付费生成、确认前创建/写回/渲染工程 |
 
 文案、脚本、分镜和提示词是完整的文字交付，不自动升级成生成任务。只有用户下一步明确要求实际生成或编辑素材时，模型才提议交接。宿主同时 fail-closed：即使模型在普通模式偷跑 `generate_image` / `generate_video`，也只记录 `confirmation_required` 与确认卡，不执行生成。
 
-动画模式的全部产出统一受《动画成片规范》（[`docs/motion-standard.md`](./motion-standard.md)）约束：OpenMotion 模板、内置风格模板与自建工程走同一条链路。规范分三段——分镜写清「首帧状态 / 视觉事件 / 落点」，生成时遵守成片契约，交付前抓真实帧判定首帧空白 / 整镜静止 / 结尾空白。完全模式自动复查未达标时这一镜记为失败；`render_motion_project` 在渲染前做硬门禁，只有用户明确要求时才可 `force=true` 跳过。
+动画模式的全部产出统一受《动画成片规范》（[`docs/motion-standard.md`](./motion-standard.md)）约束：动效模板库 模板、内置风格模板与自建工程走同一条链路。规范分三段——分镜写清「首帧状态 / 视觉事件 / 落点」，生成时遵守成片契约，交付前抓真实帧判定首帧空白 / 整镜静止 / 结尾空白。完全模式自动复查未达标时这一镜记为失败；`render_motion_project` 在渲染前做硬门禁，只有用户明确要求时才可 `force=true` 跳过。
 
 结构化 `AgentCreativeHandoff` 持久化在 assistant 消息中，界面显示「是否切换到创作模式继续任务？」：
 
@@ -112,7 +112,7 @@ src/components/agent/AgentRunTrace.vue
 
 ### 完整制作单
 
-`prepare_storyboard` 支持 1–32 个镜头，每个镜头包含唯一镜号、4–15 秒时长、完整提示词和参考媒体状态；片名、完整需求、连续性要求、画幅和分辨率与镜头一起写入会话。剪辑台预览框上方用「主画面 / 分镜」卡片切换，新草案自动打开分镜视图。用户可在每张卡上直接修改脚本和时长、上传替换图片/视频，或填写修改意见让 AI 只重做这一镜；未变化的镜头复用原参考图，不重复扣费。只有每镜参考媒体均就绪后，用户才能点击「确认全部分镜并执行」。AIGC 随后创建 `AgentProduction`，并把每镜参考图作为正式视频首帧；动画才把完整草案交给受控 Harness 创建 HyperFrames 工程。之后切换模式、追加消息或刷新页面都能恢复草案与制作单，而不是只剩当前一镜。
+`prepare_storyboard` 支持 1–32 个镜头，每个镜头包含唯一镜号、4–15 秒时长、完整提示词和参考媒体状态；片名、完整需求、连续性要求、画幅和分辨率与镜头一起写入会话。剪辑台预览框上方用「主画面 / 分镜」卡片切换，新草案自动打开分镜视图。用户可在每张卡上直接修改脚本和时长、上传替换图片/视频，或填写修改意见让 AI 只重做这一镜；未变化的镜头复用原参考图，不重复扣费。只有每镜参考媒体均就绪后，用户才能点击「确认全部分镜并执行」。AIGC 随后创建 `AgentProduction`，并把每镜参考图作为正式视频首帧；动画才把完整草案交给受控 Harness 创建 动效引擎 工程。之后切换模式、追加消息或刷新页面都能恢复草案与制作单，而不是只剩当前一镜。
 
 - `delivery=full`：自动跑完剩余全部镜头，直到整片完成或明确失败。
 - `delivery=batch`：每批最多 4 镜；`preview`：只生成下一个镜头，后续续跑仍需提交完整分镜并重新确认。
@@ -172,8 +172,8 @@ npm test                   # 两组一起
 npm run build              # 类型检查 + 生产构建
 ```
 
-Harness 测试覆盖：任意字节和 UTF-8 分片、CRLF、多行 data、多个 tool calls、JSON 响应、坏参数、结果有序回注、业务错误恢复、旧协议回退、取消、连续多步与大批次、截断自动重试、时间轴白名单、本机 EOF 和刷新恢复。Store 级回归还覆盖：文案不生成、普通模式偷跑工具只成交接卡、取消不切换、确认保留同一 conversationId 与历史、切换后开放创作工具、本机 CLI 普通模式生成门禁，以及选中本机 Agent 后创作轮次不再回落 AIPing 模型并注入 `stepframe-motion/v1` 成片规范。
+Harness 测试覆盖：任意字节和 UTF-8 分片、CRLF、多行 data、多个 tool calls、JSON 响应、坏参数、结果有序回注、业务错误恢复、旧协议回退、取消、连续多步与大批次、截断自动重试、时间轴白名单、本机 EOF 和刷新恢复。Store 级回归还覆盖：文案不生成、普通模式偷跑工具只成交接卡、取消不切换、确认保留同一 conversationId 与历史、切换后开放创作工具、本机 CLI 普通模式生成门禁，以及选中本机 Agent 后创作轮次不再回落账号文本模型并注入 `stepframe-motion/v1` 成片规范。
 
-完整制作单回归额外覆盖：逐镜参考图先行、用户参考图优先、参考未就绪禁止总确认、单镜 AI 重做不波及其他镜头、正式视频使用分镜首帧、S01–S06 全部执行、账号级并发峰值不超过 4、固定时间轴位置、失败重试、改稿原位替换、轮询幂等，以及续跑跳过已成功镜头且不重复生成参考图。计划续跑回归覆盖：上一轮计划（已完成/进行中/待办）回注到本轮系统消息，并校验“不要新建计划、不要整份重读”的约束确实下发给模型。OpenMotion 封面另有入轨与 motion→MP4 残留回归，确保模板封面只用于模板浏览，不遮挡 HTML 首帧。
+完整制作单回归额外覆盖：逐镜参考图先行、用户参考图优先、参考未就绪禁止总确认、单镜 AI 重做不波及其他镜头、正式视频使用分镜首帧、S01–S06 全部执行、账号级并发峰值不超过 4、固定时间轴位置、失败重试、改稿原位替换、轮询幂等，以及续跑跳过已成功镜头且不重复生成参考图。计划续跑回归覆盖：上一轮计划（已完成/进行中/待办）回注到本轮系统消息，并校验“不要新建计划、不要整份重读”的约束确实下发给模型。动效模板库 封面另有入轨与 motion→MP4 残留回归，确保模板封面只用于模板浏览，不遮挡 HTML 首帧。
 
-测试中的模型响应和 SSE 全部在内存构造，不请求 AIPing；创作工具验证使用 Axios mock adapter，所有分镜参考图与视频生成都只会得到 `mock.local` 假数据，不调用真实图片、视频、配音或 3D 付费接口。
+测试中的模型响应和 SSE 全部在内存构造，不请求账号服务；创作工具验证使用 Axios mock adapter，所有分镜参考图与视频生成都只会得到 `mock.local` 假数据，不调用真实图片、视频、配音或 3D 付费接口。

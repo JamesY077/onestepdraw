@@ -82,7 +82,7 @@ function download() {
   if (!target) return
   const link = document.createElement('a')
   link.href = target.url
-  link.download = `aiping-image-${Date.now()}.png`
+  link.download = `stepframe-image-${Date.now()}.png`
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
   document.body.appendChild(link)

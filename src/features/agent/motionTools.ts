@@ -1,8 +1,8 @@
-import { OPENMOTION_TEMPLATES } from '@/features/template/openmotionCatalog'
+import { MOTION_TEMPLATES } from '@/features/template/motionTemplateCatalog'
 import { BUILTIN_TEMPLATES } from '@/features/template/builtin'
 import { AESTHETIC_SPEC, aestheticBrief } from '@/features/template/aestheticSpec'
 import type { BuiltinTemplate } from '@/features/template/types'
-import { openMotionTags, type OpenMotionTemplate } from '@/features/template/openmotionTypes'
+import { motionTemplateTags, type MotionTemplate } from '@/features/template/motionTemplateTypes'
 import { fetchMotionText, motionAssetUrl, checkMotionProject, captureMotionFrames } from '@/api/motion'
 import { useMotionStore } from '@/stores/motionStore'
 import { useEditProjectStore } from '@/stores/editProjectStore'
@@ -161,14 +161,14 @@ async function importMotionAsset(motionId: string, source: string, fileName = ''
   return payload
 }
 
-function findTemplate(id: unknown): OpenMotionTemplate {
+function findTemplate(id: unknown): MotionTemplate {
   const key = String(id || '').trim()
-  const template = OPENMOTION_TEMPLATES.find((item) => item.id === key)
+  const template = MOTION_TEMPLATES.find((item) => item.id === key)
   if (!template) throw new Error(`目录里没有模板 ${key || '(空)'}，请先用 list_motion_templates 检索。`)
   return template
 }
 
-/** 内置风格模板（356 条）不在 OpenMotion 目录里，但用户换风格时同样必须能检索到。 */
+/** 内置风格模板（356 条）不在 动效模板库里，但用户换风格时同样必须能检索到。 */
 function findBuiltinTemplate(id: unknown): BuiltinTemplate | null {
   const key = String(id || '').trim().replace(/^builtin:/, '')
   if (!key) return null
@@ -193,12 +193,12 @@ function summarizeBuiltinTemplate(template: BuiltinTemplate) {
   }
 }
 
-function summarizeTemplate(template: OpenMotionTemplate) {
+function summarizeTemplate(template: MotionTemplate) {
   return {
     id: template.id,
     name: template.name,
     summary: template.summary,
-    tags: openMotionTags(template),
+    tags: motionTemplateTags(template),
     duration: template.duration,
     editable: template.editable,
     brand: template.brand,
@@ -228,16 +228,16 @@ export async function executeMotionTool(
     const query = String(call.args.query || '').trim().toLowerCase()
     const tag = String(call.args.tag || '').trim()
     const limit = Math.min(12, Math.max(1, Number(call.args.limit) || 6))
-    const matches = OPENMOTION_TEMPLATES.filter((template) => {
+    const matches = MOTION_TEMPLATES.filter((template) => {
       if (call.args.editableOnly && !template.editable) return false
-      if (tag && !openMotionTags(template).includes(tag)) return false
+      if (tag && !motionTemplateTags(template).includes(tag)) return false
       if (!query) return true
       return [template.name, template.summary, template.style, template.brand, template.reviewFocus, template.useCase, template.presentation]
         .join(' ')
         .toLowerCase()
         .includes(query)
     })
-    // 内置风格模板同样参与检索：换风格 / 说「做成美漫」时不能只翻 OpenMotion 目录。
+    // 内置风格模板同样参与检索：换风格 / 说「做成美漫」时不能只翻 动效模板库。
     const builtinMatches = tag
       ? []
       : BUILTIN_TEMPLATES.filter((template) => {
@@ -253,7 +253,7 @@ export async function executeMotionTool(
       templates: matches.slice(0, limit).map(summarizeTemplate),
       builtinTemplates: builtinMatches.slice(0, limit).map(summarizeBuiltinTemplate),
       message:
-        'OpenMotion 模板用 read_motion_template 读 motion.md 后 create_motion_project 建副本；builtinTemplates 是风格提示词，用 read_motion_template 读 guide 后从空白工程实现，不要声称没有模板检索工具。',
+        '动效模板用 read_motion_template 读 motion.md 后 create_motion_project 建副本；builtinTemplates 是风格提示词，用 read_motion_template 读 guide 后从空白工程实现，不要声称没有模板检索工具。',
     }
   }
 
@@ -634,7 +634,7 @@ export async function executeMotionTool(
     const shot = activeAnimationShot(conversation)
     const end = shot && shot.motionId === motionId ? Number(shot.duration) || 0 : 0
     const url = await motion.render(motionId, end || undefined)
-    // 时间轴固定使用 HyperFrames 实时工程预览：渲染只是导出产物，
+    // 时间轴固定使用 动效实时预览：渲染只是导出产物，
     // 不再把片段换成 MP4 快照，避免某次空白/过期渲染长期占住轨道。
     return {
       ok: true,

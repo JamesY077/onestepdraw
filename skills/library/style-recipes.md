@@ -1,6 +1,6 @@
 ---
 name: 风格配方与手绘引擎
-description: 在三种视觉路线里选一条：mg-styles-15 的 15 种 10 秒 MG 风格、huashu-art-motion 的艺术绘画解说、anidoodle 的确定性手绘。输出风格卡、配色、字体、ground 与动效规则，再交给 HyperFrames / Remotion。
+description: 在三种视觉路线里选一条：mg-styles-15 的 15 种 10 秒 MG 风格、huashu-art-motion 的艺术绘画解说、anidoodle 的确定性手绘。输出风格卡、配色、字体、ground 与动效规则，再交给 动效引擎 / Remotion。
 license: MIT（各上游素材与字体按各自许可）
 source: https://github.com/Vincentwei1021/mg-styles-15 · https://github.com/alchaincyf/huashu-art-motion · https://github.com/alexgreensh/anidoodle
 ---
@@ -56,7 +56,7 @@ source: https://github.com/Vincentwei1021/mg-styles-15 · https://github.com/alc
 ## anidoodle 的用法
 
 - 纯函数 + 固定随机种子，同一份源码可输出 PNG、MP4、GIF、透明 WebM、单文件离线 HTML。
-- 32 种手绘/版画风格，21 种配乐语汇；后端可选 playwright / html-player / remotion / hyperframes。
+- 32 种手绘/版画风格，21 种配乐语汇；后端可选 playwright / html-player / remotion / 动效引擎。
 - 适合需要「确定复现」的手绘镜头：每次渲染同一帧结果一致。
 
 ## 输出格式

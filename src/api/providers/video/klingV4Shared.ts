@@ -13,7 +13,7 @@ import type { VideoGenerateRequest, VideoGenerateResponse, VideoStatusResponse }
  * - 文生：{ prompt, settings: { duration, resolution, aspect_ratio } }
  * - 图生 / 全能参考：{ contents: [{ type: 'prompt' | 'first_frame' | ..., text / url / id }], settings }
  *
- * 能力差异（以 AIPing 文档为准）：
+ * 能力差异（以账号服务文档为准）：
  * - Kling-4.0：720p / 1080p，时长 3-30s；图生视频支持首帧、中间帧、尾帧（最多 10 张关键帧）。
  * - Kling-4.0-Flash：仅 720p，时长 3-20s；图生视频只支持首帧。
  */

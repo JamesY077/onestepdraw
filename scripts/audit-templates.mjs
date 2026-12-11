@@ -12,7 +12,7 @@ const server = await createServer({ root: process.cwd(), server: { middlewareMod
 
 try {
   const { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES } = await server.ssrLoadModule('/src/features/template/builtin.ts')
-  const { OPENMOTION_TEMPLATES } = await server.ssrLoadModule('/src/features/template/openmotionCatalog.ts')
+  const { MOTION_TEMPLATES } = await server.ssrLoadModule('/src/features/template/motionTemplateCatalog.ts')
 
   const problems = []
   const ids = new Set()
@@ -41,10 +41,10 @@ try {
     }
   }
 
-  const openMotionIds = new Set()
-  for (const template of OPENMOTION_TEMPLATES) {
-    if (openMotionIds.has(template.id)) problems.push(`重复 OpenMotion ID：${template.id}`)
-    openMotionIds.add(template.id)
+  const motionTemplateIds = new Set()
+  for (const template of MOTION_TEMPLATES) {
+    if (motionTemplateIds.has(template.id)) problems.push(`重复 动效模板库 ID：${template.id}`)
+    motionTemplateIds.add(template.id)
     if (!template.cover && !template.video && !template.editable) problems.push(`缺少视觉依据：${template.id}`)
     if (!template.style?.trim() && !template.motionDoc?.trim() && !template.summary?.trim()) {
       problems.push(`缺少动效说明：${template.id}`)
@@ -52,7 +52,7 @@ try {
   }
 
   assert.equal(problems.length, 0, `\n模板体检未通过：\n- ${problems.join('\n- ')}\n`)
-  console.log(`✓ 模板体检通过：内置 ${BUILTIN_TEMPLATES.length} 条（${TEMPLATE_CATEGORIES.length} 个分类），OpenMotion ${OPENMOTION_TEMPLATES.length} 条；封面、参考图、说明全部可用。`)
+  console.log(`✓ 模板体检通过：内置 ${BUILTIN_TEMPLATES.length} 条（${TEMPLATE_CATEGORIES.length} 个分类），动效模板库 ${MOTION_TEMPLATES.length} 条；封面、参考图、说明全部可用。`)
 } finally {
   await server.close()
 }

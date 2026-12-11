@@ -66,12 +66,12 @@ source: https://github.com/Leonxlnx/cinetic
 - ❌ 把功能列表拆成 8 个镜头，每镜一个卡片。
 - ❌ 每个转场都是交叉溶解或白闪。
 - ❌ 用假的 UI、假的数字、假的用户评价。
-- ❌ 同时启用 cinetic、motionmaxxing、内置 HyperFrames 三套导演规则。
+- ❌ 同时启用 cinetic、motionmaxxing、内置 动效引擎 三套导演规则。
 
 ## 授权与 Stepframe 位置
 
 - cinetic 本身 MIT；底层 Remotion 对 4 人以上公司需要商业授权。
 - 音效来自 Mixkit / Kevin MacLeod（CC BY 4.0 需署名），标志来自 Simple Icons（商标归各公司）。
 - 放在「1. 分镜规划」和「5. 字幕与基础动画」之间：借它的故事、节拍与转场方法，不替换 Stepframe 的配音优先流水线。
-- 一套片只选一个主导演：内置 HyperFrames / cinetic / motionmaxxing 三选一。
+- 一套片只选一个主导演：内置 内置动效引擎 / cinetic / motionmaxxing 三选一。
 - 安装：`npx skills add Leonxlnx/cinetic -g`；需要 Node 22+、ffmpeg 6+。

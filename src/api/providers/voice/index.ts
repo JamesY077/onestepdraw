@@ -1,5 +1,5 @@
 /**
- * AIPing 音频（MiniMax Speech）接口适配层。
+ * 账号语音（MiniMax Speech）接口适配层。
  *
  * - 语音合成：POST /audio/speech
  * - 音色列表：POST /audio/minimax/voices/list
@@ -7,7 +7,7 @@
  * - 快速复刻：POST /audio/minimax/voices/clone
  * - 删除音色：POST /audio/minimax/voices/delete
  *
- * 合成与复刻试听统一使用 AIPing 平台标准模型 id：MiniMax-Speech-2.8-hd。
+ * 合成与复刻试听统一使用 账号平台标准模型 id：MiniMax-Speech-2.8-hd。
  * 旧的小写官方名 speech-2.8-hd 会被当前平台拒绝。
  */
 
@@ -104,7 +104,7 @@ const BASE_RESP_MESSAGES: Record<number, string> = {
   1042: '文本中非法字符超过 10%，请清理特殊符号后重试。',
   2013: '请求参数不合法，请检查音色、文本或参数区间。',
   2026: '文本过长，请拆分后再生成。',
-  2038: '当前 API Key 没有音色复刻权限，请先在 AIPing 完成账号认证。',
+  2038: '当前 API Key 没有音色复刻权限，请先在账号后台完成认证。',
   2049: 'API Key 无效，请重新登录。',
 }
 
@@ -145,7 +145,7 @@ export function getVoiceApiErrorMessage(error: unknown, fallback = '操作没有
       return '复刻试听模型名不被上游接受，请刷新页面后重试。'
     }
     if (message.includes('permission') || message.includes('2038')) {
-      return '当前 API Key 没有音色复刻权限，请先在 AIPing 完成账号认证。'
+      return '当前 API Key 没有音色复刻权限，请先在账号后台完成认证。'
     }
     return '音色复刻没有成功，请换一段更干净的样本音频后重试。'
   }
@@ -155,7 +155,7 @@ export function getVoiceApiErrorMessage(error: unknown, fallback = '操作没有
       return '音色描述没有通过内容风控，换个说法再试。'
     }
     if (message.includes('permission')) {
-      return '当前 API Key 没有音色设计权限，请先在 AIPing 完成账号认证。'
+      return '当前 API Key 没有音色设计权限，请先在账号后台完成认证。'
     }
     if (message.includes('invalid params')) {
       return '音色描述不完整，请补充性别、年龄或音色质感后重试。'

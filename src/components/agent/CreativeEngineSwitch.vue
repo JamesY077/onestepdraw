@@ -5,7 +5,7 @@
       :class="{ active: modelValue === 'animation' }"
       :aria-pressed="modelValue === 'animation'"
       :disabled="disabled"
-      title="动画模式：OpenMotion 模板与 HyperFrames 可编辑工程"
+      title="动画模式：动效模板与 可编辑动效工程"
       @click="$emit('update:modelValue', 'animation')"
     >
       动画模式

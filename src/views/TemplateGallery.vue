@@ -56,12 +56,12 @@
         <button
           type="button"
           role="tab"
-          :aria-selected="templateStore.tab === 'openmotion'"
-          :class="{ active: templateStore.tab === 'openmotion' }"
-          @click="switchTab('openmotion')"
+          :aria-selected="templateStore.tab === 'motion'"
+          :class="{ active: templateStore.tab === 'motion' }"
+          @click="switchTab('motion')"
         >
-          OpenMotion
-          <span class="tpl-count">{{ openMotionCount }}</span>
+          动效模板库
+          <span class="tpl-count">{{ motionCount }}</span>
         </button>
         <button
           type="button"
@@ -157,8 +157,8 @@
 
     </div>
 
-      <div v-else-if="templateStore.tab === 'openmotion'" class="tpl-body tpl-skill-wrap">
-        <OpenMotionZone />
+      <div v-else-if="templateStore.tab === 'motion'" class="tpl-body tpl-skill-wrap">
+        <MotionTemplateZone />
       </div>
 
       <div v-else-if="templateStore.tab === 'skill'" class="tpl-body tpl-skill-wrap">
@@ -323,6 +323,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { isAuthenticated, openLoginPage } from '@/features/auth/access'
 import { useRoute, useRouter } from 'vue-router'
 import AppTopNav from '@/components/AppTopNav.vue'
 import TextReveal from '@/components/ui/TextReveal.vue'
@@ -330,8 +331,8 @@ import { useTemplateStore } from '@/stores/templateStore'
 import { useChatModeStore } from '@/stores/chatModeStore'
 import { useSkillLibraryStore } from '@/stores/skillLibraryStore'
 import SkillZone from '@/components/template/SkillZone.vue'
-import OpenMotionZone from '@/components/template/OpenMotionZone.vue'
-import { OPENMOTION_TEMPLATES } from '@/features/template/openmotionCatalog'
+import MotionTemplateZone from '@/components/template/MotionTemplateZone.vue'
+import { MOTION_TEMPLATES } from '@/features/template/motionTemplateCatalog'
 import { confirmDialog } from '@/features/ui/dialog'
 import {
   MAX_ATTACHMENTS,
@@ -420,12 +421,16 @@ function toggleSelected(id: string) {
     : [...selectedIds.value, id]
 }
 
-function switchTab(tab: 'builtin' | 'custom' | 'skill' | 'openmotion') {
+function switchTab(tab: 'builtin' | 'custom' | 'skill' | 'motion') {
+  if (tab === 'skill' && !isAuthenticated()) {
+    openLoginPage('locked', route.fullPath)
+    return
+  }
   templateStore.tab = tab
   selectedIds.value = []
 }
 
-const openMotionCount = OPENMOTION_TEMPLATES.length
+const motionCount = MOTION_TEMPLATES.length
 
 /** 打开模板库时带的返回地址（例如从剪辑台进来）。 */
 function fromPath(): string {
@@ -592,7 +597,11 @@ function handleKeydown(event: KeyboardEvent) {
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown)
   const tab = String(route.query.tab || '')
-  if (tab === 'custom' || tab === 'skill' || tab === 'builtin') templateStore.tab = tab
+  if (tab === 'skill' && !isAuthenticated()) {
+    templateStore.tab = 'builtin'
+  } else if (tab === 'custom' || tab === 'skill' || tab === 'builtin') {
+    templateStore.tab = tab
+  }
   // 记住入口，哪怕之后刷新 / 直接重开模板库也能原路返回。
   rememberTemplatesReturn(String(route.query.from || ''))
 })

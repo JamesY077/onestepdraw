@@ -16,7 +16,7 @@
 
 四镜连起来像「几张会加载的图表」，而不是一支片子。
 
-而 `hyperframes check` 只检查字体缺失、元素重叠/过近、安全区、对比度与运行时错误，这类成片级问题 **100% 能通过检查**。所以规范分两层：写之前约束（分镜 + 契约），交付前验证（真实帧）。
+而 `动效检查` 只检查字体缺失、元素重叠/过近、安全区、对比度与运行时错误，这类成片级问题 **100% 能通过检查**。所以规范分两层：写之前约束（分镜 + 契约），交付前验证（真实帧）。
 
 ## 2. 适用范围
 
@@ -31,7 +31,7 @@
 | `review_motion_project` 工具 | `src/features/agent/motionTools.ts` | ✅ 并行跑 check 与抓帧，合并问题清单 |
 | `render_motion_project` 出片 | `src/features/agent/motionTools.ts` | ✅ 硬门禁，`force=true` 才可跳过 |
 | 剪辑台元素级 / 整段代码动画改稿 | `src/features/agent/clipRevision.ts` | ✅ 改稿规则（`MOTION_EDIT_RULES`） |
-| OpenMotion 模板 / 内置 356 条风格模板 / 我的模板 | `src/features/template/styleContract.ts` + `motionCraft.ts` | ✅ 模板决定内容与风格，契约决定画面成不成立 |
+| 动效模板库 模板 / 内置 356 条风格模板 / 我的模板 | `src/features/template/styleContract.ts` + `motionCraft.ts` | ✅ 模板决定内容与风格，契约决定画面成不成立 |
 
 模板优先级只有一条：**模板说明与成片契约冲突时，以成片契约为准。** 模板可以决定配色、材质、字体、镜头语言，但不能让首帧空白、整镜静止或结尾落空。
 
@@ -69,8 +69,8 @@
 
 写回后必须看真实帧，而不是只看代码。`review_motion_project` 与完全模式自动复查都会：
 
-1. 跑 `hyperframes check`（lint / 字体 / 安全区 / 重叠 / 对比度 / 运行时）；
-2. 用 `hyperframes snapshot` 抓 5 帧真实画面；
+1. 跑 `动效检查`（lint / 字体 / 安全区 / 重叠 / 对比度 / 运行时）；
+2. 用 `动效引擎 snapshot` 抓 5 帧真实画面；
 3. 用 ffmpeg 把每帧解成 64×36 RGB，同时用于空帧/静止判定与配色体检；
 4. 跑通用审美体检：源码层看字体族、字号档位、正文下限、颜色角色、缓动条数、远程资源；画面层看色簇数量与高饱和像素面积。阈值只来自 `pipeline/core/aesthetic-spec.json`，与 Agent 读到的规范是同一份。
 
@@ -120,8 +120,8 @@
 
 ## 6. 已知边界（后续可做）
 
-- **没有声音设计**：OpenMotion 把声画关系当交付项，我们目前是静音片。
-- **内置 356 条模板已接入检索**：`list_motion_templates` 在 OpenMotion 之外同时返回 `builtinTemplates`（`builtin:` 前缀 id），`read_motion_template` 会返回该模板的 style guide，按提示词从空白工程实现。
+- **没有声音设计**：动效模板库 把声画关系当交付项，我们目前是静音片。
+- **内置 356 条模板已接入检索**：`list_motion_templates` 在 动效模板库 之外同时返回 `builtinTemplates`（`builtin:` 前缀 id），`read_motion_template` 会返回该模板的 style guide，按提示词从空白工程实现。
 - **审美只有一份通用规范**：`pipeline/core/aesthetic-spec.json` 是唯一来源，Agent 读模板时拼进提示词，收尾复查 `/local/motion/check` 与 `/local/motion/frames` 用同一份阈值做机器体检；规范不定义画风、不替换模板配色与字体，用户点名风格时按需求描述实现，不再预置 12 套色板。
 - **成片视觉审查已接入**：流水线第 6 阶段检查字幕版面、SAR、黑边、空帧与单方向拉伸，详见 `docs/visual-review-research.md`。
 - **跨镜没有共享设计规范文档**：目前靠风格约束文本 + 契约 + 通用审美对齐，还没有把审美规则落成 project 级 design tokens。

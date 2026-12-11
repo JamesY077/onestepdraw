@@ -1,9 +1,9 @@
 /**
- * 动效工程（HyperFrames 同源）本地服务。
+ * 动效工程本地服务。
  *
  * - 模板资源按需下载并缓存：封面、参考视频、motion.md、可编辑工程文件；
  * - 动效工程落盘在 <data>/motion-projects/<id>/，前端通过 /local/motion/file 预览；
- * - 渲染导出交给 hyperframes CLI，任务状态可查，失败保留日志。
+ * - 渲染导出交给本机渲染工具，任务状态可查，失败保留日志。
  *
  * 只允许白名单 CDN，避免把本地服务变成任意代理。
  */
@@ -82,7 +82,7 @@ export function bundledToolPath(name, {
   return ''
 }
 
-/** ffmpeg 在 PATH 里也算可用：HyperFrames 自己会解析 PATH。 */
+/** ffmpeg 在 PATH 里也算可用：渲染工具自己会解析 PATH。 */
 function commandAvailable(binary) {
   if (!binary) return false
   if (binary.includes(path.sep) && !fs.existsSync(binary)) return false
@@ -97,7 +97,7 @@ function commandAvailable(binary) {
 /**
  * 渲染用的 headless Chrome 随 App 一起分发。
  *
- * UI 跑在 Electron 里，但 HyperFrames 渲染必须另起一个可被 CDP 驱动的
+ * UI 跑在 Electron 里，但动效渲染必须另起一个可被 CDP 驱动的
  * Chromium（Electron 主进程不能直接当无头浏览器用）。官方默认做法是
  * 首次渲染时下载 chrome-headless-shell 到 ~/.cache，那相当于让用户
  * 装完 App 再偷偷下 200MB，离线还会直接失败。
@@ -204,7 +204,7 @@ const RENDER_PHASE_LABELS = {
 }
 
 /**
- * HyperFrames 的 drawElement 快速捕获只在单 worker 时默认开启。
+ * 渲染引擎的 drawElement 快速捕获只在单 worker 时默认开启。
  * `--workers auto` 会为此启动 6 个 Chrome 并退回逐帧截图：6 秒短片实测
  * 自动 6 worker 需要 134s，单 worker 只要 20s。短片固定 1 个 worker，
  * 长片再按帧数放大，避免为了并行反而失去快速捕获。
@@ -220,7 +220,7 @@ export function resolveRenderWorkers({ durationSeconds, fps } = {}) {
 }
 
 /**
- * 找出源码里的根合成。OpenMotion 模板的 data-composition-id 不一定是
+ * 找出源码里的根合成。动效模板的 data-composition-id 不一定是
  * `main`（例如 `google-salsa-089`），只认 main 会把完整模板误判成缺画幅。
  * 优先 main，其次第一个带宽高的合成，最后退回第一个合成。
  */
@@ -441,7 +441,7 @@ export function validateMotionCompositionSource(source) {
     if (!clipTags.every((tag) => /\bdata-track-index\s*=/.test(tag))) missing.push('轨道 data-track-index')
   }
   if (missing.length) {
-    throw new Error(`HyperFrames 合成结构不完整：缺少 ${missing.join('、')}。请补齐单一合成根与轨道片段后再写回；当前内容未保存。`)
+    throw new Error(`动效工程结构不完整：缺少 ${missing.join('、')}。请补齐单一合成根与轨道片段后再写回；当前内容未保存。`)
   }
   return true
 }
@@ -715,9 +715,9 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
         .replace('data-height="720"', `data-height="${height}"`)
       fs.writeFileSync(indexFile, starter)
     } else if (fromTemplate) {
-      // 模板副本保留原画幅。时间轴预览的 hyperframes-player 与整片导出的
+      // 模板副本保留原画幅。时间轴预览的动效播放器与整片导出的
       // CanvasSink 都按 contain 等比缩放，强行改根画幅只会让场景背景铺满
-      // 目标画幅、正文错位（HyperFrames 会用 data-width/data-height 覆盖
+      // 目标画幅、正文错位（动效引擎会用 data-width/data-height 覆盖
       // 根元素的 width/height）。这里只记录模板真实画幅，交给播放器留边。
       try {
         const source = fs.readFileSync(indexFile, 'utf8')
@@ -830,10 +830,10 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     }
   }
 
-  /** 运行 HyperFrames CLI 并收集输出；check / preview 都需要 JSON 结果。 */
-  function runHyperframesCli(args, { timeoutMs = 120_000 } = {}) {
+  /** 运行本机渲染工具并收集输出；check / preview 都需要 JSON 结果。 */
+  function runMotionCli(args, { timeoutMs = 120_000 } = {}) {
     const cli = path.join(rootDir, 'node_modules', 'hyperframes', 'bin', 'hyperframes.mjs')
-    if (!fs.existsSync(cli)) throw new Error('未安装 hyperframes CLI，请先在项目目录执行 npm install。')
+    if (!fs.existsSync(cli)) throw new Error('渲染组件缺失，请先在项目目录执行 npm install。')
     return new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [cli, ...args], {
         cwd: rootDir,
@@ -844,7 +844,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       let stderr = ''
       const timer = setTimeout(() => {
         child.kill('SIGKILL')
-        reject(new Error(`HyperFrames 命令超时（${Math.round(timeoutMs / 1000)}s）`))
+        reject(new Error(`渲染命令超时（${Math.round(timeoutMs / 1000)}s）`))
       }, timeoutMs)
       child.stdout.on('data', (chunk) => {
         stdout = (stdout + String(chunk)).slice(-4_000_000)
@@ -974,7 +974,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     const outDir = path.join(projectDir(id), '.hyperframes', 'frames')
     fs.rmSync(outDir, { recursive: true, force: true })
     fs.mkdirSync(outDir, { recursive: true })
-    const { code, stdout, stderr } = await runHyperframesCli(
+    const { code, stdout, stderr } = await runMotionCli(
       ['snapshot', projectDir(id), '--json', '--frames', String(count), '--out', outDir],
       { timeoutMs: 240_000 },
     )
@@ -1090,7 +1090,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
 
   const REVIEW_STAGES = ['lint', 'runtime', 'layout', 'motion', 'contrast', 'craft', 'audio']
   /**
-   * 复查校验：复用官方 hyperframes check（lint / runtime / layout / 对比度）。
+   * 复查校验：复用内置动效检查（lint / runtime / layout / 对比度）。
    * 返回扁平问题列表，前端可直接渲染；CLI 失败时保留日志供排查。
    */
   async function checkProject(body) {
@@ -1098,7 +1098,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     if (!id || !readMeta(id)) throw new Error('动效工程不存在')
     const samples = Math.max(1, Math.min(12, Number(body?.samples) || 5))
     const startedAt = Date.now()
-    const { code, stdout, stderr } = await runHyperframesCli(
+    const { code, stdout, stderr } = await runMotionCli(
       ['check', projectDir(id), '--json', '--samples', String(samples), '--max-issues', '60'],
       { timeoutMs: 240_000 },
     )
@@ -1258,7 +1258,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     if (!meta) throw new Error('动效工程不存在')
     const cli = path.join(rootDir, 'node_modules', 'hyperframes', 'bin', 'hyperframes.mjs')
     if (!fs.existsSync(cli)) {
-      throw new Error('渲染组件缺失：安装包里没有 HyperFrames CLI。请重新安装 Stepframe。')
+      throw new Error('渲染组件缺失：安装包里没有渲染工具。请重新安装 Stepframe。')
     }
     const runtime = motionRenderRuntime({ rootDir })
     if (!runtime.ffmpegReady) {
@@ -1430,7 +1430,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
         sendJson(res, 200, {
           ok: true,
           updatedAt: catalog.updatedAt,
-          totals: { openmotion: catalog.openmotion.length, builtin: catalog.builtin.length },
+          totals: { motion: catalog.motion.length, builtin: catalog.builtin.length },
         })
         return
       }

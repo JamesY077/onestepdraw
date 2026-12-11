@@ -311,7 +311,7 @@
                 <AgentMark :id="BUILTIN_ENGINE_ID" :name="BUILTIN_AGENT_NAME" :size="26" />
                 <span class="option-copy">
                   <strong>{{ BUILTIN_AGENT_NAME }}</strong>
-                  <small>项目内置 · 通过 AIPing 连接</small>
+                  <small>项目内置 · 使用账号模型</small>
                 </span>
                 <span v-if="localAgentStore.selectedId === BUILTIN_ENGINE_ID" class="option-check">✓</span>
               </button>
@@ -400,7 +400,7 @@
               ref="modelMenuRef"
               class="engine-menu model-menu"
               role="listbox"
-              aria-label="选择 AIPing 模型"
+              aria-label="选择文本模型"
               :style="modelMenuStyle"
             >
               <div class="model-search-row">
@@ -425,7 +425,7 @@
                 {{ modelStore.error }}
                 <button type="button" class="engine-link" @click="reloadModels">重试</button>
               </p>
-              <p v-else-if="!modelStore.isLoaded" class="engine-empty">正在读取 AIPing 模型…</p>
+              <p v-else-if="!modelStore.isLoaded" class="engine-empty">正在读取模型列表…</p>
 
               <div v-else class="model-list">
                 <button
@@ -515,6 +515,7 @@ import { useModelStore } from '@/stores/modelStore'
 import { useChatModeStore, type CreativeEngineMode } from '@/stores/chatModeStore'
 import { useTemplateStore } from '@/stores/templateStore'
 import { useSkillStore } from '@/stores/skillStore'
+import { isAuthenticated, openLoginPage } from '@/features/auth/access'
 import {
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
@@ -564,6 +565,10 @@ const libraryMenuStyle = ref<Record<string, string>>({})
 
 function openTemplatePage(tab: 'builtin' | 'skill') {
   libraryMenuOpen.value = false
+  if (tab === 'skill' && !isAuthenticated()) {
+    openLoginPage('locked', router.currentRoute.value.fullPath)
+    return
+  }
   router.push({ path: '/templates', query: { tab, from: router.currentRoute.value.fullPath } })
 }
 const localAgentStore = useLocalAgentStore()
@@ -719,7 +724,7 @@ function changeCreativeEngine(engine: CreativeEngineMode) {
 const placeholderText = computed(() => {
   if (props.placeholder) return props.placeholder
   if (chatMode.isCreate) {
-    if (chatMode.isAnimation) return '选择 OpenMotion 模板，或描述要做的动效并附上 Logo、截图…'
+    if (chatMode.isAnimation) return '选择 动效模板，或描述要做的动效并附上 Logo、截图…'
     return chatMode.isAuto
       ? '直接说需求，模型会自己定下镜头与节奏…'
       : '先说说你想拍什么，步帧会问清镜头与节奏…'
@@ -728,7 +733,7 @@ const placeholderText = computed(() => {
 })
 
 const modeTip = computed(() => {
-  if (chatMode.isCreate && chatMode.isAnimation) return 'HyperFrames 可编辑工程，不调用图片/视频生成'
+  if (chatMode.isCreate && chatMode.isAnimation) return '可编辑动效工程，不调用图片/视频生成'
   if (chatMode.isCreate && chatMode.isAuto) return 'AIGC 生成结果进入时间轴'
   if (chatMode.isCreate) return '先问清需求，再进入剪辑台'
   if (chatMode.isAuto) return '模型自行补全细节，不追问'
@@ -737,7 +742,7 @@ const modeTip = computed(() => {
 const engineTitle = computed(() =>
   localAgentStore.isLocalEngine
     ? `${localAgentStore.selectedLabel} · ${localAgentStore.selectedHint}`
-    : `${BUILTIN_AGENT_NAME} · 通过 AIPing 连接`,
+    : `${BUILTIN_AGENT_NAME} · 使用账号模型`,
 )
 
 const filteredModels = computed(() => {

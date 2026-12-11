@@ -412,7 +412,7 @@ export async function buildVideoParams(
       // Seedance 2.0 走「素材 + contents/generations/tasks」接口。
       // 多模态参考模式下，前端会用 purpose（multimodal-image/-video/-audio）标记素材，
       // 这里按类别分别放入 reference_images / reference_videos / reference_audios，
-      // 交由 seedance provider / aiping.ts 处理成素材（asset://）并组装 content 数组。
+      // 交由 seedance provider / stepframe.ts 处理成素材（asset://）并组装 content 数组。
       // 图生视频等模式上传的普通图片（无 purpose）默认归为参考图。
       const referenceImages: string[] = []
       const referenceVideos: string[] = []

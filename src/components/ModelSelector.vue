@@ -39,7 +39,7 @@
 
 <script setup lang="ts">
 import { ref, watch, onMounted, computed } from 'vue'
-import { getModels } from '@/api/aiping'
+import { getModels } from '@/api/stepframe'
 import type { Model } from '@/types/api'
 import type { MediaType } from '@/types/model'
 import { isRetiredImageModel } from '@/models/image'

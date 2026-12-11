@@ -16,7 +16,7 @@
         <span>{{ shots.length }} 个镜头</span>
         <span>{{ totalDuration }} 秒</span>
         <span>{{ storyboard.aspectRatio }}</span>
-        <span>{{ storyboard.engine === 'animation' ? '代码分镜 · HyperFrames' : '图片模型分镜 · AIGC' }}</span>
+        <span>{{ storyboard.engine === 'animation' ? '代码分镜 · 动效引擎' : '图片模型分镜 · AIGC' }}</span>
       </div>
 
       <div class="storyboard-shots">
@@ -110,7 +110,7 @@
         <div>
           <strong>{{ storyboard.status === 'draft' ? '逐镜确认画面与脚本，再执行整片' : '分镜已锁定为本次执行依据' }}</strong>
           <p v-if="storyboard.status === 'draft' && storyboard.engine === 'animation'">
-            参考图由本地代码绘制，不创建正式工程；总确认后直接逐镜生成 HyperFrames 动画。
+            参考图由本地代码绘制，不创建正式工程；总确认后直接逐镜生成 动效引擎 动画。
           </p>
           <p v-else-if="storyboard.status === 'draft'">
             参考图由图片模型生成；总确认后各镜会带着自己的参考图/视频进入视频生成。

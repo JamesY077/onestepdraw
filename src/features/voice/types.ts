@@ -1,7 +1,7 @@
 /**
  * 配音创作（TTS / 声音复刻）的数据结构。
  *
- * 字段命名与 AIPing MiniMax 音频接口对齐：
+ * 字段命名与 账号 MiniMax 音频接口对齐：
  * - 语音合成：POST /audio/speech
  * - 音色查询：POST /audio/minimax/voices/list
  * - 样本上传：POST /audio/minimax/voices/upload

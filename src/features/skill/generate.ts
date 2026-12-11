@@ -1,8 +1,8 @@
 // ArtSkills-V1 Skill 文件生成入口。
-// 通过 aiping 平台的 /chat/completions 接口，携带 ARTSKILLS_SYSTEM_PROMPT 作为 system 消息，
+// 通过 账号平台的 /chat/completions 接口，携带 ARTSKILLS_SYSTEM_PROMPT 作为 system 消息，
 // 让底层文本模型输出一份标准化 Skill Markdown 文件。对外只展示 ArtSkills-V1。
 
-import { chatCompletion } from '@/api/aiping'
+import { chatCompletion } from '@/api/stepframe'
 import { buildTextExtraBody } from '@/models/text'
 import { ARTSKILLS_SYSTEM_PROMPT } from './systemPrompt'
 import {

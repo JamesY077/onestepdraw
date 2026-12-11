@@ -1,4 +1,4 @@
-import { getVideoStatusWithProvider } from '@/api/aiping'
+import { getVideoStatusWithProvider } from '@/api/stepframe'
 import type { VideoGenerateRequest, VideoStatusResponse } from '@/types/api'
 
 /**

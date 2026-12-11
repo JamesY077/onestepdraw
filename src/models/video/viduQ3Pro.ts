@@ -40,7 +40,7 @@ export const viduQ3ProModel: VideoModelModule = {
       movement_amplitude: 'auto',
       style: 'general',
     },
-    code: `import { generateVideo } from '@/api/aiping'
+    code: `import { generateVideo } from '@/api/stepframe'
 
 await generateVideo({
   model: 'ViduQ3-Pro',

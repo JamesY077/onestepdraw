@@ -3,9 +3,9 @@ import { hasActiveApiSession, invalidateExpiredApiSession } from '@/api/config'
 
 const routes = [
   {
-    // 首页已下线：已登录直接进入对话，未登录进入登录页。
+    // 首页已下线：首启也直接进入对话；需要账号的操作在发送时再引导登录。
     path: '/',
-    redirect: () => (hasActiveApiSession() ? '/chat' : '/login'),
+    redirect: '/chat',
   },
   {
     path: '/login',
@@ -27,7 +27,7 @@ const routes = [
     path: '/chat/:id?',
     name: 'ChatAgent',
     component: () => import('@/views/ChatAgent.vue'),
-    meta: { requiresAuth: true },
+    meta: { openArea: true },
   },
   {
     path: '/image',
@@ -40,21 +40,21 @@ const routes = [
     path: '/templates',
     name: 'TemplateGallery',
     component: () => import('@/views/TemplateGallery.vue'),
-    meta: { requiresAuth: true },
+    meta: { openArea: true },
   },
   {
     // 剪辑项目列表：先选项目，再进入具体项目的剪辑台。
     path: '/edit',
     name: 'ProjectList',
     component: () => import('@/views/ProjectList.vue'),
-    meta: { requiresAuth: true },
+    meta: { openArea: true },
   },
   {
     // 对话式剪辑台：一个项目 = 时间轴 + 素材库 + 一段创作对话。
     path: '/edit/:id',
     name: 'EditStudio',
     component: () => import('@/views/EditStudio.vue'),
-    meta: { requiresAuth: true },
+    meta: { openArea: true },
   },
   {
     path: '/projects',
@@ -100,7 +100,7 @@ const routes = [
     path: '/settings',
     name: 'Settings',
     component: () => import('@/views/Settings.vue'),
-    meta: { requiresAuth: true },
+    meta: { openArea: true },
   },
   {
     // 未匹配路径回首页。
@@ -118,7 +118,7 @@ router.beforeEach((to, _from, next) => {
   invalidateExpiredApiSession()
 
   if (to.meta.requiresAuth && !hasActiveApiSession()) {
-    next({ path: '/login', query: { redirect: to.fullPath } })
+    next({ path: '/login', query: { redirect: to.fullPath, reason: 'locked' } })
     return
   }
 

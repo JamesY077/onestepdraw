@@ -54,7 +54,7 @@ export function motionIdFromRenderUrl(url: string): string {
   return match?.[1] || ''
 }
 
-/** 动效工程在剪辑台必须始终走 live HyperFrames 预览，而不是某次导出的 MP4 快照。 */
+/** 动效工程在剪辑台必须始终走 live 动效引擎 预览，而不是某次导出的 MP4 快照。 */
 export function motionEntryUrl(projectId: string): string {
   // 目录式地址让 index.html 里的 assets/... 相对路径在预览时也能正确解析。
   return `/local/motion/view/${encodeURIComponent(projectId)}/index.html`
@@ -626,7 +626,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
     )
     const asset: ProjectAsset = existing || {
       ...input,
-      // OpenMotion 封面只用于模板浏览，不能盖在 HTML 首帧或渲染后的 MP4 上。
+      // 动效模板库 封面只用于模板浏览，不能盖在 HTML 首帧或渲染后的 MP4 上。
       thumbnail: input.kind === 'motion' ? undefined : input.thumbnail,
       id: input.id || makeId('ast'),
       createdAt: input.createdAt || Date.now(),

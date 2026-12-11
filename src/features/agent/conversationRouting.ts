@@ -42,7 +42,7 @@ export interface ConversationRouteInput {
 export function routeConversationRequest(input: ConversationRouteInput): ConversationRequestRoute {
   const selectedRoute = routeSelectedClips(input.clips)
   if (selectedRoute !== 'none') return selectedRoute
-  // OpenMotion + Logo/截图也是动效工程任务，附件绝不能把它改道到付费素材编辑。
+  // 动效模板库 + Logo/截图也是动效工程任务，附件绝不能把它改道到付费素材编辑。
   if (input.creativeEngine === 'animation') return 'agent'
   if (!input.attachments?.length || input.templates?.length) return 'none'
   if (!input.attachments.every((item) => (item.kind === 'image' || item.kind === 'video') && !!item.url)) return 'none'

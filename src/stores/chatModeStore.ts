@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 
 /** 普通对话完成文字任务且不做项目；创作对话复用生成链路，结果进入剪辑项目。 */
 export type ConversationMode = 'chat' | 'create'
-/** 动画走 HyperFrames/OpenMotion 工程；AIGC 走原图片/视频生成。 */
+/** 动画走 动效引擎/动效模板库 工程；AIGC 走原图片/视频生成。 */
 export type CreativeEngineMode = 'animation' | 'aigc'
 /** 默认模式 = grill-me 分轮提问；完全模式 = 模型自行决策、直接出结果。 */
 export type AutomationMode = 'default' | 'auto'

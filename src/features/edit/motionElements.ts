@@ -3,7 +3,7 @@ import type { AgentMotionElementRef } from '@/types/agent'
 const EXCLUDED_TAGS = new Set(['HTML', 'HEAD', 'BODY', 'SCRIPT', 'STYLE', 'LINK', 'META', 'TITLE'])
 /** 这些元素即使铺满画布也可能是用户真正想选的画面主体。 */
 const FULL_BLEED_MEDIA_TAGS = new Set(['IMG', 'VIDEO', 'CANVAS', 'SVG', 'PICTURE', 'OBJECT', 'IFRAME'])
-/** HyperFrames 的合成根、时间轴片段和显式背景壳只负责承载内容，不作为可选元素。 */
+/** 动效引擎 的合成根、时间轴片段和显式背景壳只负责承载内容，不作为可选元素。 */
 const BACKGROUND_SELECTOR = [
   '[data-composition-id]',
   '.clip',

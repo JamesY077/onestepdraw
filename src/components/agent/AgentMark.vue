@@ -10,7 +10,7 @@ import qoderIcon from '@/assets/agents/qoder.png'
 
 /**
  * 本机 Agent 图标：优先用从电脑里扫出来的应用图标，没有就退回首字母。
- * 项目内置的 Stepframe Agent 使用步帧品牌图标，AIPing 仅作为后台连接。
+ * 项目内置的 Stepframe Agent 使用步帧品牌图标，账号模型仅作为后台连接。
  */
 const ICONS: Record<string, string> = {
   codebuddy: codebuddyIcon,

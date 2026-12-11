@@ -187,7 +187,7 @@ const TOOLS = [
   },
   {
     name: 'stepframe_templates',
-    description: '检索模板库（内置风格模板 + OpenMotion）。拿到真实 id 后填进 shots[].template，禁止自造模板名。',
+    description: '检索模板库（内置风格模板 + 动效模板）。拿到真实 id 后填进 shots[].template，禁止自造模板名。',
     inputSchema: {
       type: 'object',
       properties: { query: { type: 'string' }, limit: { type: 'number' } },

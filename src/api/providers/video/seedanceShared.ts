@@ -121,7 +121,7 @@ export function buildSeedanceContent(
 }
 
 /**
- * 同步构造请求体（适配器兜底路径）。主流程在 aiping.ts 中会先把本地 base64
+ * 同步构造请求体（适配器兜底路径）。主流程在 stepframe.ts 中会先把本地 base64
  * 参考图换成公网 URL，再复用同样的字段结构。
  */
 export function buildSeedanceRequestBody(params: VideoGenerateRequest, canonicalModel: string): Record<string, unknown> {

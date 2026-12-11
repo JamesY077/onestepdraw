@@ -175,7 +175,7 @@ try {
   // 模板 id 必须来自模板库：先登记一份测试目录，再试一个不存在的 id。
   await request('/local/motion/templates', {
     method: 'POST',
-    body: { builtin: [{ id: 'test', code: 'test', name: '测试模板' }], openmotion: [] },
+    body: { builtin: [{ id: 'test', code: 'test', name: '测试模板' }], motion: [] },
   })
   const badTemplate = await request('/local/v1/validate', {
     method: 'POST',

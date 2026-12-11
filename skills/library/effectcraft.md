@@ -13,7 +13,7 @@ source: https://github.com/storytold/effectcraft
 - 需要像 AE 一样「按属性加关键帧」，但希望用命令/脚本而不是鼠标完成。
 - 需要导出 Lottie 交给前端或移动端复用，或离线渲染成视频。
 
-不适用：单层文字动画、纯 CSS/GSAP 网页动效、已有 HyperFrames 工程能直接表达的镜头。
+不适用：单层文字动画、纯 CSS/GSAP 网页动效、已有 动效引擎 工程能直接表达的镜头。
 
 ## 前置
 
@@ -58,5 +58,5 @@ source: https://github.com/storytold/effectcraft
 ## Stepframe 里的位置
 
 - 放在「3. 按旁白时长准备画面」到「5. 字幕与基础动画」之间：适合复杂合成镜头，简单镜头仍用现有代码动画链路。
-- 与 HyperFrames / Remotion 二选一，不叠加：一个镜头只有一条主时间轴。
+- 与 动效引擎 / Remotion 二选一，不叠加：一个镜头只有一条主时间轴。
 - 安装：按上游 README 安装桌面版或 CLI；MCP 配置见 `.mcp.json` 与 `references/workflow.md`。

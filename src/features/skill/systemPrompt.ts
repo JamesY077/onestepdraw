@@ -1,5 +1,5 @@
 // ArtSkills-V1「Skill 创作模型」系统提示词。
-// 对外展示名称为 ArtSkills-V1，实际调用 aiping 平台的文本模型（对外不暴露真实模型名）。
+// 对外展示名称为 ArtSkills-V1，实际调用 账号平台的文本模型（对外不暴露真实模型名）。
 // 本 systemprompt 负责把用户的一句话需求，转换成一份结构清晰、可执行、风格中立的标准化 Skill Markdown 文件。
 
 export const ARTSKILLS_SYSTEM_PROMPT = `# System Prompt：中文 Skill 文件生成器
