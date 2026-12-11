@@ -244,10 +244,11 @@ async function runTest() {
               class="studio-field composer-input"
               rows="3"
               placeholder="描述你的需求，例如：帮我创作一个影视风格的 skill…"
-              @keydown.enter.exact.prevent="send"
+              @keydown.meta.enter.prevent="send"
+              @keydown.ctrl.enter.prevent="send"
             />
             <div class="composer-foot">
-              <span class="composer-hint">Enter 发送 · Shift + Enter 换行</span>
+              <span class="composer-hint">⌘ / Ctrl + Enter 发送 · Enter 换行</span>
               <button
                 class="studio-btn studio-btn--primary composer-send"
                 type="button"

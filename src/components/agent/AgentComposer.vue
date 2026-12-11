@@ -494,7 +494,7 @@
     </div>
 
     <p class="composer-hint">
-      <span>Enter 发送 · Shift + Enter 换行</span>
+      <span>⌘ / Ctrl + Enter 发送 · Enter 换行</span>
       <span class="hint-sep">·</span>
       <span>内容由 AI 生成，请核对重要信息</span>
     </p>
@@ -1105,6 +1105,15 @@ function submit() {
 }
 
 function handleKeydown(event: KeyboardEvent) {
+  const isSendShortcut = event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing
+  // ⌘/Ctrl + Enter 是全站统一的发送方式；单独按 Enter 永远是换行。
+  if (isSendShortcut) {
+    event.preventDefault()
+    mention.close()
+    submit()
+    return
+  }
+
   if (mention.open.value) {
     const items = mentionFlat.value
     const total = items.length
@@ -1142,9 +1151,8 @@ function handleKeydown(event: KeyboardEvent) {
     }
   }
 
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
-  event.preventDefault()
-  submit()
+  // Enter 只换行，不发送。
+  if (event.key === 'Enter') return
 }
 
 function focus() {

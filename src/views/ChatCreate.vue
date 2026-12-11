@@ -2275,11 +2275,18 @@ function clearMultimodalAssets(options: { revoke?: boolean } = {}) {
 
 /**
  * 输入框键盘处理：
+ * - ⌘ / Ctrl + Enter：发送；
  * - 当 @ 引用菜单打开时：↑/↓ 切换高亮项，Enter/Tab 选中当前项，Esc 关闭菜单；
- * - 菜单关闭时：Enter 仅作为普通换行（不再触发发送）。
+ * - 其余情况：Enter 仅作为普通换行。
  */
 function handleComposerKeydown(event: KeyboardEvent) {
   if (event.isComposing) return
+  // ⌘ / Ctrl + Enter 发送；单独按 Enter 只是换行。
+  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault()
+    if (canSend.value && !activeSessionGenerating.value) void handleSend()
+    return
+  }
   if (!showMentionMenu.value || !mentionCandidates.value.length) return
 
   const total = mentionCandidates.value.length
@@ -7609,13 +7616,13 @@ async function handleRegenerate(message: Message) {
   font-weight: 800;
   letter-spacing: 0.01em;
   cursor: pointer;
-  box-shadow: 0 12px 26px rgba(96, 140, 220, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  box-shadow: 0 8px 18px rgba(20, 24, 30, 0.16);
   transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
 }
 
 .generate-btn:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 16px 32px rgba(96, 140, 220, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.68);
+  box-shadow: 0 12px 24px rgba(20, 24, 30, 0.2);
 }
 
 .generate-btn:disabled {
@@ -7631,7 +7638,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .generate-kbd {
-  color: rgba(15, 22, 38, 0.42);
+  color: rgba(255, 255, 255, 0.62);
   font-size: 10px;
   font-weight: 600;
 }
@@ -7639,7 +7646,7 @@ async function handleRegenerate(message: Message) {
 .generate-spinner {
   width: 12px;
   height: 12px;
-  border: 2px solid rgba(15, 22, 38, 0.24);
+  border: 2px solid rgba(255, 255, 255, 0.3);
   border-top-color: var(--sf-surface);
   border-radius: 50%;
   animation: video-spin 0.9s linear infinite;

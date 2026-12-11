@@ -775,8 +775,9 @@ function autoGrow() {
 }
 
 function onPromptKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Enter') return
-  if (event.shiftKey) return
+  if (event.key !== 'Enter' || event.isComposing) return
+  // Enter 换行；⌘ / Ctrl + Enter 才发送，和其他对话框保持一致。
+  if (!event.metaKey && !event.ctrlKey) return
   event.preventDefault()
   if (canSend.value) handleSend()
 }
