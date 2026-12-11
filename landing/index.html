@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Stepframe 步帧：一句话，做成一支片子</title>
+    <title>Stepframe 步帧：一句话，做一支片子</title>
     <meta
       name="description"
       content="Stepframe 把文案、配音、动画串成一条流水线，跑在 macOS 上。提供 Apple Silicon 与 Intel 两个安装包。"
@@ -12,185 +12,36 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Mona+Sans:wdth,wght@100,400;100,500;125,300&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Mona+Sans:wdth,wght@100,300;100,400;100,500&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./landing.css" />
   </head>
   <body>
-    <header class="masthead">
-      <div class="container masthead__inner">
-        <a class="wordmark" href="/" aria-label="Stepframe 首页">Stepframe</a>
-        <a class="masthead__action" href="#download">下载</a>
+    <header class="nav">
+      <div class="container">
+        <div class="nav__bar">
+          <a class="brand" href="/" aria-label="Stepframe 首页">
+            <img src="./images/app-icon.svg" width="28" height="28" alt="" />
+            <span>Stepframe</span>
+          </a>
+          <nav class="nav__links" aria-label="主导航">
+            <a href="#studio">工作台</a>
+            <a href="#skill">Skill</a>
+            <a href="#download">要求</a>
+          </nav>
+          <a class="btn btn--primary btn--sm" href="#download">下载</a>
+        </div>
       </div>
     </header>
 
     <main>
       <section class="hero">
-        <div class="container hero__grid">
-          <div class="hero__text">
+        <div class="container hero__inner">
+          <div class="hero__copy">
             <h1>一句话，<br />做一支片子。</h1>
-            <p class="lead">文案、配音、动画在一条流水线上，<br />跑在你自己的 Mac 上。</p>
-            <div class="download" id="download">
-              <div class="download__actions">
-                <a
-                  class="btn btn--primary"
-                  data-arch="arm64"
-                  href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg"
-                  >下载 Apple Silicon 版</a
-                >
-                <a
-                  class="btn btn--secondary"
-                  data-arch="x64"
-                  href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.dmg"
-                  >下载 Intel 版</a
-                >
-              </div>
-              <p class="download__meta" data-role="meta">版本 1.2.0，446 MB，需要 macOS 13 或更高。</p>
-              <p class="download__hint">不确定芯片？打开「关于本机」看型号。</p>
-            </div>
-          </div>
-          <figure class="hero__visual">
-            <div
-              class="shot"
-              data-slot="hero"
-              data-kind="product"
-              data-alt="Stepframe 模板库主界面"
-            >
-              <img
-                src="./images/hero-templates.webp"
-                width="2000"
-                height="1250"
-                alt="Stepframe 的模板库界面，网格里排着不同风格的静帧"
-                fetchpriority="high"
-              />
-            </div>
-            <figcaption>模板库：356 种风格，219 张静帧，137 张 AI 示例。</figcaption>
-          </figure>
-        </div>
-      </section>
-
-      <section class="bench" aria-labelledby="bench-head">
-        <div class="container">
-          <div class="head-block">
-            <h2 id="bench-head">三个工作台，<span class="keep">都从一句话开始</span></h2>
-            <p class="lead">写完那句话，剩下的交给它。</p>
-          </div>
-          <ul class="rows">
-            <li class="row row--mirror">
-              <div class="row__text">
-                <h3>写旁白，配声音</h3>
-                <p>329 个音色，停顿和语气词直接写进文本。</p>
-              </div>
-              <figure class="row__figure">
-                <div class="well">
-                  <div class="shot" data-slot="voice" data-kind="product" data-alt="配音工作台">
-                    <img
-                      src="./images/row-voice.webp"
-                      width="1500"
-                      height="938"
-                      alt="配音工作台：文本转语音、语气词快捷插入和音色列表"
-                      loading="lazy"
-                    />
-                  </div>
-                </div>
-              </figure>
-            </li>
-            <li class="row row--full">
-              <div class="row__text">
-                <h3>写镜头，出视频</h3>
-                <p>一句镜头描述，出第一条视频，可以文生视频、首尾帧或动作控制。</p>
-              </div>
-              <figure class="row__figure">
-                <div class="shot shot--band" data-slot="video" data-kind="product" data-alt="视频生成工作台">
-                  <img
-                    src="./images/row-video-wide.webp"
-                    width="2000"
-                    height="903"
-                    alt="视频生成工作台：镜头描述输入框、预设镜头和比例时长参数"
-                    loading="lazy"
-                  />
-                </div>
-              </figure>
-            </li>
-            <li class="row">
-              <div class="row__text">
-                <h3>写提示词，出图</h3>
-                <p>一句提示词，出第一组图，生成后可以横向比较、放大或扩图。</p>
-              </div>
-              <figure class="row__figure">
-                <div class="shot" data-slot="image" data-kind="product" data-alt="图片生成工作台">
-                  <img
-                    src="./images/row-image.webp"
-                    width="1500"
-                    height="938"
-                    alt="图片生成工作台：提示词输入框和分辨率、比例、数量参数"
-                    loading="lazy"
-                  />
-                </div>
-              </figure>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <section class="skill" aria-labelledby="skill-head">
-        <div class="container">
-          <div class="head-block">
-            <h2 id="skill-head">把方法蒸馏成能用的 Skill</h2>
-            <p class="lead">书、长视频、播客都能蒸馏成可执行的 Skill，选中后直接带去创作。</p>
-          </div>
-          <figure class="showcase">
-            <div class="shot" data-slot="skill" data-kind="product" data-alt="Skill 专区">
-              <img
-                src="./images/skill.webp"
-                width="2000"
-                height="1250"
-                alt="Skill 专区：16 个 Skill 卡片，每个都能带去创作对话、图片或视频生成"
-                loading="lazy"
-              />
-            </div>
-            <figcaption>Skill 专区：16 个可以直接带走的 Skill。</figcaption>
-          </figure>
-        </div>
-      </section>
-
-      <section class="specs" aria-labelledby="specs-head">
-        <div class="container specs__grid">
-          <h2 id="specs-head">两个安装包，覆盖所有 Mac</h2>
-          <table class="specs__table">
-            <tbody>
-              <tr>
-                <th scope="row">系统</th>
-                <td>macOS 13 Ventura 或更高</td>
-              </tr>
-              <tr>
-                <th scope="row">芯片</th>
-                <td>Apple Silicon 与 Intel 各一个安装包</td>
-              </tr>
-              <tr>
-                <th scope="row">画质</th>
-                <td>默认 2K 60 帧，最高 4K</td>
-              </tr>
-              <tr>
-                <th scope="row">时间轴</th>
-                <td>逐字时间来自真实音频</td>
-              </tr>
-              <tr>
-                <th scope="row">网络</th>
-                <td>装好就能离线运行</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="close" aria-labelledby="close-head">
-        <div class="container close__grid">
-          <div class="close__text">
-            <h2 id="close-head">装好就能离线跑</h2>
-            <p class="lead">下载后把 Stepframe 拖进「应用程序」，覆盖旧版即可。</p>
-            <div class="download__actions">
+            <p class="lead">文案、配音、动画在一条流水线上，跑在你自己的 Mac 上。</p>
+            <div class="actions">
               <a
                 class="btn btn--primary"
                 data-arch="arm64"
@@ -204,9 +55,64 @@
                 >下载 Intel 版</a
               >
             </div>
+            <p class="hero__meta" data-role="meta">版本 1.2.0，446 MB，需要 macOS 13 或更高。</p>
           </div>
-          <figure class="close__figure">
-            <div class="shot shot--wide" data-slot="close" data-kind="product" data-alt="模板库静帧墙">
+          <figure class="hero__window">
+            <img
+              src="./images/hero-templates.webp"
+              width="2000"
+              height="1250"
+              alt="Stepframe 的模板库界面，网格里排着不同风格的静帧"
+              fetchpriority="high"
+            />
+          </figure>
+        </div>
+      </section>
+
+      <section class="studio" id="studio" aria-labelledby="studio-head">
+        <div class="container">
+          <h2 id="studio-head">三个工作台，都从一句话开始</h2>
+          <div class="gallery">
+            <figure class="shot">
+              <img
+                src="./images/row-video.webp"
+                width="1500"
+                height="938"
+                alt="视频生成工作台：镜头描述输入框和比例、时长参数"
+                loading="lazy"
+              />
+              <figcaption>
+                <span class="shot__title">写镜头，出视频</span>
+                <span class="shot__line">一句镜头描述，出第一条视频。</span>
+              </figcaption>
+            </figure>
+            <figure class="shot">
+              <img
+                src="./images/row-voice.webp"
+                width="1500"
+                height="938"
+                alt="配音工作台：文本转语音、语气词快捷插入和音色列表"
+                loading="lazy"
+              />
+              <figcaption>
+                <span class="shot__title">写旁白，配声音</span>
+                <span class="shot__line">329 个音色，停顿和语气词写进文本。</span>
+              </figcaption>
+            </figure>
+            <figure class="shot">
+              <img
+                src="./images/row-image.webp"
+                width="1500"
+                height="938"
+                alt="图片生成工作台：提示词输入框和分辨率、比例参数"
+                loading="lazy"
+              />
+              <figcaption>
+                <span class="shot__title">写提示词，出图</span>
+                <span class="shot__line">一句提示词，出第一组图。</span>
+              </figcaption>
+            </figure>
+            <figure class="shot shot--wide">
               <img
                 src="./images/close-wall.webp"
                 width="1600"
@@ -214,8 +120,57 @@
                 alt="模板库里并排的风格静帧"
                 loading="lazy"
               />
-            </div>
+              <figcaption>
+                <span class="shot__title">模板库</span>
+                <span class="shot__line">356 种风格，219 张静帧，137 张 AI 示例。</span>
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section class="skill" id="skill" aria-labelledby="skill-head">
+        <div class="container">
+          <h2 id="skill-head">把方法蒸馏成能用的 Skill</h2>
+          <figure class="shot">
+            <img
+              src="./images/skill-wide.webp"
+              width="2000"
+              height="1000"
+              alt="Skill 专区：16 个 Skill 卡片，每个都能带去创作对话、图片或视频生成"
+              loading="lazy"
+            />
+            <figcaption>
+              <span class="shot__title">Skill 专区</span>
+              <span class="shot__line">书、长视频、播客都能蒸馏成可执行的 Skill，选中后直接带去创作。</span>
+            </figcaption>
           </figure>
+        </div>
+      </section>
+
+      <section class="close" id="download" aria-labelledby="close-head">
+        <div class="container">
+          <h2 id="close-head">装好就能离线跑。</h2>
+          <div class="actions">
+            <a
+              class="btn btn--primary"
+              data-arch="arm64"
+              href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg"
+              >下载 Apple Silicon 版</a
+            >
+            <a
+              class="btn btn--secondary"
+              data-arch="x64"
+              href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.dmg"
+              >下载 Intel 版</a
+            >
+          </div>
+          <ul class="facts">
+            <li>macOS 13 或更高</li>
+            <li>Apple Silicon 与 Intel 各一个安装包</li>
+            <li>默认 2K 60 帧，最高 4K</li>
+            <li>逐字时间来自真实音频</li>
+          </ul>
         </div>
       </section>
     </main>
@@ -223,7 +178,7 @@
     <footer class="colophon">
       <div class="container colophon__inner">
         <p class="colophon__mark">Stepframe</p>
-        <nav class="colophon__nav" aria-label="页脚">
+        <nav aria-label="页脚">
           <a href="/stepframe-updates/">更新说明与下载页</a>
         </nav>
         <p class="colophon__legal">© 2026 Stepframe</p>
@@ -231,22 +186,6 @@
     </footer>
 
     <script>
-      window.hallmarkSlots = (m) => {
-        for (const [k, v] of Object.entries(m)) {
-          const s = document.querySelector(`[data-slot="${k}"]`);
-          if (!s) continue;
-          const im = new Image();
-          im.src = typeof v === 'string' ? v : v.src;
-          im.alt = (typeof v === 'object' && v.alt) || s.dataset.alt || '';
-          s.querySelectorAll(':scope > img').forEach((o) => o.remove());
-          s.prepend(im);
-        }
-      };
-      document.querySelectorAll('[data-slot] img').forEach((i) => {
-        if (i.complete && !i.naturalWidth) i.remove();
-        else i.addEventListener('error', () => i.remove(), { once: true });
-      });
-
       // 下载地址跟着线上清单走：发新版本不用改页面。
       // 清单还没发布时，保留 HTML 里写死的当前版本。
       (async () => {
