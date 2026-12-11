@@ -159,7 +159,7 @@ function getApiErrorMessage(error: any, fallback = '请求失败，请稍后重�
   }
 
   if (message.includes('Network Error')) {
-    return '网络异常，无法连接生成服务，请检查网络或 Base URL 配置。'
+    return '网络异常，无法连接生成服务，请检查网络后重试。'
   }
 
   return '生成没有成功，请稍后重试；如果多次失败，可尝试更换模型或调整提示词。'
@@ -1174,7 +1174,7 @@ export async function testConnectionWithDetail(testKey?: string, testBaseUrl?: s
 
     const baseURL = testBaseUrl ? normalizeApiBaseUrl(testBaseUrl) : getApiBaseUrl()
     if (!baseURL) {
-      return { ok: false, message: '请先填写 Base URL。' }
+      return { ok: false, message: '服务地址未配置，请重新登录账号。' }
     }
 
     // 用 /models 接口验证 API Key 是否有效（账号服务支持此接口）

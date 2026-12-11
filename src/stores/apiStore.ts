@@ -41,11 +41,11 @@ export const useApiStore = defineStore('api', () => {
         useSettingsStore().resetSeedanceVideoModelForNewSession()
         return true
       } else {
-        connectionError.value = result.message || '连接验证失败，请检查 Base URL 和 API Key。'
+        connectionError.value = result.message || '连接验证失败，请检查 API Key 或网络后重试。'
         return false
       }
     } catch (error: any) {
-      connectionError.value = error?.message || '连接验证失败，请检查 Base URL 和 API Key。'
+      connectionError.value = error?.message || '连接验证失败，请检查 API Key 或网络后重试。'
       return false
     } finally {
       isTesting.value = false

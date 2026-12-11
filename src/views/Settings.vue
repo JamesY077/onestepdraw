@@ -703,7 +703,7 @@ async function handleTest() {
     testStatusType.value = 'success'
     apiStore.isConnected = true
   } else {
-    testStatus.value = result.message || '连接失败，请检查 Base URL 和 API Key。'
+    testStatus.value = result.message || '连接失败，请检查 API Key 或网络后重试。'
     testStatusType.value = 'error'
     apiStore.isConnected = false
   }
