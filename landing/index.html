@@ -73,39 +73,41 @@
       <section class="bench" aria-labelledby="bench-head">
         <div class="container">
           <div class="head-block">
-            <h2 id="bench-head">三个工作台，都从一句话开始</h2>
+            <h2 id="bench-head">三个工作台，<span class="keep">都从一句话开始</span></h2>
             <p class="lead">写完那句话，剩下的交给它。</p>
           </div>
           <ul class="rows">
-            <li class="row">
+            <li class="row row--mirror">
               <div class="row__text">
                 <h3>写旁白，配声音</h3>
-                <p>把旁白交给 329 个音色，停顿和语气词直接写进文本。</p>
+                <p>329 个音色，停顿和语气词直接写进文本。</p>
               </div>
               <figure class="row__figure">
-                <div class="shot" data-slot="voice" data-kind="product" data-alt="配音工作台">
-                  <img
-                    src="./images/row-voice.webp"
-                    width="1500"
-                    height="938"
-                    alt="配音工作台：文本转语音、语气词快捷插入和音色列表"
-                    loading="lazy"
-                  />
+                <div class="well">
+                  <div class="shot" data-slot="voice" data-kind="product" data-alt="配音工作台">
+                    <img
+                      src="./images/row-voice.webp"
+                      width="1500"
+                      height="938"
+                      alt="配音工作台：文本转语音、语气词快捷插入和音色列表"
+                      loading="lazy"
+                    />
+                  </div>
                 </div>
               </figure>
             </li>
-            <li class="row">
+            <li class="row row--full">
               <div class="row__text">
                 <h3>写镜头，出视频</h3>
                 <p>一句镜头描述，出第一条视频，可以文生视频、首尾帧或动作控制。</p>
               </div>
               <figure class="row__figure">
-                <div class="shot" data-slot="video" data-kind="product" data-alt="视频生成工作台">
+                <div class="shot shot--band" data-slot="video" data-kind="product" data-alt="视频生成工作台">
                   <img
-                    src="./images/row-video.webp"
-                    width="1500"
-                    height="938"
-                    alt="视频生成工作台：镜头描述输入框和比例、时长、单轮数量参数"
+                    src="./images/row-video-wide.webp"
+                    width="2000"
+                    height="903"
+                    alt="视频生成工作台：镜头描述输入框、预设镜头和比例时长参数"
                     loading="lazy"
                   />
                 </div>
@@ -154,10 +156,8 @@
       </section>
 
       <section class="specs" aria-labelledby="specs-head">
-        <div class="container">
-          <div class="head-block">
-            <h2 id="specs-head">两个安装包，覆盖所有 Mac</h2>
-          </div>
+        <div class="container specs__grid">
+          <h2 id="specs-head">两个安装包，覆盖所有 Mac</h2>
           <table class="specs__table">
             <tbody>
               <tr>
@@ -188,7 +188,7 @@
       <section class="close" aria-labelledby="close-head">
         <div class="container close__grid">
           <div class="close__text">
-            <h2 id="close-head">现在就装上</h2>
+            <h2 id="close-head">装好就能离线跑</h2>
             <p class="lead">下载后把 Stepframe 拖进「应用程序」，覆盖旧版即可。</p>
             <div class="download__actions">
               <a
@@ -209,8 +209,8 @@
             <div class="shot shot--wide" data-slot="close" data-kind="product" data-alt="模板库静帧墙">
               <img
                 src="./images/close-wall.webp"
-                width="1800"
-                height="613"
+                width="1600"
+                height="800"
                 alt="模板库里并排的风格静帧"
                 loading="lazy"
               />
