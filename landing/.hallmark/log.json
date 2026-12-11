@@ -1,0 +1,27 @@
+[
+ {
+  "shape": "Workbench",
+  "theme": "midnight",
+  "axes": "dark/grotesk-sans/cool",
+  "hero": "Counter",
+  "nav": "masthead",
+  "footer": "colophon",
+  "imagery": "product captures 6 (the app itself, CDP)",
+  "photos": [],
+  "entry": "landing/index.html",
+  "fingerprint": "left-margin heading / asymmetric spans / hairline rule / solid button / tightly cropped to the grid / none",
+  "sections": [
+   "hero",
+   "rows",
+   "showcase",
+   "table",
+   "band",
+   "colophon"
+  ],
+  "signature": "the wall of 356 template styles beside the two installers",
+  "waived": [],
+  "prompt": "Stepframe 步帧：macOS 桌面 AI 视频创作工具，把文案、配音、动画串成一条成片流水线；产品落地页，炫酷而简约，核心动作是下载 App",
+  "date": "2026-12-11",
+  "mode": "build"
+ }
+]
