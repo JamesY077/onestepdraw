@@ -1160,20 +1160,20 @@ defineExpose({ focus })
 }
 
 .composer {
-  border: 1px solid #e2e2dc;
+  border: 1px solid #e1e2e4;
   border-radius: 18px;
   background: var(--sf-surface);
   box-shadow:
-    0 1px 2px rgba(36, 31, 25, 0.03),
-    0 8px 30px rgba(36, 31, 25, 0.05);
+    0 1px 2px rgba(20, 24, 30, 0.03),
+    0 8px 30px rgba(20, 24, 30, 0.05);
   transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
 .composer.is-focused {
   border-color: var(--sf-line-strong);
   box-shadow:
-    0 1px 2px rgba(36, 31, 25, 0.03),
-    0 10px 34px rgba(36, 31, 25, 0.07);
+    0 1px 2px rgba(20, 24, 30, 0.03),
+    0 10px 34px rgba(20, 24, 30, 0.07);
 }
 
 .mode-workspace {
@@ -1223,7 +1223,7 @@ defineExpose({ focus })
   height: 4px;
   flex: none;
   border-radius: 50%;
-  background: #c2603f;
+  background: #2f6fed;
 }
 
 .mode-switch button:hover {
@@ -1233,7 +1233,7 @@ defineExpose({ focus })
 .mode-switch button.active {
   background: var(--sf-surface);
   color: var(--sf-ink);
-  box-shadow: 0 1px 2px rgba(36, 31, 25, 0.07);
+  box-shadow: 0 1px 2px rgba(20, 24, 30, 0.07);
 }
 
 .mode-switch button.auto-switch.active {
@@ -1261,10 +1261,10 @@ defineExpose({ focus })
 }
 
 .composer.is-dragging {
-  border-color: #c78a76;
+  border-color: #8f97a1;
   box-shadow:
-    0 1px 2px rgba(36, 31, 25, 0.03),
-    0 0 0 3px rgba(180, 71, 47, 0.08);
+    0 1px 2px rgba(20, 24, 30, 0.03),
+    0 0 0 3px rgba(28, 87, 226, 0.08);
 }
 
 .drop-hint {
@@ -1400,7 +1400,7 @@ defineExpose({ focus })
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: #b9a49a;
+  color: #a3a9b1;
   cursor: pointer;
 }
 
@@ -1410,7 +1410,7 @@ defineExpose({ focus })
 }
 
 .attach-remove:hover {
-  background: rgba(180, 71, 47, 0.08);
+  background: rgba(28, 87, 226, 0.08);
   color: var(--sf-terra);
 }
 
@@ -1564,7 +1564,7 @@ defineExpose({ focus })
 .attach-copy strong {
   overflow: hidden;
   max-width: 130px;
-  color: #34342f;
+  color: #313740;
   font-size: 10.5px;
   font-weight: 550;
   text-overflow: ellipsis;
@@ -1707,8 +1707,8 @@ defineExpose({ focus })
   border-radius: 12px;
   background: var(--sf-surface);
   box-shadow:
-    0 1px 2px rgba(36, 31, 25, 0.04),
-    0 14px 40px rgba(36, 31, 25, 0.12);
+    0 1px 2px rgba(20, 24, 30, 0.04),
+    0 14px 40px rgba(20, 24, 30, 0.12);
 }
 
 .library-option {
@@ -1727,7 +1727,7 @@ defineExpose({ focus })
 }
 
 .library-option:hover {
-  background: #f7f7f3;
+  background: #f7f7f7;
 }
 
 .library-option-icon {
@@ -1874,7 +1874,7 @@ defineExpose({ focus })
   width: 12px;
   height: 12px;
   flex: none;
-  color: #b4b4ac;
+  color: #b0b4bb;
 }
 
 .engine-menu {
@@ -1890,8 +1890,8 @@ defineExpose({ focus })
   border-radius: 12px;
   background: var(--sf-surface);
   box-shadow:
-    0 1px 2px rgba(36, 31, 25, 0.04),
-    0 14px 40px rgba(36, 31, 25, 0.12);
+    0 1px 2px rgba(20, 24, 30, 0.04),
+    0 14px 40px rgba(20, 24, 30, 0.12);
 }
 
 /* 模型选择在发送按钮左边，菜单要向右对齐，避免超出视口。 */
@@ -1944,11 +1944,11 @@ defineExpose({ focus })
 }
 
 .engine-option:hover {
-  background: #f7f7f3;
+  background: #f7f7f7;
 }
 
 .engine-option.active {
-  background: #f3f3ee;
+  background: #f2f3f3;
 }
 
 .option-copy {
@@ -2014,11 +2014,11 @@ defineExpose({ focus })
 
 .engine-link:hover:not(:disabled) {
   background: var(--sf-surface-3);
-  color: #33332e;
+  color: #31373f;
 }
 
 .engine-link:disabled {
-  color: #b7b7af;
+  color: #b3b7bd;
   cursor: default;
 }
 
@@ -2058,17 +2058,17 @@ defineExpose({ focus })
 
 .send-button:disabled {
   background: var(--sf-line-soft);
-  color: #b7b7af;
+  color: #b3b7bd;
   cursor: not-allowed;
 }
 
 .stop-button {
-  background: #f3f3ef;
+  background: #f2f3f4;
   color: #33332f;
 }
 
 .stop-button:hover {
-  background: #e9e9e4;
+  background: #e8e9ea;
 }
 
 .stop-button.is-queued {
@@ -2099,7 +2099,7 @@ defineExpose({ focus })
 }
 
 .hint-sep {
-  color: #c8c8c1;
+  color: #c5c8cc;
 }
 
 @media (max-width: 640px) {
@@ -2195,20 +2195,20 @@ defineExpose({ focus })
 
 /* ── 创作对话：保持白色，只留陶土色发送键与更强的模式胶囊 ── */
 .composer.is-create {
-  border-color: #e8e4da;
+  border-color: #e3e5e6;
   background: var(--sf-surface);
 }
 
 .composer.is-create.is-focused {
-  border-color: #cfc7b8;
+  border-color: #c6c8cc;
   box-shadow:
-    0 1px 2px rgba(36, 31, 25, 0.03),
-    0 10px 34px rgba(36, 31, 25, 0.07);
+    0 1px 2px rgba(20, 24, 30, 0.03),
+    0 10px 34px rgba(20, 24, 30, 0.07);
 }
 
 .composer.is-create .conversation-switch {
-  border-color: #e9e5dc;
-  background: #fbfaf7;
+  border-color: #e5e6e7;
+  background: #fafafa;
 }
 
 .composer.is-create .conversation-switch button.active {
@@ -2218,11 +2218,11 @@ defineExpose({ focus })
 }
 
 .composer.is-create .conversation-switch button.active .switch-dot {
-  background: #e08a63;
+  background: #7f9feb;
 }
 
 .composer.is-create .mode-tip {
-  color: #a29a8c;
+  color: #959ca5;
 }
 
 .composer.is-create .automation-switch {
@@ -2242,12 +2242,12 @@ defineExpose({ focus })
 }
 
 .composer.is-create .send-button:hover:not(:disabled) {
-  background: #9c3a24;
+  background: #184abf;
 }
 
 .composer.is-create .send-button:disabled {
-  background: #f0e6e0;
-  color: #c0a89e;
+  background: #e7e8e9;
+  color: #a8adb5;
 }
 
 /* ---------------- @ 引用 ---------------- */

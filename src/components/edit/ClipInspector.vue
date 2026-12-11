@@ -294,7 +294,7 @@ function blurTarget(event: KeyboardEvent) {
   border: 1px solid var(--sf-line-soft);
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.97);
-  box-shadow: 0 8px 22px rgba(38, 28, 22, 0.08);
+  box-shadow: 0 8px 22px rgba(20, 24, 30, 0.08);
   overflow: hidden;
 }
 
@@ -305,7 +305,7 @@ function blurTarget(event: KeyboardEvent) {
   gap: 8px;
   flex: none;
   padding: 9px 10px 9px 12px;
-  border-bottom: 1px solid #f1eeea;
+  border-bottom: 1px solid #eeeff0;
 }
 
 .ci-title {
@@ -345,7 +345,7 @@ function blurTarget(event: KeyboardEvent) {
 }
 
 .ci-close:hover {
-  background: #f4f2ee;
+  background: #f2f2f3;
   color: var(--sf-ink);
 }
 
@@ -371,9 +371,9 @@ function blurTarget(event: KeyboardEvent) {
   width: 52px;
   height: 36px;
   flex: none;
-  border: 1px solid #eeeae5;
+  border: 1px solid #eaebec;
   border-radius: 7px;
-  background: #f7f5f1;
+  background: #f5f5f6;
   object-fit: cover;
 }
 
@@ -381,7 +381,7 @@ function blurTarget(event: KeyboardEvent) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #b2aaa2;
+  color: #a7acb3;
 }
 
 .ci-hero-fallback svg {
@@ -424,8 +424,8 @@ function blurTarget(event: KeyboardEvent) {
 
 .ci-name-input:hover,
 .ci-name-input:focus {
-  border-color: #e8e2db;
-  background: #fbf9f6;
+  border-color: #e2e3e5;
+  background: #f9f9fa;
 }
 
 .ci-row {
@@ -438,7 +438,7 @@ function blurTarget(event: KeyboardEvent) {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  color: #9a928a;
+  color: #8d949f;
   font-size: 9.5px;
 }
 
@@ -457,8 +457,8 @@ function blurTarget(event: KeyboardEvent) {
 }
 
 .ci-field input:focus {
-  border-color: #c9a595;
-  box-shadow: 0 0 0 2px rgba(180, 85, 58, 0.09);
+  border-color: #a7adb4;
+  box-shadow: 0 0 0 2px rgba(47, 111, 237, 0.09);
 }
 
 .ci-list {
@@ -487,7 +487,7 @@ function blurTarget(event: KeyboardEvent) {
   height: 20px;
   flex: none;
   border-radius: 4px;
-  background: #eeebe6;
+  background: #ebeced;
   object-fit: cover;
 }
 
@@ -495,7 +495,7 @@ function blurTarget(event: KeyboardEvent) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #a49a91;
+  color: #969da6;
   font-size: 9px;
 }
 
@@ -531,12 +531,12 @@ function blurTarget(event: KeyboardEvent) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: #8c847c;
+  color: #7d8693;
   font-size: 9.5px;
 }
 
 .ci-slider-label em {
-  color: #6b635c;
+  color: #5d6673;
   font-style: normal;
   font-variant-numeric: tabular-nums;
 }
@@ -552,15 +552,15 @@ function blurTarget(event: KeyboardEvent) {
   flex-wrap: wrap;
   gap: 4px 10px;
   padding: 7px 8px;
-  border: 1px solid #f2eee9;
+  border: 1px solid #eeeff0;
   border-radius: 7px;
-  background: #fcfbf9;
-  color: #a39a92;
+  background: #fbfbfb;
+  color: #969ca6;
   font-size: 9px;
 }
 
 .ci-meta b {
-  color: #6b635c;
+  color: #5d6673;
   font-weight: 550;
 }
 
@@ -589,7 +589,7 @@ function blurTarget(event: KeyboardEvent) {
 }
 
 .ci-ask:hover {
-  background: #a34a2f;
+  background: #1f55c8;
 }
 
 .ci-ask svg {
@@ -609,19 +609,19 @@ function blurTarget(event: KeyboardEvent) {
   border: 1px solid var(--sf-line-soft);
   border-radius: 6px;
   background: var(--sf-surface);
-  color: #6b635c;
+  color: #5d6673;
   font-family: inherit;
   font-size: 10px;
   cursor: pointer;
 }
 
 .ci-subactions button:hover {
-  border-color: #d5cdc5;
+  border-color: #cccfd2;
   color: var(--sf-ink);
 }
 
 .ci-subactions button.danger:hover {
-  border-color: #efd7d1;
+  border-color: #eaedf6;
   background: #fdf7f5;
   color: var(--sf-terra);
 }
@@ -636,7 +636,7 @@ function blurTarget(event: KeyboardEvent) {
 .ci-elements {
   margin: 8px 0;
   padding: 7px 8px;
-  border: 1px solid #f0e3dc;
+  border: 1px solid #e5e6e7;
   border-radius: 7px;
   background: var(--sf-terra-wash);
 }
@@ -702,7 +702,7 @@ function blurTarget(event: KeyboardEvent) {
   padding: 5px 6px;
   overflow: auto;
   border-radius: 4px;
-  background: rgba(38, 28, 22, 0.05);
+  background: rgba(20, 24, 30, 0.05);
   color: var(--sf-ink-3);
   font-size: 8.5px;
   line-height: 1.45;
@@ -726,7 +726,7 @@ function blurTarget(event: KeyboardEvent) {
     width: 240px;
     margin: 0;
     background: rgba(255, 255, 255, 0.98);
-    box-shadow: 0 14px 34px rgba(38, 28, 22, 0.13);
+    box-shadow: 0 14px 34px rgba(20, 24, 30, 0.13);
     backdrop-filter: blur(8px);
   }
 }
@@ -739,7 +739,7 @@ function blurTarget(event: KeyboardEvent) {
     bottom: 8px;
     width: auto;
     max-height: 62%;
-    box-shadow: 0 18px 42px rgba(28, 20, 15, 0.24);
+    box-shadow: 0 18px 42px rgba(25, 29, 33, 0.24);
   }
   .ci-hint {
     display: none;

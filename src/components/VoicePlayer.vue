@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
   background: var(--sf-ink);
   color: var(--sf-surface);
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(36, 31, 25, 0.16);
+  box-shadow: 0 4px 12px rgba(20, 24, 30, 0.16);
   transition: transform 0.18s ease, background 0.18s ease;
 }
 
@@ -287,7 +287,7 @@ onBeforeUnmount(() => {
 }
 
 .player-toggle:focus-visible {
-  outline: 2px solid rgba(36, 31, 25, 0.36);
+  outline: 2px solid rgba(20, 24, 30, 0.36);
   outline-offset: 3px;
 }
 
@@ -301,7 +301,7 @@ onBeforeUnmount(() => {
   content: '';
   position: absolute;
   inset: -5px;
-  border: 1px solid rgba(36, 31, 25, 0.22);
+  border: 1px solid rgba(20, 24, 30, 0.22);
   border-radius: 50%;
   opacity: 0;
   pointer-events: none;
@@ -331,7 +331,7 @@ onBeforeUnmount(() => {
 }
 
 .player-track:focus-visible {
-  outline: 2px solid rgba(36, 31, 25, 0.32);
+  outline: 2px solid rgba(20, 24, 30, 0.32);
   outline-offset: 4px;
   border-radius: 8px;
 }
@@ -348,8 +348,8 @@ onBeforeUnmount(() => {
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(36, 31, 25, 0.1) 12%,
-    rgba(36, 31, 25, 0.1) 88%,
+    rgba(20, 24, 30, 0.1) 12%,
+    rgba(20, 24, 30, 0.1) 88%,
     transparent
   );
   pointer-events: none;
@@ -361,7 +361,7 @@ onBeforeUnmount(() => {
   flex: 1 1 0;
   min-width: 0;
   border-radius: 999px;
-  background: linear-gradient(180deg, rgba(36, 31, 25, 0.24) 0%, rgba(36, 31, 25, 0.1) 100%);
+  background: linear-gradient(180deg, rgba(20, 24, 30, 0.24) 0%, rgba(20, 24, 30, 0.1) 100%);
   transition:
     height 0.32s cubic-bezier(0.22, 1, 0.36, 1),
     background var(--transition-base),
@@ -369,7 +369,7 @@ onBeforeUnmount(() => {
 }
 
 .player-track:hover .player-bar:not(.is-played) {
-  background: linear-gradient(180deg, rgba(36, 31, 25, 0.4) 0%, rgba(36, 31, 25, 0.16) 100%);
+  background: linear-gradient(180deg, rgba(20, 24, 30, 0.4) 0%, rgba(20, 24, 30, 0.16) 100%);
 }
 
 .player-bar.is-played {

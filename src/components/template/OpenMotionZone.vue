@@ -362,9 +362,9 @@ async function createProject() {
   align-items: flex-end;
   justify-content: space-between;
   padding: 20px 22px;
-  border: 1px solid #eadfd7;
+  border: 1px solid #e0e1e3;
   border-radius: 18px;
-  background: linear-gradient(120deg, #fffaf6 0%, #fff 60%);
+  background: linear-gradient(120deg, #fbfbfb 0%, #fff 60%);
 }
 
 .om-intro-copy {
@@ -376,7 +376,7 @@ async function createProject() {
   font-size: 11px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #b06a4c;
+  color: #6e7886;
 }
 
 .om-intro-copy strong {
@@ -385,14 +385,14 @@ async function createProject() {
   font-family: 'Instrument Serif', 'Songti SC', serif;
   font-size: 26px;
   font-weight: 500;
-  color: #2c2521;
+  color: #262b31;
 }
 
 .om-intro-copy p {
   margin: 0;
   font-size: 12.5px;
   line-height: 1.7;
-  color: #7a6a60;
+  color: #656e7c;
 }
 
 .om-intro-links {
@@ -408,10 +408,10 @@ async function createProject() {
   align-items: center;
   gap: 6px;
   padding: 7px 12px;
-  border: 1px solid #e4d5cb;
+  border: 1px solid #d6d8db;
   border-radius: 999px;
   background: #fff;
-  color: #b45f3c;
+  color: #2f6fed;
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
@@ -424,19 +424,19 @@ async function createProject() {
 }
 
 .om-official:hover {
-  border-color: #d08a68;
-  background: #fff4ee;
-  color: #93482a;
+  border-color: #7196ec;
+  background: #f6f6f7;
+  color: #1749bc;
 }
 
 .om-official:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(208, 138, 104, 0.2);
+  box-shadow: 0 0 0 3px rgba(113, 150, 236, 0.2);
 }
 
 .om-sync {
   font-size: 11.5px;
-  color: #a4938a;
+  color: #9097a1;
 }
 
 .om-remake {
@@ -449,24 +449,24 @@ async function createProject() {
   flex: 1;
   min-width: 0;
   padding: 10px 12px;
-  border: 1px solid #e4d5cb;
+  border: 1px solid #d6d8db;
   border-radius: 10px;
   background: #fff;
   font-size: 12.5px;
-  color: #2c2521;
+  color: #262b31;
 }
 
 .om-remake input:focus {
   outline: none;
-  border-color: #d08a68;
-  box-shadow: 0 0 0 3px rgba(208, 138, 104, 0.14);
+  border-color: #7196ec;
+  box-shadow: 0 0 0 3px rgba(113, 150, 236, 0.14);
 }
 
 .om-remake button {
   padding: 0 16px;
   border: 0;
   border-radius: 10px;
-  background: #b45f3c;
+  background: #2f6fed;
   color: #fff;
   font-size: 12.5px;
   font-weight: 600;
@@ -492,7 +492,7 @@ async function createProject() {
   align-items: center;
   gap: 8px;
   padding: 9px 12px;
-  border: 1px solid #e8ded7;
+  border: 1px solid #dfe0e2;
   border-radius: 999px;
   background: #fff;
 }
@@ -500,7 +500,7 @@ async function createProject() {
 .om-search svg {
   width: 15px;
   height: 15px;
-  color: #a3948a;
+  color: #9098a2;
   flex: none;
 }
 
@@ -509,14 +509,14 @@ async function createProject() {
   border: 0;
   background: transparent;
   font-size: 12.5px;
-  color: #2c2521;
+  color: #262b31;
   outline: none;
 }
 
 .om-sort {
   display: flex;
   padding: 3px;
-  border: 1px solid #e8ded7;
+  border: 1px solid #dfe0e2;
   border-radius: 999px;
   background: #fff;
 }
@@ -527,13 +527,13 @@ async function createProject() {
   border-radius: 999px;
   background: transparent;
   font-size: 12px;
-  color: #8b7c72;
+  color: #76808e;
   cursor: pointer;
 }
 
 .om-sort button.active {
-  background: #f6ece5;
-  color: #9c4f31;
+  background: #ebeef5;
+  color: #1f55c8;
   font-weight: 600;
 }
 
@@ -542,12 +542,12 @@ async function createProject() {
   gap: 6px;
   align-items: center;
   font-size: 12px;
-  color: #7a6a60;
+  color: #656e7c;
   cursor: pointer;
 }
 
 .om-editable input {
-  accent-color: #b45f3c;
+  accent-color: #2f6fed;
 }
 
 .om-filters {
@@ -561,32 +561,32 @@ async function createProject() {
   gap: 6px;
   align-items: center;
   padding: 5px 11px;
-  border: 1px solid #e8ded7;
+  border: 1px solid #dfe0e2;
   border-radius: 999px;
   background: #fff;
   font-size: 11.5px;
-  color: #7a6a60;
+  color: #656e7c;
   cursor: pointer;
 }
 
 .om-filters button span {
   font-size: 10px;
-  color: #b3a49a;
+  color: #a2a8af;
 }
 
 .om-filters button.active {
-  border-color: #d8a187;
-  background: #fdf3ed;
-  color: #9c4f31;
+  border-color: #9eb5eb;
+  background: #f5f5f5;
+  color: #1f55c8;
 }
 
 .om-notice {
   margin: 0;
   padding: 9px 13px;
-  border-left: 2px solid #dfaa94;
-  background: #fff7f2;
+  border-left: 2px solid #b3c4ec;
+  background: #f8f8f9;
   font-size: 12px;
-  color: #8a5a44;
+  color: #5b6572;
 }
 
 .om-grid {
@@ -597,7 +597,7 @@ async function createProject() {
 
 .om-card {
   overflow: hidden;
-  border: 1px solid #ece2db;
+  border: 1px solid #e3e4e6;
   border-radius: 14px;
   background: #fff;
   cursor: pointer;
@@ -607,15 +607,15 @@ async function createProject() {
 .om-card:hover,
 .om-card:focus-visible {
   transform: translateY(-2px);
-  border-color: #dcb6a2;
-  box-shadow: 0 10px 24px rgba(90, 58, 42, 0.09);
+  border-color: #becded;
+  box-shadow: 0 10px 24px rgba(60, 67, 77, 0.09);
   outline: none;
 }
 
 .om-cover {
   position: relative;
   aspect-ratio: 16 / 10;
-  background: #f4ece7;
+  background: #edeeef;
 }
 
 .om-cover img {
@@ -633,7 +633,7 @@ async function createProject() {
   justify-content: center;
   font-family: 'Instrument Serif', serif;
   font-size: 34px;
-  color: #c3a696;
+  color: #a7acb3;
 }
 
 .om-badge {
@@ -642,14 +642,14 @@ async function createProject() {
   left: 8px;
   padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(24, 20, 18, 0.62);
+  background: rgba(25, 29, 33, 0.62);
   color: #fff;
   font-size: 10px;
   letter-spacing: 0.02em;
 }
 
 .om-badge--edit {
-  background: rgba(180, 95, 60, 0.9);
+  background: rgba(40, 97, 228, 0.9);
 }
 
 .om-duration {
@@ -658,7 +658,7 @@ async function createProject() {
   bottom: 8px;
   padding: 2px 7px;
   border-radius: 6px;
-  background: rgba(24, 20, 18, 0.66);
+  background: rgba(25, 29, 33, 0.66);
   color: #fff;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
@@ -673,7 +673,7 @@ async function createProject() {
   font-size: 13px;
   font-weight: 600;
   line-height: 1.35;
-  color: #2c2521;
+  color: #262b31;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -684,7 +684,7 @@ async function createProject() {
   margin: 0 0 8px;
   font-size: 11.5px;
   line-height: 1.55;
-  color: #8a7c73;
+  color: #76808e;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -700,16 +700,16 @@ async function createProject() {
 .om-tags span {
   padding: 2px 7px;
   border-radius: 4px;
-  background: #faf4ef;
+  background: #f5f5f6;
   font-size: 10px;
-  color: #9a7f70;
+  color: #7b8592;
 }
 
 .om-empty {
   padding: 48px 0;
   text-align: center;
   font-size: 12.5px;
-  color: #a3948a;
+  color: #9098a2;
 }
 
 .om-empty--small {
@@ -725,7 +725,7 @@ async function createProject() {
   align-items: center;
   justify-content: center;
   padding: 32px;
-  background: rgba(32, 24, 19, 0.42);
+  background: rgba(27, 30, 35, 0.42);
   backdrop-filter: blur(3px);
 }
 
@@ -736,7 +736,7 @@ async function createProject() {
   max-height: 88vh;
   border-radius: 18px;
   background: #fffdfb;
-  box-shadow: 0 24px 80px rgba(40, 24, 16, 0.28);
+  box-shadow: 0 24px 80px rgba(8, 25, 64, 0.28);
   overflow: hidden;
 }
 
@@ -746,7 +746,7 @@ async function createProject() {
   align-items: flex-start;
   justify-content: space-between;
   padding: 18px 22px 14px;
-  border-bottom: 1px solid #f0e6df;
+  border-bottom: 1px solid #e7e8e9;
 }
 
 .om-sheet-head h2 {
@@ -754,13 +754,13 @@ async function createProject() {
   font-family: 'Instrument Serif', 'Songti SC', serif;
   font-size: 24px;
   font-weight: 500;
-  color: #2c2521;
+  color: #262b31;
 }
 
 .om-sheet-head p {
   margin: 0;
   font-size: 12px;
-  color: #8a7c73;
+  color: #76808e;
 }
 
 .om-close {
@@ -768,7 +768,7 @@ async function createProject() {
   background: transparent;
   font-size: 24px;
   line-height: 1;
-  color: #a3948a;
+  color: #9098a2;
   cursor: pointer;
 }
 
@@ -783,7 +783,7 @@ async function createProject() {
 .om-sheet-preview video {
   width: 100%;
   border-radius: 12px;
-  background: #14100e;
+  background: #191d21;
 }
 
 .om-meta {
@@ -796,9 +796,9 @@ async function createProject() {
 .om-meta span {
   padding: 3px 8px;
   border-radius: 999px;
-  background: #f7efe9;
+  background: #ebeef4;
   font-size: 10.5px;
-  color: #8a6a58;
+  color: #67717f;
 }
 
 .om-facts {
@@ -817,24 +817,24 @@ async function createProject() {
 }
 
 .om-facts dt {
-  color: #b09a8c;
+  color: #989fa8;
 }
 
 .om-facts dd {
   margin: 0;
-  color: #5f5148;
+  color: #4e5662;
 }
 
 .om-facts a {
-  color: #a3542f;
+  color: #1f55c8;
 }
 
 .om-sheet-doc {
   min-height: 220px;
   padding: 12px 14px;
-  border: 1px solid #f0e6df;
+  border: 1px solid #e7e8e9;
   border-radius: 12px;
-  background: #fffaf6;
+  background: #fbfbfb;
 }
 
 .om-doc-head {
@@ -843,12 +843,12 @@ async function createProject() {
   justify-content: space-between;
   gap: 10px;
   font-size: 11px;
-  color: #a3948a;
+  color: #9098a2;
 }
 
 .om-doc-head strong {
   font-size: 12px;
-  color: #5f5148;
+  color: #4e5662;
 }
 
 .om-doc {
@@ -860,11 +860,11 @@ async function createProject() {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 11px;
   line-height: 1.7;
-  color: #5c4d44;
+  color: #4a525e;
 }
 
 .om-error {
-  color: #b4472c;
+  color: #2459d8;
 }
 
 .om-sheet-foot {
@@ -873,13 +873,13 @@ async function createProject() {
   align-items: center;
   justify-content: space-between;
   padding: 14px 22px 18px;
-  border-top: 1px solid #f0e6df;
+  border-top: 1px solid #e7e8e9;
 }
 
 .om-sheet-foot p {
   margin: 0;
   font-size: 10.5px;
-  color: #a3948a;
+  color: #9098a2;
 }
 
 .om-actions {
@@ -897,14 +897,14 @@ async function createProject() {
 }
 
 .om-ghost {
-  border: 1px solid #e2d3c9;
+  border: 1px solid #d4d6d9;
   background: #fff;
-  color: #6a584d;
+  color: #555d6a;
 }
 
 .om-primary {
   border: 0;
-  background: #b45f3c;
+  background: #2f6fed;
   color: #fff;
   font-weight: 600;
 }

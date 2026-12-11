@@ -1113,7 +1113,7 @@ const MESH_MODES: { value: MeshInputMode; label: string }[] = [
 const MATERIAL_PRESETS: { value: ViewerMaterial; label: string; hint: string; swatch: string }[] = [
   { value: 'original', label: '原始', hint: '保留模型自带贴图与颜色', swatch: 'linear-gradient(135deg, #9fb4c8, #4c637a)' },
   { value: 'matte', label: '哑光', hint: '低反光，接近手办 / 黏土', swatch: 'linear-gradient(135deg, #97a1aa, #4c5560)' },
-  { value: 'ceramic', label: '陶瓷', hint: '清漆釉面，柔和高光', swatch: 'linear-gradient(135deg, #fdfaf2, #cfc8ba)' },
+  { value: 'ceramic', label: '陶瓷', hint: '清漆釉面，柔和高光', swatch: 'linear-gradient(135deg, #fdfaf2, #c6c9cd)' },
   { value: 'metal', label: '金属', hint: '保留贴图的金属质感', swatch: 'linear-gradient(135deg, #e2edf7, #6b7d90)' },
   { value: 'chrome', label: '镀铬', hint: '镜面反射，高对比高光', swatch: 'linear-gradient(135deg, var(--sf-surface), #8ea6bb)' },
   { value: 'gold', label: '黄金', hint: '暖金金属，适合奖杯 / 饰品', swatch: 'linear-gradient(135deg, #ffe9a8, #c79320)' },
@@ -2396,8 +2396,8 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 
 .model3d-page {
   --stage-cyan: var(--sf-ink);
-  --stage-cyan-soft: rgba(36, 31, 25, 0.080);
-  --stage-line: rgba(36, 31, 25, 0.100);
+  --stage-cyan-soft: rgba(20, 24, 30, 0.080);
+  --stage-line: rgba(20, 24, 30, 0.100);
 }
 
 .model3d-main {
@@ -2503,9 +2503,9 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: flex-start;
   gap: 10px;
   padding: 11px 12px;
-  border: 1px solid rgba(36, 31, 25, 0.08);
+  border: 1px solid rgba(20, 24, 30, 0.08);
   border-radius: 16px;
-  background: rgba(36, 31, 25, 0.035);
+  background: rgba(20, 24, 30, 0.035);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -2521,15 +2521,15 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   content: '';
   position: absolute;
   inset: 0;
-  background: radial-gradient(120px 80px at 100% 0%, rgba(36, 31, 25, 0.080), transparent 70%);
+  background: radial-gradient(120px 80px at 100% 0%, rgba(20, 24, 30, 0.080), transparent 70%);
   opacity: 0;
   transition: opacity 220ms ease;
   pointer-events: none;
 }
 
 .model-card:hover {
-  border-color: rgba(36, 31, 25, 0.144);
-  background: rgba(36, 31, 25, 0.055);
+  border-color: rgba(20, 24, 30, 0.144);
+  background: rgba(20, 24, 30, 0.055);
 }
 
 .model-card:hover::after,
@@ -2539,14 +2539,14 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 
 .model-card.active {
   border-color: color-mix(in srgb, var(--stage-cyan) 62%, transparent);
-  background: linear-gradient(160deg, rgba(36, 31, 25, 0.070), rgba(36, 31, 25, 0.020));
+  background: linear-gradient(160deg, rgba(20, 24, 30, 0.070), rgba(20, 24, 30, 0.020));
   box-shadow:
-    inset 0 0 0 1px rgba(36, 31, 25, 0.100),
+    inset 0 0 0 1px rgba(20, 24, 30, 0.100),
     0 12px 30px -18px var(--sf-ink);
 }
 
 .model-card.motion::after {
-  background: radial-gradient(120px 80px at 100% 0%, rgba(36, 31, 25, 0.18), transparent 70%);
+  background: radial-gradient(120px 80px at 100% 0%, rgba(20, 24, 30, 0.18), transparent 70%);
 }
 
 .model-glyph {
@@ -2557,7 +2557,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  background: rgba(36, 31, 25, 0.060);
+  background: rgba(20, 24, 30, 0.060);
   color: var(--sf-ink-2);
 }
 
@@ -2577,7 +2577,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .model-card.motion .model-glyph {
-  background: rgba(36, 31, 25, 0.14);
+  background: rgba(20, 24, 30, 0.14);
   color: var(--sf-ink-2);
 }
 
@@ -2590,7 +2590,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.14em;
-  color: rgba(36, 31, 25, 0.42);
+  color: rgba(20, 24, 30, 0.42);
 }
 
 .model-name {
@@ -2598,7 +2598,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  color: rgba(36, 31, 25, 0.95);
+  color: rgba(20, 24, 30, 0.95);
 }
 
 .model-desc {
@@ -2608,7 +2608,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   overflow: hidden;
   font-size: 10.5px;
   line-height: 1.5;
-  color: rgba(36, 31, 25, 0.46);
+  color: rgba(20, 24, 30, 0.46);
 }
 
 .model-foot {
@@ -2618,7 +2618,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   gap: 5px 8px;
   margin-top: 3px;
   font-size: 10px;
-  color: rgba(36, 31, 25, 0.8);
+  color: rgba(20, 24, 30, 0.8);
 }
 
 .model-price {
@@ -2641,8 +2641,8 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   line-height: 1.4;
   padding: 1px 5px;
   border-radius: 999px;
-  background: rgba(36, 31, 25, 0.06);
-  color: rgba(36, 31, 25, 0.5);
+  background: rgba(20, 24, 30, 0.06);
+  color: rgba(20, 24, 30, 0.5);
   white-space: nowrap;
 }
 
@@ -2652,9 +2652,9 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   display: flex;
   gap: 4px;
   padding: 4px;
-  border: 1px solid rgba(36, 31, 25, 0.07);
+  border: 1px solid rgba(20, 24, 30, 0.07);
   border-radius: 14px;
-  background: rgba(36, 31, 25, 0.03);
+  background: rgba(20, 24, 30, 0.03);
 }
 
 .segmented-item {
@@ -2663,7 +2663,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: rgba(36, 31, 25, 0.52);
+  color: rgba(20, 24, 30, 0.52);
   font: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -2674,13 +2674,13 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .segmented-item:hover {
-  color: rgba(36, 31, 25, 0.82);
+  color: rgba(20, 24, 30, 0.82);
 }
 
 .segmented-item.active {
   background: var(--sf-ink);
   color: var(--sf-surface);
-  box-shadow: inset 0 0 0 1px rgba(36, 31, 25, 0.126);
+  box-shadow: inset 0 0 0 1px rgba(20, 24, 30, 0.126);
 }
 
 /* ---------- 文本输入 ---------- */
@@ -2709,14 +2709,14 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: center;
   justify-content: space-between;
   font-size: 10.5px;
-  color: rgba(36, 31, 25, 0.36);
+  color: rgba(20, 24, 30, 0.36);
 }
 
 .field-hint {
   margin: 0;
   font-size: 10.5px;
   line-height: 1.55;
-  color: rgba(36, 31, 25, 0.34);
+  color: rgba(20, 24, 30, 0.34);
 }
 
 .preset-block {
@@ -2733,13 +2733,13 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.06em;
-  color: rgba(36, 31, 25, 0.42);
+  color: rgba(20, 24, 30, 0.42);
 }
 
 .preset-hint {
   font-weight: 400;
   letter-spacing: 0;
-  color: rgba(36, 31, 25, 0.28);
+  color: rgba(20, 24, 30, 0.28);
 }
 
 .preset-chips {
@@ -2750,10 +2750,10 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 
 .preset-chip {
   padding: 4px 9px;
-  border: 1px solid rgba(36, 31, 25, 0.09);
+  border: 1px solid rgba(20, 24, 30, 0.09);
   border-radius: 999px;
-  background: rgba(36, 31, 25, 0.03);
-  color: rgba(36, 31, 25, 0.6);
+  background: rgba(20, 24, 30, 0.03);
+  color: rgba(20, 24, 30, 0.6);
   font: inherit;
   font-size: 11px;
   cursor: pointer;
@@ -2764,8 +2764,8 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .preset-chip:hover {
-  border-color: rgba(36, 31, 25, 0.180);
-  background: rgba(36, 31, 25, 0.050);
+  border-color: rgba(20, 24, 30, 0.180);
+  background: rgba(20, 24, 30, 0.050);
   color: var(--sf-ink);
 }
 
@@ -2780,10 +2780,10 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   gap: 6px;
   min-height: 148px;
   padding: 14px;
-  border: 1px dashed rgba(36, 31, 25, 0.126);
+  border: 1px dashed rgba(20, 24, 30, 0.126);
   border-radius: 16px;
-  background: rgba(36, 31, 25, 0.022);
-  color: rgba(36, 31, 25, 0.6);
+  background: rgba(20, 24, 30, 0.022);
+  color: rgba(20, 24, 30, 0.6);
   text-align: center;
   cursor: pointer;
   overflow: hidden;
@@ -2793,13 +2793,13 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .dropzone:hover {
-  border-color: rgba(36, 31, 25, 0.248);
-  background: rgba(36, 31, 25, 0.045);
+  border-color: rgba(20, 24, 30, 0.248);
+  background: rgba(20, 24, 30, 0.045);
 }
 
 .dropzone.filled {
   border-style: solid;
-  border-color: rgba(36, 31, 25, 0.135);
+  border-color: rgba(20, 24, 30, 0.135);
   padding: 0;
 }
 
@@ -2810,14 +2810,14 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 .dropzone-icon svg {
   width: 26px;
   height: 26px;
-  color: rgba(36, 31, 25, 0.75);
+  color: rgba(20, 24, 30, 0.75);
 }
 
 .dropzone-title {
   max-width: 100%;
   font-size: 12.5px;
   font-weight: 600;
-  color: rgba(36, 31, 25, 0.82);
+  color: rgba(20, 24, 30, 0.82);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2825,19 +2825,19 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 
 .dropzone-sub {
   font-size: 10.5px;
-  color: rgba(36, 31, 25, 0.36);
+  color: rgba(20, 24, 30, 0.36);
 }
 
 .video-file-icon {
   font-size: 20px;
-  color: rgba(36, 31, 25, 0.8);
+  color: rgba(20, 24, 30, 0.8);
 }
 
 .dropzone-thumb {
   width: 100%;
   height: 148px;
   object-fit: contain;
-  background: radial-gradient(circle at 50% 44%, rgba(36, 31, 25, 0.070), transparent 70%);
+  background: radial-gradient(circle at 50% 44%, rgba(20, 24, 30, 0.070), transparent 70%);
 }
 
 .dropzone-overlay {
@@ -2865,7 +2865,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.92);
   color: var(--sf-ink);
-  box-shadow: 0 1px 4px rgba(36, 31, 25, 0.12);
+  box-shadow: 0 1px 4px rgba(20, 24, 30, 0.12);
   font: inherit;
   font-size: 15px;
   line-height: 1;
@@ -2891,10 +2891,10 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   justify-content: center;
   gap: 3px;
   aspect-ratio: 1 / 1;
-  border: 1px dashed rgba(36, 31, 25, 0.14);
+  border: 1px dashed rgba(20, 24, 30, 0.14);
   border-radius: 14px;
-  background: rgba(36, 31, 25, 0.03);
-  color: rgba(36, 31, 25, 0.5);
+  background: rgba(20, 24, 30, 0.03);
+  color: rgba(20, 24, 30, 0.5);
   cursor: pointer;
   overflow: hidden;
   transition:
@@ -2903,12 +2903,12 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .view-slot.required {
-  border-color: rgba(36, 31, 25, 0.171);
+  border-color: rgba(20, 24, 30, 0.171);
 }
 
 .view-slot:hover {
-  border-color: rgba(36, 31, 25, 0.225);
-  background: rgba(36, 31, 25, 0.035);
+  border-color: rgba(20, 24, 30, 0.225);
+  background: rgba(20, 24, 30, 0.035);
 }
 
 .view-slot img {
@@ -2924,7 +2924,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 
 .view-slot-hint {
   font-size: 10px;
-  color: rgba(36, 31, 25, 0.3);
+  color: rgba(20, 24, 30, 0.3);
 }
 
 /* ---------- 动捕时间轴 ---------- */
@@ -2934,9 +2934,9 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border: 1px solid rgba(36, 31, 25, 0.07);
+  border: 1px solid rgba(20, 24, 30, 0.07);
   border-radius: 14px;
-  background: rgba(36, 31, 25, 0.025);
+  background: rgba(20, 24, 30, 0.025);
 }
 
 .time-row {
@@ -2950,7 +2950,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   flex-direction: column;
   gap: 5px;
   font-size: 10.5px;
-  color: rgba(36, 31, 25, 0.42);
+  color: rgba(20, 24, 30, 0.42);
 }
 
 .time-input {
@@ -2959,16 +2959,16 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   gap: 4px;
   height: 34px;
   padding: 0 10px;
-  border: 1px solid rgba(36, 31, 25, 0.09);
+  border: 1px solid rgba(20, 24, 30, 0.09);
   border-radius: 10px;
-  background: rgba(36, 31, 25, 0.04);
+  background: rgba(20, 24, 30, 0.04);
 }
 
 .time-input input {
   width: 100%;
   border: 0;
   background: transparent;
-  color: rgba(36, 31, 25, 0.9);
+  color: rgba(20, 24, 30, 0.9);
   font: inherit;
   font-size: 12.5px;
   outline: none;
@@ -2977,7 +2977,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 .time-input em {
   font-style: normal;
   font-size: 10.5px;
-  color: rgba(36, 31, 25, 0.36);
+  color: rgba(20, 24, 30, 0.36);
 }
 
 .time-range {
@@ -2985,7 +2985,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   height: 4px;
   border-radius: 999px;
   appearance: none;
-  background: linear-gradient(90deg, var(--sf-ink), rgba(36, 31, 25, 0.070));
+  background: linear-gradient(90deg, var(--sf-ink), rgba(20, 24, 30, 0.070));
   outline: none;
 }
 
@@ -3014,7 +3014,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: center;
   justify-content: space-between;
   font-size: 10px;
-  color: rgba(36, 31, 25, 0.34);
+  color: rgba(20, 24, 30, 0.34);
 }
 
 /* ---------- 开关与参数 ---------- */
@@ -3024,15 +3024,15 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
-  border: 1px solid rgba(36, 31, 25, 0.07);
+  border: 1px solid rgba(20, 24, 30, 0.07);
   border-radius: 14px;
-  background: rgba(36, 31, 25, 0.025);
+  background: rgba(20, 24, 30, 0.025);
   cursor: pointer;
   transition: border-color 160ms ease;
 }
 
 .switch-row:hover {
-  border-color: rgba(36, 31, 25, 0.117);
+  border-color: rgba(20, 24, 30, 0.117);
 }
 
 .switch-row.disabled {
@@ -3051,12 +3051,12 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 .switch-title {
   font-size: 12px;
   font-weight: 600;
-  color: rgba(36, 31, 25, 0.84);
+  color: rgba(20, 24, 30, 0.84);
 }
 
 .switch-sub {
   font-size: 10px;
-  color: rgba(36, 31, 25, 0.36);
+  color: rgba(20, 24, 30, 0.36);
 }
 
 .switch-row input {
@@ -3071,7 +3071,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   width: 38px;
   height: 21px;
   border-radius: 999px;
-  background: rgba(36, 31, 25, 0.12);
+  background: rgba(20, 24, 30, 0.12);
   transition: background 180ms ease;
 }
 
@@ -3110,13 +3110,13 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: center;
   justify-content: space-between;
   font-size: 11.5px;
-  color: rgba(36, 31, 25, 0.62);
+  color: rgba(20, 24, 30, 0.62);
 }
 
 .param-label em {
   font-style: normal;
   font-size: 10.5px;
-  color: rgba(36, 31, 25, 0.82);
+  color: rgba(20, 24, 30, 0.82);
 }
 
 .billing-card {
@@ -3124,9 +3124,9 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   flex-direction: column;
   gap: 6px;
   padding: 12px;
-  border: 1px solid rgba(36, 31, 25, 0.24);
+  border: 1px solid rgba(20, 24, 30, 0.24);
   border-radius: 14px;
-  background: rgba(36, 31, 25, 0.07);
+  background: rgba(20, 24, 30, 0.07);
 }
 
 .billing-row {
@@ -3134,7 +3134,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: center;
   justify-content: space-between;
   font-size: 11.5px;
-  color: rgba(36, 31, 25, 0.55);
+  color: rgba(20, 24, 30, 0.55);
 }
 
 .billing-row strong {
@@ -3146,7 +3146,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   margin: 0;
   font-size: 10px;
   line-height: 1.5;
-  color: rgba(36, 31, 25, 0.32);
+  color: rgba(20, 24, 30, 0.32);
 }
 
 /* ---------- 生成按钮 ---------- */
@@ -3165,7 +3165,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: center;
   justify-content: center;
   height: 48px;
-  border: 1px solid #d9d9d2;
+  border: 1px solid #d7d9dc;
   border-radius: 16px;
   background: var(--sf-ink);
   color: var(--sf-surface);
@@ -3228,7 +3228,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   margin: 0;
   text-align: center;
   font-size: 10.5px;
-  color: rgba(36, 31, 25, 0.34);
+  color: rgba(20, 24, 30, 0.34);
 }
 
 /* ============================ 中央组装台 ============================ */
@@ -3260,7 +3260,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
     linear-gradient(180deg, rgba(8, 14, 22, 0.9), rgba(4, 8, 14, 0.96));
   box-shadow:
     0 40px 90px -50px rgba(56, 189, 248, 0.6),
-    inset 0 1px 0 rgba(36, 31, 25, 0.06);
+    inset 0 1px 0 rgba(20, 24, 30, 0.06);
   overflow: hidden;
 }
 
@@ -3297,7 +3297,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   min-width: 0;
   font-size: 11px;
   letter-spacing: 0.04em;
-  color: rgba(36, 31, 25, 0.5);
+  color: rgba(20, 24, 30, 0.5);
 }
 
 .stage-dot {
@@ -3336,14 +3336,14 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 .stage-ident-model {
   font-size: 12px;
   font-weight: 700;
-  color: rgba(36, 31, 25, 0.86);
+  color: rgba(20, 24, 30, 0.86);
   white-space: nowrap;
 }
 
 .stage-ident-divider {
   width: 1px;
   height: 11px;
-  background: rgba(36, 31, 25, 0.14);
+  background: rgba(20, 24, 30, 0.14);
 }
 
 .stage-ident-mode {
@@ -3357,7 +3357,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 .stage-ident-status {
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(36, 31, 25, 0.06);
+  background: rgba(20, 24, 30, 0.06);
   font-size: 10px;
   white-space: nowrap;
 }
@@ -3373,10 +3373,10 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   justify-content: center;
   width: 30px;
   height: 30px;
-  border: 1px solid rgba(36, 31, 25, 0.09);
+  border: 1px solid rgba(20, 24, 30, 0.09);
   border-radius: 10px;
-  background: rgba(36, 31, 25, 0.035);
-  color: rgba(36, 31, 25, 0.6);
+  background: rgba(20, 24, 30, 0.035);
+  color: rgba(20, 24, 30, 0.6);
   cursor: pointer;
   transition:
     border-color 160ms ease,
@@ -3615,7 +3615,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .readout-value {
-  color: rgba(36, 31, 25, 0.66);
+  color: rgba(20, 24, 30, 0.66);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3687,7 +3687,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 
 .building-sub {
   font-size: 11px;
-  color: rgba(36, 31, 25, 0.42);
+  color: rgba(20, 24, 30, 0.42);
 }
 
 .building-bar {
@@ -3695,7 +3695,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   height: 3px;
   margin-top: 5px;
   border-radius: 999px;
-  background: rgba(36, 31, 25, 0.08);
+  background: rgba(20, 24, 30, 0.08);
   overflow: hidden;
 }
 
@@ -3728,7 +3728,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: rgba(36, 31, 25, 0.78);
+  color: rgba(20, 24, 30, 0.78);
 }
 
 .idle-sub,
@@ -3736,7 +3736,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   max-width: 320px;
   font-size: 11px;
   line-height: 1.6;
-  color: rgba(36, 31, 25, 0.36);
+  color: rgba(20, 24, 30, 0.36);
 }
 
 .loading-ring {
@@ -3760,7 +3760,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   height: 3px;
   margin-top: 6px;
   border-radius: 999px;
-  background: rgba(36, 31, 25, 0.08);
+  background: rgba(20, 24, 30, 0.08);
   overflow: hidden;
 }
 
@@ -3847,10 +3847,10 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: center;
   gap: 5px;
   padding: 5px 11px;
-  border: 1px solid rgba(36, 31, 25, 0.09);
+  border: 1px solid rgba(20, 24, 30, 0.09);
   border-radius: 999px;
-  background: rgba(36, 31, 25, 0.03);
-  color: rgba(36, 31, 25, 0.55);
+  background: rgba(20, 24, 30, 0.03);
+  color: rgba(20, 24, 30, 0.55);
   font: inherit;
   font-size: 11px;
   cursor: pointer;
@@ -3861,7 +3861,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .tool-chip:hover:not(:disabled) {
-  border-color: rgba(36, 31, 25, 0.158);
+  border-color: rgba(20, 24, 30, 0.158);
   color: var(--sf-ink);
 }
 
@@ -3887,7 +3887,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   margin-left: auto;
   font-size: 10px;
   letter-spacing: 0.02em;
-  color: rgba(36, 31, 25, 0.26);
+  color: rgba(20, 24, 30, 0.26);
 }
 
 /* 装配步骤 */
@@ -3904,9 +3904,9 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: center;
   gap: 8px;
   padding: 9px 11px;
-  border: 1px solid rgba(36, 31, 25, 0.06);
+  border: 1px solid rgba(20, 24, 30, 0.06);
   border-radius: 13px;
-  background: rgba(36, 31, 25, 0.022);
+  background: rgba(20, 24, 30, 0.022);
   opacity: 0.55;
   transition:
     border-color 220ms ease,
@@ -3916,8 +3916,8 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 
 .stage-step.active {
   opacity: 1;
-  border-color: rgba(36, 31, 25, 0.180);
-  background: rgba(36, 31, 25, 0.045);
+  border-color: rgba(20, 24, 30, 0.180);
+  background: rgba(20, 24, 30, 0.045);
 }
 
 .stage-step.done {
@@ -3932,7 +3932,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.1em;
-  color: rgba(36, 31, 25, 0.300);
+  color: rgba(20, 24, 30, 0.300);
 }
 
 .step-copy {
@@ -3945,13 +3945,13 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 .step-copy strong {
   font-size: 11px;
   font-weight: 600;
-  color: rgba(36, 31, 25, 0.82);
+  color: rgba(20, 24, 30, 0.82);
 }
 
 .step-copy em {
   font-style: normal;
   font-size: 9.5px;
-  color: rgba(36, 31, 25, 0.36);
+  color: rgba(20, 24, 30, 0.36);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3964,12 +3964,12 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 600;
-  background: rgba(36, 31, 25, 0.07);
-  color: rgba(36, 31, 25, 0.6);
+  background: rgba(20, 24, 30, 0.07);
+  color: rgba(20, 24, 30, 0.6);
 }
 
 .status-pill.status-running {
-  background: rgba(36, 31, 25, 0.080);
+  background: rgba(20, 24, 30, 0.080);
   color: var(--sf-ink);
 }
 
@@ -3987,7 +3987,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   position: relative;
   height: 4px;
   border-radius: 999px;
-  background: rgba(36, 31, 25, 0.08);
+  background: rgba(20, 24, 30, 0.08);
   overflow: hidden;
 }
 
@@ -4000,7 +4000,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .progress-fill.indeterminate {
-  background: linear-gradient(90deg, rgba(36, 31, 25, 0.080), var(--sf-ink), rgba(36, 31, 25, 0.080));
+  background: linear-gradient(90deg, rgba(20, 24, 30, 0.080), var(--sf-ink), rgba(20, 24, 30, 0.080));
   background-size: 200% 100%;
   animation: progress-flow 1.8s linear infinite;
 }
@@ -4021,7 +4021,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   margin-top: -6px;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
-  color: rgba(36, 31, 25, 0.4);
+  color: rgba(20, 24, 30, 0.4);
 }
 
 .task-meta {
@@ -4030,9 +4030,9 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   gap: 7px;
   margin: 0;
   padding: 12px;
-  border: 1px solid rgba(36, 31, 25, 0.06);
+  border: 1px solid rgba(20, 24, 30, 0.06);
   border-radius: 14px;
-  background: rgba(36, 31, 25, 0.022);
+  background: rgba(20, 24, 30, 0.022);
 }
 
 .task-meta > div {
@@ -4044,14 +4044,14 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 
 .task-meta dt {
   font-size: 10.5px;
-  color: rgba(36, 31, 25, 0.36);
+  color: rgba(20, 24, 30, 0.36);
 }
 
 .task-meta dd {
   margin: 0;
   max-width: 62%;
   font-size: 11px;
-  color: rgba(36, 31, 25, 0.72);
+  color: rgba(20, 24, 30, 0.72);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4059,10 +4059,10 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 
 .copy-btn {
   padding: 2px 7px;
-  border: 1px solid rgba(36, 31, 25, 0.1);
+  border: 1px solid rgba(20, 24, 30, 0.1);
   border-radius: 7px;
-  background: rgba(36, 31, 25, 0.04);
-  color: rgba(36, 31, 25, 0.9);
+  background: rgba(20, 24, 30, 0.04);
+  color: rgba(20, 24, 30, 0.9);
   font: inherit;
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
@@ -4070,7 +4070,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .copy-btn:hover {
-  border-color: rgba(36, 31, 25, 0.180);
+  border-color: rgba(20, 24, 30, 0.180);
 }
 
 .inline-error {
@@ -4090,12 +4090,12 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 
 .empty-block {
   padding: 16px 12px;
-  border: 1px dashed rgba(36, 31, 25, 0.09);
+  border: 1px dashed rgba(20, 24, 30, 0.09);
   border-radius: 13px;
   text-align: center;
   font-size: 10.5px;
   line-height: 1.7;
-  color: rgba(36, 31, 25, 0.32);
+  color: rgba(20, 24, 30, 0.32);
 }
 
 .asset-list,
@@ -4113,9 +4113,9 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: center;
   gap: 9px;
   padding: 9px 10px;
-  border: 1px solid rgba(36, 31, 25, 0.07);
+  border: 1px solid rgba(20, 24, 30, 0.07);
   border-radius: 12px;
-  background: rgba(36, 31, 25, 0.028);
+  background: rgba(20, 24, 30, 0.028);
 }
 
 .asset-icon {
@@ -4126,13 +4126,13 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  background: rgba(36, 31, 25, 0.060);
+  background: rgba(20, 24, 30, 0.060);
   color: var(--sf-ink-2);
   font-size: 13px;
 }
 
 .asset-icon.asset-motion {
-  background: rgba(36, 31, 25, 0.14);
+  background: rgba(20, 24, 30, 0.14);
   color: var(--sf-ink-2);
 }
 
@@ -4152,12 +4152,12 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 .asset-name {
   font-size: 11.5px;
   font-weight: 600;
-  color: rgba(36, 31, 25, 0.82);
+  color: rgba(20, 24, 30, 0.82);
 }
 
 .asset-sub {
   font-size: 9.5px;
-  color: rgba(36, 31, 25, 0.34);
+  color: rgba(20, 24, 30, 0.34);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4174,10 +4174,10 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   justify-content: center;
   width: 26px;
   height: 26px;
-  border: 1px solid rgba(36, 31, 25, 0.09);
+  border: 1px solid rgba(20, 24, 30, 0.09);
   border-radius: 8px;
   background: transparent;
-  color: rgba(36, 31, 25, 0.5);
+  color: rgba(20, 24, 30, 0.5);
   cursor: pointer;
   transition:
     border-color 160ms ease,
@@ -4191,8 +4191,8 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .asset-btn:hover {
-  border-color: rgba(36, 31, 25, 0.180);
-  background: rgba(36, 31, 25, 0.060);
+  border-color: rgba(20, 24, 30, 0.180);
+  background: rgba(20, 24, 30, 0.060);
   color: var(--sf-ink);
 }
 
@@ -4205,10 +4205,10 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   max-width: 340px;
   margin: 0;
   padding: 9px 13px;
-  border: 1px solid rgba(36, 31, 25, 0.108);
+  border: 1px solid rgba(20, 24, 30, 0.108);
   border-radius: 11px;
   background: var(--sf-surface);
-  box-shadow: 0 12px 34px rgba(36, 31, 25, 0.14);
+  box-shadow: 0 12px 34px rgba(20, 24, 30, 0.14);
   backdrop-filter: blur(10px);
   font-size: 11px;
   line-height: 1.5;
@@ -4219,7 +4219,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 .link-btn {
   border: 0;
   background: transparent;
-  color: rgba(36, 31, 25, 0.7);
+  color: rgba(20, 24, 30, 0.7);
   font: inherit;
   font-size: 10.5px;
   cursor: pointer;
@@ -4235,9 +4235,9 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   gap: 3px;
   width: 100%;
   padding: 9px 10px;
-  border: 1px solid rgba(36, 31, 25, 0.06);
+  border: 1px solid rgba(20, 24, 30, 0.06);
   border-radius: 12px;
-  background: rgba(36, 31, 25, 0.022);
+  background: rgba(20, 24, 30, 0.022);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -4248,13 +4248,13 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .history-item:hover {
-  border-color: rgba(36, 31, 25, 0.135);
-  background: rgba(36, 31, 25, 0.030);
+  border-color: rgba(20, 24, 30, 0.135);
+  background: rgba(20, 24, 30, 0.030);
 }
 
 .history-item.active {
-  border-color: rgba(36, 31, 25, 0.189);
-  background: rgba(36, 31, 25, 0.050);
+  border-color: rgba(20, 24, 30, 0.189);
+  background: rgba(20, 24, 30, 0.050);
 }
 
 .history-head {
@@ -4268,8 +4268,8 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   margin-right: 4px;
   padding: 0 4px;
   border-radius: 4px;
-  background: rgba(36, 31, 25, 0.060);
-  color: rgba(36, 31, 25, 0.82);
+  background: rgba(20, 24, 30, 0.060);
+  color: rgba(20, 24, 30, 0.82);
   font-size: 9px;
   font-weight: 600;
 }
@@ -4278,8 +4278,8 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   font-size: 9.5px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(36, 31, 25, 0.07);
-  color: rgba(36, 31, 25, 0.5);
+  background: rgba(20, 24, 30, 0.07);
+  color: rgba(20, 24, 30, 0.5);
 }
 
 .history-status.hs-COMPLETED {
@@ -4295,7 +4295,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 .history-prompt {
   font-size: 10.5px;
   line-height: 1.45;
-  color: rgba(36, 31, 25, 0.44);
+  color: rgba(20, 24, 30, 0.44);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4303,7 +4303,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 
 .history-time {
   font-size: 9.5px;
-  color: rgba(36, 31, 25, 0.28);
+  color: rgba(20, 24, 30, 0.28);
 }
 
 /* 历史面板不参与 flex 收缩：整条右栏滚动，避免被压缩成空壳 */
@@ -4346,7 +4346,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   font-weight: 600;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: rgba(36, 31, 25, 0.36);
+  color: rgba(20, 24, 30, 0.36);
 }
 
 .project-name-input {
@@ -4362,9 +4362,9 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   width: 100%;
   min-width: 0;
   padding: 6px 9px;
-  border: 1px solid rgba(36, 31, 25, 0.100);
+  border: 1px solid rgba(20, 24, 30, 0.100);
   border-radius: 10px;
-  background: rgba(36, 31, 25, 0.030);
+  background: rgba(20, 24, 30, 0.030);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -4375,15 +4375,15 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .project-strip:hover {
-  border-color: rgba(36, 31, 25, 0.171);
-  background: rgba(36, 31, 25, 0.055);
+  border-color: rgba(20, 24, 30, 0.171);
+  background: rgba(20, 24, 30, 0.055);
 }
 
 .project-strip-pen {
   flex: 0 0 auto;
   width: 12px;
   height: 12px;
-  color: rgba(36, 31, 25, 0.207);
+  color: rgba(20, 24, 30, 0.207);
 }
 
 .project-strip-label {
@@ -4391,7 +4391,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.14em;
-  color: rgba(36, 31, 25, 0.279);
+  color: rgba(20, 24, 30, 0.279);
 }
 
 .project-strip-name {
@@ -4402,7 +4402,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   white-space: nowrap;
   font-size: 11px;
   font-weight: 600;
-  color: rgba(36, 31, 25, 0.82);
+  color: rgba(20, 24, 30, 0.82);
 }
 
 .history-row {
@@ -4416,7 +4416,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   white-space: nowrap;
   font-size: 11.5px;
   font-weight: 600;
-  color: rgba(36, 31, 25, 0.86);
+  color: rgba(20, 24, 30, 0.86);
 }
 
 .rail-panel--history .history-name {
@@ -4436,7 +4436,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: rgba(36, 31, 25, 0.26);
+  color: rgba(20, 24, 30, 0.26);
   cursor: pointer;
   opacity: 0;
   transition:
@@ -4471,7 +4471,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   width: 100%;
   height: 30px;
   padding: 0 9px;
-  border: 1px solid rgba(36, 31, 25, 0.203);
+  border: 1px solid rgba(20, 24, 30, 0.203);
   border-radius: 10px;
   background: var(--sf-surface);
   color: var(--sf-ink);
@@ -4575,7 +4575,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   flex-direction: column;
   gap: 9px;
   padding-top: 13px;
-  border-top: 1px solid rgba(36, 31, 25, 0.07);
+  border-top: 1px solid rgba(20, 24, 30, 0.07);
 }
 
 .material-head {
@@ -4588,13 +4588,13 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 .material-title {
   font-size: 12px;
   font-weight: 600;
-  color: rgba(36, 31, 25, 0.82);
+  color: rgba(20, 24, 30, 0.82);
 }
 
 .material-hint {
   font-size: 10px;
   letter-spacing: 0.02em;
-  color: rgba(36, 31, 25, 0.32);
+  color: rgba(20, 24, 30, 0.32);
 }
 
 .segmented--compact {
@@ -4621,10 +4621,10 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   gap: 5px;
   min-height: 30px;
   padding: 0 6px;
-  border: 1px solid rgba(36, 31, 25, 0.08);
+  border: 1px solid rgba(20, 24, 30, 0.08);
   border-radius: 9px;
-  background: rgba(36, 31, 25, 0.03);
-  color: rgba(36, 31, 25, 0.55);
+  background: rgba(20, 24, 30, 0.03);
+  color: rgba(20, 24, 30, 0.55);
   font: inherit;
   font-size: 11.5px;
   font-weight: 600;
@@ -4636,8 +4636,8 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .material-chip:hover {
-  border-color: rgba(36, 31, 25, 0.16);
-  color: rgba(36, 31, 25, 0.82);
+  border-color: rgba(20, 24, 30, 0.16);
+  color: rgba(20, 24, 30, 0.82);
 }
 
 .material-chip.active {
@@ -4651,7 +4651,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   width: 10px;
   height: 10px;
   border-radius: 3px;
-  box-shadow: inset 0 0 0 1px rgba(36, 31, 25, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(20, 24, 30, 0.22);
 }
 
 .format-grid {
@@ -4666,9 +4666,9 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: flex-start;
   gap: 3px;
   padding: 10px 12px;
-  border: 1px solid rgba(36, 31, 25, 0.08);
+  border: 1px solid rgba(20, 24, 30, 0.08);
   border-radius: 12px;
-  background: rgba(36, 31, 25, 0.03);
+  background: rgba(20, 24, 30, 0.03);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -4678,7 +4678,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .format-chip:hover {
-  border-color: rgba(36, 31, 25, 0.16);
+  border-color: rgba(20, 24, 30, 0.16);
 }
 
 .format-chip.active {
@@ -4693,7 +4693,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 .format-name {
   font-size: 12.5px;
   font-weight: 700;
-  color: rgba(36, 31, 25, 0.8);
+  color: rgba(20, 24, 30, 0.8);
 }
 
 .format-chip.active .format-name,
@@ -4704,7 +4704,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 .format-hint {
   font-size: 10.5px;
   line-height: 1.45;
-  color: rgba(36, 31, 25, 0.36);
+  color: rgba(20, 24, 30, 0.36);
 }
 
 .material-thickness {
@@ -4718,12 +4718,12 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: center;
   justify-content: space-between;
   font-size: 11px;
-  color: rgba(36, 31, 25, 0.5);
+  color: rgba(20, 24, 30, 0.5);
 }
 
 .material-thickness-head span:last-child {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: rgba(36, 31, 25, 0.300);
+  color: rgba(20, 24, 30, 0.300);
 }
 
 /* ---------- 机位快捷组 ---------- */
@@ -4732,7 +4732,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: center;
   gap: 4px;
   padding-left: 12px;
-  border-left: 1px solid rgba(36, 31, 25, 0.08);
+  border-left: 1px solid rgba(20, 24, 30, 0.08);
 }
 
 .tool-group-label {
@@ -4740,7 +4740,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   font-size: 9.5px;
   font-weight: 600;
   letter-spacing: 0.14em;
-  color: rgba(36, 31, 25, 0.26);
+  color: rgba(20, 24, 30, 0.26);
 }
 
 .tool-chip--compact {
@@ -4748,7 +4748,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .tool-chip--bg {
-  border-color: rgba(36, 31, 25, 0.100);
+  border-color: rgba(20, 24, 30, 0.100);
 }
 
 /* ---------- 弹层：导出 / AI 背景 ---------- */
@@ -4761,7 +4761,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(36, 31, 25, 0.28);
+  background: rgba(20, 24, 30, 0.28);
   backdrop-filter: blur(6px);
 }
 
@@ -4773,7 +4773,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   border: 1px solid var(--sf-line);
   border-radius: 20px;
   background: var(--sf-surface);
-  box-shadow: 0 24px 70px rgba(36, 31, 25, 0.16);
+  box-shadow: 0 24px 70px rgba(20, 24, 30, 0.16);
   overflow: hidden;
 }
 
@@ -4787,7 +4787,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   justify-content: space-between;
   gap: 12px;
   padding: 16px 18px 12px;
-  border-bottom: 1px solid rgba(36, 31, 25, 0.07);
+  border-bottom: 1px solid rgba(20, 24, 30, 0.07);
 }
 
 .modal-headings {
@@ -4800,7 +4800,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   font-size: 9.5px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: rgba(36, 31, 25, 0.279);
+  color: rgba(20, 24, 30, 0.279);
 }
 
 .modal-title {
@@ -4808,16 +4808,16 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   font-family: var(--font-family-display);
   font-size: 15px;
   font-weight: 600;
-  color: rgba(36, 31, 25, 0.94);
+  color: rgba(20, 24, 30, 0.94);
 }
 
 .modal-close {
   width: 28px;
   height: 28px;
-  border: 1px solid rgba(36, 31, 25, 0.1);
+  border: 1px solid rgba(20, 24, 30, 0.1);
   border-radius: 9px;
-  background: rgba(36, 31, 25, 0.04);
-  color: rgba(36, 31, 25, 0.6);
+  background: rgba(20, 24, 30, 0.04);
+  color: rgba(20, 24, 30, 0.6);
   font: inherit;
   font-size: 17px;
   line-height: 1;
@@ -4828,7 +4828,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 }
 
 .modal-close:hover {
-  border-color: rgba(36, 31, 25, 0.158);
+  border-color: rgba(20, 24, 30, 0.158);
   color: var(--sf-ink);
 }
 
@@ -4850,7 +4850,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: rgba(36, 31, 25, 0.52);
+  color: rgba(20, 24, 30, 0.52);
 }
 
 .color-row {
@@ -4864,7 +4864,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   width: 38px;
   height: 32px;
   padding: 2px;
-  border: 1px solid rgba(36, 31, 25, 0.12);
+  border: 1px solid rgba(20, 24, 30, 0.12);
   border-radius: 9px;
   background: transparent;
   cursor: pointer;
@@ -4873,7 +4873,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 .color-value {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11.5px;
-  color: rgba(36, 31, 25, 0.6);
+  color: rgba(20, 24, 30, 0.6);
 }
 
 .swatch-row {
@@ -4886,13 +4886,13 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid rgba(36, 31, 25, 0.18);
+  border: 1px solid rgba(20, 24, 30, 0.18);
   border-radius: 7px;
   cursor: pointer;
 }
 
 .swatch.active {
-  outline: 2px solid rgba(36, 31, 25, 0.300);
+  outline: 2px solid rgba(20, 24, 30, 0.300);
   outline-offset: 1px;
 }
 
@@ -4901,7 +4901,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
   align-items: center;
   gap: 8px;
   padding: 12px 18px 16px;
-  border-top: 1px solid rgba(36, 31, 25, 0.07);
+  border-top: 1px solid rgba(20, 24, 30, 0.07);
 }
 
 .modal-spacer {
@@ -4910,7 +4910,7 @@ function historyStatusText(status: Model3DHistoryEntry['status']): string {
 
 .bg-preview {
   position: relative;
-  border: 1px solid rgba(36, 31, 25, 0.1);
+  border: 1px solid rgba(20, 24, 30, 0.1);
   border-radius: 14px;
   background: var(--sf-surface-3);
   overflow: hidden;

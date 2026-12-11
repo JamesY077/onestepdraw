@@ -26,7 +26,7 @@ function paint() {
   drawPeaks(canvas, data.value, {
     offset: props.offset,
     span: props.span,
-    color: 'rgba(74, 74, 66, 0.42)',
+    color: 'rgba(69, 76, 87, 0.42)',
   })
 }
 

@@ -625,7 +625,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   /* 顶部留出与窗口边界的呼吸空间，不再贴着标题栏 */
   padding-top: 22px;
   border-bottom: 1px solid var(--sf-line-soft);
-  background: rgba(251, 251, 248, 0.94);
+  background: rgba(251, 251, 251, 0.94);
   backdrop-filter: blur(12px);
 }
 
@@ -884,17 +884,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 
 .tpl-card:hover {
   border-color: var(--sf-line-strong);
-  box-shadow: 0 8px 20px rgba(36, 31, 25, 0.06);
+  box-shadow: 0 8px 20px rgba(20, 24, 30, 0.06);
   transform: translateY(-1px);
 }
 
 .tpl-card.selected {
   border-color: var(--sf-ink);
-  box-shadow: 0 0 0 2px rgba(36, 31, 25, 0.08);
+  box-shadow: 0 0 0 2px rgba(20, 24, 30, 0.08);
 }
 
 .tpl-card.applied {
-  border-color: #d9a695;
+  border-color: #aec1ec;
 }
 
 .tpl-poster {
@@ -927,16 +927,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   justify-content: center;
   gap: 3px;
   background:
-    radial-gradient(circle at 22% 18%, rgba(180, 85, 58, 0.12), transparent 58%),
-    linear-gradient(135deg, #f7f4ef, #efeae3);
-  color: #8d8179;
+    radial-gradient(circle at 22% 18%, rgba(47, 111, 237, 0.12), transparent 58%),
+    linear-gradient(135deg, #f4f4f5, #eaebec);
+  color: #7b8491;
 }
 
 .tpl-poster-fallback em {
   padding: 1px 5px;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.72);
-  color: #8f5340;
+  color: #58616d;
   font-size: 10px;
   font-style: normal;
   font-weight: 700;
@@ -954,7 +954,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   bottom: 6px;
   padding: 2px 6px;
   border-radius: 999px;
-  background: rgba(36, 31, 25, 0.62);
+  background: rgba(20, 24, 30, 0.62);
   color: var(--sf-surface);
   font-size: 8.5px;
   font-weight: 550;
@@ -996,7 +996,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   left: 6px;
   top: 6px;
   padding: 2px 6px;
-  border: 1px solid rgba(36, 31, 25, 0.08);
+  border: 1px solid rgba(20, 24, 30, 0.08);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.88);
   color: var(--sf-ink-2);
@@ -1117,11 +1117,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 
 .tpl-group.selected {
   border-color: var(--sf-ink);
-  box-shadow: 0 0 0 2px rgba(36, 31, 25, 0.06);
+  box-shadow: 0 0 0 2px rgba(20, 24, 30, 0.06);
 }
 
 .tpl-group.applied {
-  border-color: #d9a695;
+  border-color: #aec1ec;
 }
 
 .tpl-group-cover {

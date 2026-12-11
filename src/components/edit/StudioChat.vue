@@ -676,7 +676,7 @@ defineExpose({ focusComposer })
 .sc-auto button.active {
   background: var(--sf-surface);
   color: var(--sf-ink);
-  box-shadow: 0 1px 2px rgba(36, 31, 25, 0.07);
+  box-shadow: 0 1px 2px rgba(20, 24, 30, 0.07);
 }
 
 .sc-auto button:last-child.active {
@@ -794,7 +794,7 @@ defineExpose({ focusComposer })
 .sc-selection {
   margin-bottom: 7px;
   padding: 6px 7px 7px;
-  border: 1px solid #f0e3dc;
+  border: 1px solid #e5e6e7;
   border-radius: 8px;
   background: var(--sf-terra-wash);
 }
@@ -837,7 +837,7 @@ defineExpose({ focusComposer })
 }
 
 .sc-selection-head button:hover {
-  border-color: #ecd9cf;
+  border-color: #eaedf6;
   color: var(--sf-terra-strong);
 }
 
@@ -858,7 +858,7 @@ defineExpose({ focusComposer })
   align-items: center;
   gap: 6px;
   padding: 4px 5px;
-  border: 1px solid #f0e5df;
+  border: 1px solid #e6e7e9;
   border-radius: 6px;
   background: var(--sf-surface);
 }
@@ -879,7 +879,7 @@ defineExpose({ focusComposer })
   height: 20px;
   flex: none;
   border-radius: 3px;
-  background: #f2ece7;
+  background: #ededee;
   color: var(--sf-ink-3);
   font-size: 8.5px;
   object-fit: cover;
@@ -905,7 +905,7 @@ defineExpose({ focusComposer })
 
 .sc-queue-copy strong {
   overflow: hidden;
-  color: #3d2b23;
+  color: #2d323a;
   font-size: 9.5px;
   font-weight: 600;
   text-overflow: ellipsis;
@@ -944,7 +944,7 @@ defineExpose({ focusComposer })
 }
 
 .sc-queue-remove:hover {
-  background: #f7ece6;
+  background: #ebeef4;
   color: var(--sf-terra-strong);
 }
 
@@ -975,7 +975,7 @@ defineExpose({ focusComposer })
   max-width: 168px;
   height: 24px;
   padding: 0 5px 0 3px;
-  border: 1px solid #eadfd8;
+  border: 1px solid #e0e1e3;
   border-radius: 5px;
   background: var(--sf-surface);
 }
@@ -986,7 +986,7 @@ defineExpose({ focusComposer })
   height: 18px;
   flex: none;
   border-radius: 3px;
-  background: #f2ece7;
+  background: #ededee;
   object-fit: cover;
 }
 
@@ -1015,12 +1015,12 @@ defineExpose({ focusComposer })
 }
 
 .sc-selection-chip.is-element {
-  border-color: #e3d4c9;
+  border-color: #d5d7da;
   background: var(--sf-terra-wash);
 }
 
 .sc-selection-chip.is-track {
-  border-color: #d9d2c7;
+  border-color: #d1d3d6;
   background: var(--sf-surface-2);
 }
 
@@ -1068,7 +1068,7 @@ defineExpose({ focusComposer })
 .sc-preview {
   margin-top: 4px;
   padding: 6px 7px;
-  border: 1px solid #f0e5df;
+  border: 1px solid #e6e7e9;
   border-radius: 6px;
   background: var(--sf-surface);
 }
@@ -1102,7 +1102,7 @@ defineExpose({ focusComposer })
   gap: 2px;
   margin: 3px 0 0 9px;
   padding: 0 0 0 7px;
-  border-left: 1px solid #ead9cc;
+  border-left: 1px solid #dbdcde;
   list-style: none;
 }
 
@@ -1129,7 +1129,7 @@ defineExpose({ focusComposer })
 
 .sc-preview-element-copy strong {
   overflow: hidden;
-  color: #3d2b23;
+  color: #2d323a;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1164,7 +1164,7 @@ defineExpose({ focusComposer })
   padding: 5px 6px;
   overflow: auto;
   border-radius: 4px;
-  background: rgba(38, 28, 22, 0.05);
+  background: rgba(20, 24, 30, 0.05);
   color: var(--sf-ink-3);
   font-size: 8.5px;
   line-height: 1.45;
@@ -1176,7 +1176,7 @@ defineExpose({ focusComposer })
   flex: none;
   max-width: 42%;
   overflow: hidden;
-  color: #3d2b23;
+  color: #2d323a;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1203,7 +1203,7 @@ defineExpose({ focusComposer })
 
 .sc-preview-draft {
   margin: 5px 0 0;
-  color: #4a3b33;
+  color: #3a414b;
   font-size: 9.5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -1236,8 +1236,8 @@ defineExpose({ focusComposer })
   padding: 5px 6px;
   overflow: auto;
   border-radius: 5px;
-  background: #fbf7f4;
-  color: #7b6a61;
+  background: #f8f8f8;
+  color: #656f7c;
   font-family: inherit;
   font-size: 8.5px;
   line-height: 1.55;

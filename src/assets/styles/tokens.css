@@ -1,7 +1,9 @@
 /* =========================================================================
  * Stepframe Design Tokens
- * 一套「纸感工作台」：暖纸底、墨色文字、赤陶强调色。
+ * 一套「冷调工作台」：浅灰白底、石墨文字、少量蓝色强调。
  * 所有新组件只从这里取值；旧组件通过 global.css 的别名逐步迁移。
+ * 变量名 --sf-terra / --sf-paper 是历史命名（原先是赤陶与暖纸），
+ * 现在承载蓝色强调与冷灰底，保留旧名是为了不改动全站引用。
  * ========================================================================= */
 
 :root {
@@ -37,42 +39,42 @@
   --sf-control-md: 38px;
   --sf-control-touch: 44px;
 
-  --sf-focus-ring: 0 0 0 3px rgba(180, 85, 58, 0.14);
+  --sf-focus-ring: 0 0 0 3px rgba(47, 111, 237, 0.16);
 
   /* ---------- 色彩 ---------- */
-  --sf-paper: #f5f0e7;
-  --sf-paper-2: #faf6ee;
-  --sf-paper-3: #efe8dc;
-  --sf-paper-4: #e7dfd1;
+  --sf-paper: #f3f5f8;
+  --sf-paper-2: #f7f9fb;
+  --sf-paper-3: #eceff3;
+  --sf-paper-4: #e2e7ed;
 
-  --sf-surface: #fffdf8;
-  --sf-surface-2: #fbf7ef;
-  --sf-surface-3: #f6f1e7;
-  --sf-surface-inverse: #211d18;
+  --sf-surface: #ffffff;
+  --sf-surface-2: #f8fafc;
+  --sf-surface-3: #f1f4f8;
+  --sf-surface-inverse: #12161c;
 
-  --sf-ink: #241f19;
-  --sf-ink-2: #655b4e;
-  --sf-ink-3: #817565;
-  --sf-ink-4: #998a78;
+  --sf-ink: #14181e;
+  --sf-ink-2: #47505b;
+  --sf-ink-3: #6a7480;
+  --sf-ink-4: #8d96a1;
 
-  --sf-line: #e2d9cb;
-  --sf-line-soft: #ece4d7;
-  --sf-line-strong: #cfc3b2;
+  --sf-line: #dde3ea;
+  --sf-line-soft: #e8edf2;
+  --sf-line-strong: #c6cfd9;
 
-  --sf-terra: #b4553a;
-  --sf-terra-strong: #96422b;
-  --sf-terra-soft: #f2ded3;
-  --sf-terra-wash: #fbf1ea;
+  --sf-terra: #2f6fed;
+  --sf-terra-strong: #1f55c8;
+  --sf-terra-soft: #dbe6fc;
+  --sf-terra-wash: #f1f5fe;
 
-  --sf-olive: #5c6247;
-  --sf-olive-soft: #ecefe1;
-  --sf-amber: #b98532;
-  --sf-amber-soft: #f8edd7;
+  --sf-olive: #4f5b6e;
+  --sf-olive-soft: #e9edf3;
+  --sf-amber: #b07d2b;
+  --sf-amber-soft: #f7eedb;
 
-  --sf-success: #3f7a56;
-  --sf-success-soft: #edf5ee;
-  --sf-danger: #a04444;
-  --sf-danger-soft: #fbefee;
+  --sf-success: #2f7d5b;
+  --sf-success-soft: #eaf5f0;
+  --sf-danger: #b4453f;
+  --sf-danger-soft: #fbeeed;
 
   /* ---------- 圆角 ---------- */
   --sf-r-xs: 8px;
@@ -83,11 +85,11 @@
   --sf-r-pill: 999px;
 
   /* ---------- 阴影 ---------- */
-  --sf-shadow-xs: 0 1px 2px rgba(50, 38, 25, 0.05);
-  --sf-shadow-sm: 0 6px 18px -8px rgba(50, 38, 25, 0.14);
-  --sf-shadow-md: 0 18px 40px -20px rgba(50, 38, 25, 0.22), 0 2px 6px rgba(50, 38, 25, 0.04);
-  --sf-shadow-lg: 0 32px 80px -32px rgba(50, 38, 25, 0.28);
-  --sf-shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --sf-shadow-xs: 0 1px 2px rgba(15, 23, 36, 0.05);
+  --sf-shadow-sm: 0 6px 18px -8px rgba(15, 23, 36, 0.13);
+  --sf-shadow-md: 0 18px 40px -20px rgba(15, 23, 36, 0.2), 0 2px 6px rgba(15, 23, 36, 0.04);
+  --sf-shadow-lg: 0 32px 80px -32px rgba(15, 23, 36, 0.26);
+  --sf-shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.6);
 
   /* ---------- 动效 ---------- */
   --sf-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -142,12 +144,12 @@
   --color-theme-gradient-hover: var(--sf-surface-3);
   --color-theme-gradient-active: var(--sf-paper-3);
   --color-action-bg: var(--sf-ink);
-  --color-action-bg-hover: #35302a;
-  --color-action-bg-active: #14110d;
+  --color-action-bg-hover: #1f2630;
+  --color-action-bg-active: #0d1015;
   --color-action-border: var(--sf-ink);
   --color-action-text: var(--sf-surface);
   --color-danger-bg: var(--sf-danger-soft);
-  --color-danger-border: #efd9d6;
+  --color-danger-border: #f0d5d2;
   --color-danger-text: var(--sf-danger);
 
   --radius-xs: var(--sf-r-xs);

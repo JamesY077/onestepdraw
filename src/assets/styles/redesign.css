@@ -16,10 +16,10 @@ html {
 body {
   background-color: var(--sf-paper);
   background-image:
-    radial-gradient(1200px 640px at 8% -12%, rgba(180, 85, 58, 0.09), transparent 62%),
+    radial-gradient(1200px 640px at 8% -12%, rgba(47, 111, 237, 0.09), transparent 62%),
     radial-gradient(1000px 560px at 96% -4%, rgba(92, 98, 71, 0.08), transparent 58%),
-    linear-gradient(180deg, rgba(255, 253, 248, 0.55), rgba(245, 240, 231, 0) 46%),
-    radial-gradient(rgba(36, 31, 25, 0.05) 0.5px, transparent 0.5px);
+    linear-gradient(180deg, rgba(255, 253, 248, 0.55), rgba(240, 241, 241, 0) 46%),
+    radial-gradient(rgba(20, 24, 30, 0.05) 0.5px, transparent 0.5px);
   background-size: auto, auto, auto, 22px 22px;
   background-attachment: fixed;
   color: var(--sf-ink);
@@ -32,12 +32,12 @@ body {
 }
 
 ::selection {
-  background: rgba(180, 85, 58, 0.22);
+  background: rgba(47, 111, 237, 0.22);
   color: var(--sf-ink);
 }
 
 :focus-visible {
-  outline: 2px solid rgba(180, 85, 58, 0.55);
+  outline: 2px solid rgba(47, 111, 237, 0.55);
   outline-offset: 2px;
 }
 
@@ -53,18 +53,18 @@ body {
 ::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
   border-radius: 999px;
-  background: rgba(36, 31, 25, 0.16);
+  background: rgba(20, 24, 30, 0.16);
   background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(36, 31, 25, 0.3);
+  background: rgba(20, 24, 30, 0.3);
   background-clip: content-box;
 }
 
 html {
   scrollbar-width: thin;
-  scrollbar-color: rgba(36, 31, 25, 0.2) transparent;
+  scrollbar-color: rgba(20, 24, 30, 0.2) transparent;
 }
 
 /* ---------- 排版 ---------- */

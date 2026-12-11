@@ -117,17 +117,17 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
   padding: 5px 10px;
   font-size: 12px;
   line-height: 1;
-  color: rgba(36, 31, 25, 0.66);
-  background: rgba(36, 31, 25, 0.06);
-  border: 1px solid rgba(36, 31, 25, 0.12);
+  color: rgba(20, 24, 30, 0.66);
+  background: rgba(20, 24, 30, 0.06);
+  border: 1px solid rgba(20, 24, 30, 0.12);
   border-radius: 999px;
   cursor: pointer;
   transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
 .camera-guide-trigger:hover {
-  color: rgba(36, 31, 25, 0.92);
+  color: rgba(20, 24, 30, 0.92);
   border-color: var(--sf-line-strong);
-  background: rgba(36, 31, 25, 0.10);
+  background: rgba(20, 24, 30, 0.10);
 }
 .camera-guide-trigger.compact {
   padding: 4px 8px;
@@ -145,7 +145,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
   background: var(--sf-surface);
   border: 1px solid var(--sf-line);
   border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(36, 31, 25, 0.12);
+  box-shadow: 0 12px 32px rgba(20, 24, 30, 0.12);
   text-align: left;
 }
 
@@ -157,29 +157,29 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
 }
 .camera-guide-head strong {
   font-size: 13px;
-  color: rgba(36, 31, 25, 0.92);
+  color: rgba(20, 24, 30, 0.92);
 }
 .camera-guide-close {
   width: 20px;
   height: 20px;
   line-height: 18px;
   font-size: 16px;
-  color: rgba(36, 31, 25, 0.55);
+  color: rgba(20, 24, 30, 0.55);
   background: transparent;
   border: none;
   border-radius: 6px;
   cursor: pointer;
 }
 .camera-guide-close:hover {
-  background: rgba(36, 31, 25, 0.08);
-  color: rgba(36, 31, 25, 0.9);
+  background: rgba(20, 24, 30, 0.08);
+  color: rgba(20, 24, 30, 0.9);
 }
 
 .camera-guide-desc {
   margin: 0 0 10px;
   font-size: 11.5px;
   line-height: 1.6;
-  color: rgba(36, 31, 25, 0.66);
+  color: rgba(20, 24, 30, 0.66);
 }
 .camera-guide-desc b {
   color: var(--sf-ink);
@@ -199,7 +199,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
 .camera-guide-group-title {
   flex: 0 0 52px;
   font-size: 11px;
-  color: rgba(36, 31, 25, 0.45);
+  color: rgba(20, 24, 30, 0.45);
 }
 .camera-guide-tags {
   display: flex;
@@ -227,15 +227,15 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
   padding-left: 16px;
   font-size: 11px;
   line-height: 1.7;
-  color: rgba(36, 31, 25, 0.66);
+  color: rgba(20, 24, 30, 0.66);
 }
 .camera-guide-tips b {
-  color: rgba(36, 31, 25, 0.92);
+  color: rgba(20, 24, 30, 0.92);
 }
 .camera-guide-tips code {
   padding: 0 3px;
   font-size: 10.5px;
-  background: rgba(36, 31, 25, 0.08);
+  background: rgba(20, 24, 30, 0.08);
   border-radius: 4px;
 }
 
@@ -251,7 +251,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
 }
 .camera-guide-example-label {
   font-size: 10.5px;
-  color: rgba(36, 31, 25, 0.45);
+  color: rgba(20, 24, 30, 0.45);
 }
 .camera-guide-example code {
   flex: 1 1 100%;

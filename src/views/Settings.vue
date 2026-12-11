@@ -765,7 +765,7 @@ function resetTranslationModel() {
   overscroll-behavior: contain;
   padding: 0 24px 48px;
   color: var(--sf-ink);
-  background: #fbfbf9;
+  background: #fbfbfb;
 }
 
 @media (min-width: 901px) {
@@ -853,7 +853,7 @@ function resetTranslationModel() {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #b6b6ae;
+  background: #b2b6bc;
 }
 
 .status-pill.ok i {
@@ -912,7 +912,7 @@ function resetTranslationModel() {
 }
 
 .nav-item:hover {
-  background: #f1f1ec;
+  background: #f0f1f2;
   color: var(--sf-ink);
 }
 
@@ -945,7 +945,7 @@ function resetTranslationModel() {
 .panel {
   scroll-margin-top: 20px;
   padding: 24px 26px;
-  border: 1px solid #eaeae3;
+  border: 1px solid #e9eaeb;
   border-radius: 18px;
   background: var(--sf-surface);
 }
@@ -1176,8 +1176,8 @@ label {
 .text-input:focus,
 .text-area:focus {
   outline: none;
-  border-color: #b9b9b0;
-  box-shadow: 0 0 0 3px rgba(36, 31, 25, 0.05);
+  border-color: #b5b9bf;
+  box-shadow: 0 0 0 3px rgba(20, 24, 30, 0.05);
 }
 
 .field-hint {
@@ -1250,7 +1250,7 @@ label {
   height: 18px;
   border-radius: 50%;
   background: var(--sf-surface);
-  box-shadow: 0 1px 2px rgba(36, 31, 25, 0.18);
+  box-shadow: 0 1px 2px rgba(20, 24, 30, 0.18);
   transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -1409,7 +1409,7 @@ label {
 
 .danger-block p {
   margin: 4px 0 0;
-  color: #9a8b88;
+  color: #878f9b;
   font-size: 11.5px;
   line-height: 1.6;
 }
@@ -1424,17 +1424,17 @@ label {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(36, 31, 25, 0.26);
+  background: rgba(20, 24, 30, 0.26);
   backdrop-filter: blur(6px);
 }
 
 .modal {
   width: min(100%, 520px);
   padding: 26px;
-  border: 1px solid #eaeae3;
+  border: 1px solid #e9eaeb;
   border-radius: 20px;
   background: var(--sf-surface);
-  box-shadow: 0 24px 80px rgba(36, 31, 25, 0.14);
+  box-shadow: 0 24px 80px rgba(20, 24, 30, 0.14);
 }
 
 .modal h3 {
@@ -1662,8 +1662,8 @@ label {
 }
 
 .engine-row.selected {
-  border-color: #d7d7cd;
-  background: #fbfbf7;
+  border-color: #d5d7da;
+  background: #fbfbfb;
 }
 
 .builtin-row {
@@ -1683,7 +1683,7 @@ label {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #262622;
+  color: #252a31;
   font-size: 12.8px;
   font-weight: 600;
 }
@@ -1743,7 +1743,7 @@ label {
 .engine-path {
   overflow: hidden;
   max-width: 420px;
-  color: #aaaaa1;
+  color: #a5aab2;
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1793,9 +1793,9 @@ label {
 .install-command {
   overflow-x: auto;
   padding: 5px 8px;
-  border: 1px solid #ecece5;
+  border: 1px solid #ebeced;
   border-radius: 6px;
-  background: #f7f7f2;
+  background: #f6f7f7;
   color: #55554d;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 10.5px;

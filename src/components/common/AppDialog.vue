@@ -121,7 +121,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(20, 20, 18, 0.28);
+  background: rgba(25, 29, 33, 0.28);
   backdrop-filter: blur(3px);
 }
 
@@ -132,8 +132,8 @@ onBeforeUnmount(() => {
   border-radius: 16px;
   background: var(--sf-surface);
   box-shadow:
-    0 1px 2px rgba(36, 31, 25, 0.04),
-    0 24px 70px rgba(36, 31, 25, 0.18);
+    0 1px 2px rgba(20, 24, 30, 0.04),
+    0 24px 70px rgba(20, 24, 30, 0.18);
 }
 
 .dlg-title {
@@ -207,12 +207,12 @@ onBeforeUnmount(() => {
 
 .dlg-confirm:focus-visible,
 .dlg-cancel:focus-visible {
-  outline: 2px solid rgba(36, 31, 25, 0.18);
+  outline: 2px solid rgba(20, 24, 30, 0.18);
   outline-offset: 2px;
 }
 
 .dlg-confirm.danger:focus-visible {
-  outline-color: rgba(180, 71, 47, 0.35);
+  outline-color: rgba(28, 87, 226, 0.35);
 }
 
 .app-dialog-enter-active,

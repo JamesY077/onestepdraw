@@ -130,7 +130,7 @@ function createAndAdd() {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(20, 20, 18, 0.28);
+  background: rgba(25, 29, 33, 0.28);
   backdrop-filter: blur(3px);
 }
 
@@ -142,7 +142,7 @@ function createAndAdd() {
   border: 1px solid var(--sf-line-soft);
   border-radius: 16px;
   background: var(--sf-surface);
-  box-shadow: 0 24px 70px rgba(36, 31, 25, 0.18);
+  box-shadow: 0 24px 70px rgba(20, 24, 30, 0.18);
   overflow: hidden;
 }
 
@@ -296,7 +296,7 @@ function createAndAdd() {
   height: 7px;
   flex: none;
   border-radius: 50%;
-  background: #d6d6ca;
+  background: #d4d6d9;
 }
 
 .project-row.is-last .project-dot {
@@ -352,7 +352,7 @@ function createAndAdd() {
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 18px;
-  border-top: 1px solid #f1f1eb;
+  border-top: 1px solid #f0f1f2;
 }
 
 .inbox-done {

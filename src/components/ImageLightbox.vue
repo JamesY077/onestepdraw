@@ -175,7 +175,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   max-height: 100%;
   border-radius: 10px;
   object-fit: contain;
-  box-shadow: 0 18px 50px rgba(36, 31, 25, 0.14);
+  box-shadow: 0 18px 50px rgba(20, 24, 30, 0.14);
 }
 
 .lightbox-nav {

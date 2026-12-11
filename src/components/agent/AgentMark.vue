@@ -67,7 +67,7 @@ const boxStyle = computed(() => ({
 
 .agent-mark.has-image {
   background: var(--sf-surface);
-  box-shadow: inset 0 0 0 1px rgba(36, 31, 25, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(20, 24, 30, 0.08);
 }
 
 .agent-mark.is-builtin {

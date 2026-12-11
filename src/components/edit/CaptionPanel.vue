@@ -59,20 +59,20 @@ function updateNumber(cue: CaptionCue, field: 'start' | 'duration', event: Event
 
 <style scoped>
 .captions { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; gap: 9px; padding: 8px; scrollbar-width: thin; }
-.caption-create { padding: 9px; border: 1px solid #eadfd7; border-radius: 9px; background: #fffaf7; }
-.caption-create textarea, .caption-cue textarea { box-sizing: border-box; width: 100%; min-width: 0; resize: vertical; border: 0; outline: none; background: transparent; color: #40352f; font-family: inherit; font-size: 11px; line-height: 1.6; }
+.caption-create { padding: 9px; border: 1px solid #e0e1e3; border-radius: 9px; background: #fbfbfb; }
+.caption-create textarea, .caption-cue textarea { box-sizing: border-box; width: 100%; min-width: 0; resize: vertical; border: 0; outline: none; background: transparent; color: #343b43; font-family: inherit; font-size: 11px; line-height: 1.6; }
 .caption-create-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; }
-.caption-create-meta span { color: #a3948a; font-size: 8.5px; }
-.caption-create-meta button { flex: none; padding: 5px 8px; border: 0; border-radius: 6px; background: #b45f3c; color: #fff; font-size: 9.5px; cursor: pointer; }
+.caption-create-meta span { color: #9098a2; font-size: 8.5px; }
+.caption-create-meta button { flex: none; padding: 5px 8px; border: 0; border-radius: 6px; background: #2f6fed; color: #fff; font-size: 9.5px; cursor: pointer; }
 .caption-create-meta button:disabled { opacity: 0.45; }
-.caption-empty { margin: 3px 2px; color: #a3948a; font-size: 10px; line-height: 1.7; }
-.caption-cue { padding: 8px; border: 1px solid #eee5df; border-radius: 9px; background: #fff; }
-.caption-cue.active { border-color: #c98e73; box-shadow: 0 0 0 2px rgba(180, 95, 60, 0.07); }
-.caption-cue header { display: flex; align-items: center; gap: 6px; color: #9d8e84; font-size: 9px; }
-.caption-index { width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: #f4ece6; color: #9c4f31; font-size: 9px; cursor: pointer; }
-.caption-delete { margin-left: auto; padding: 0 3px; border: 0; background: transparent; color: #b2a39a; font-size: 15px; cursor: pointer; }
-.caption-cue textarea { margin: 5px 0; padding: 4px 0; border-top: 1px solid #f5f0ec; border-bottom: 1px solid #f5f0ec; }
+.caption-empty { margin: 3px 2px; color: #9098a2; font-size: 10px; line-height: 1.7; }
+.caption-cue { padding: 8px; border: 1px solid #e6e7e8; border-radius: 9px; background: #fff; }
+.caption-cue.active { border-color: #7699ec; box-shadow: 0 0 0 2px rgba(40, 97, 228, 0.07); }
+.caption-cue header { display: flex; align-items: center; gap: 6px; color: #8a929d; font-size: 9px; }
+.caption-index { width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: #edeeef; color: #1f55c8; font-size: 9px; cursor: pointer; }
+.caption-delete { margin-left: auto; padding: 0 3px; border: 0; background: transparent; color: #a1a7af; font-size: 15px; cursor: pointer; }
+.caption-cue textarea { margin: 5px 0; padding: 4px 0; border-top: 1px solid #f0f1f2; border-bottom: 1px solid #f0f1f2; }
 .caption-times { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.caption-times label { display: flex; min-width: 0; align-items: center; gap: 4px; color: #aa9b91; font-size: 8.5px; }
-.caption-times input { flex: 1 1 0; width: auto; min-width: 0; height: 23px; padding: 0 5px; border: 1px solid #eee4dd; border-radius: 5px; color: #5d4d43; font-size: 9px; }
+.caption-times label { display: flex; min-width: 0; align-items: center; gap: 4px; color: #989fa8; font-size: 8.5px; }
+.caption-times input { flex: 1 1 0; width: auto; min-width: 0; height: 23px; padding: 0 5px; border: 1px solid #e5e6e8; border-radius: 5px; color: #4a525e; font-size: 9px; }
 </style>

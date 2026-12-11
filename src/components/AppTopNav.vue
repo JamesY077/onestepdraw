@@ -53,37 +53,37 @@ const items: NavItem[] = [
   {
     path: '/chat',
     label: '对话',
-    color: '#241f19',
+    color: '#14181e',
     icon: svg('<path d="M4.5 5.8h15v10.4h-8.1L7 20.2v-4H4.5z" />'),
   },
   {
     path: '/edit',
     label: '剪辑',
-    color: '#b4553a',
+    color: '#2f6fed',
     icon: svg('<rect x="3.4" y="5" width="17.2" height="14" rx="2.6" /><path d="M3.6 9.4h16.8M8.2 5.2v4.2M14.4 5.2v4.2" />'),
   },
   {
     path: '/skill',
     label: 'Skill',
-    color: '#8a6a2f',
+    color: '#5a6bd8',
     icon: svg('<path d="M12 3.6l1.9 4.4 4.7.5-3.5 3.2.9 4.7-4-2.4-4 2.4.9-4.7L5.4 8.5l4.7-.5z" />'),
   },
   {
     path: '/image',
     label: '图片',
-    color: '#5c6247',
+    color: '#2f8a8f',
     icon: svg('<rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2.8" /><path d="M3.8 15.6 8.6 11l3.4 3 2.8-2.4 5.4 4.1" /><circle cx="8.6" cy="8.6" r="1.5" />'),
   },
   {
     path: '/video',
     label: '视频',
-    color: '#7a4a6b',
+    color: '#7a5cc2',
     icon: svg('<rect x="3.2" y="5.4" width="13" height="13.2" rx="2.6" /><path d="M16.4 10.4 21 7.6v8.8l-4.6-2.8z" />'),
   },
   {
     path: '/voice',
     label: '配音',
-    color: '#3f6b5a',
+    color: '#2f8f6b',
     icon: svg('<rect x="9" y="3.2" width="6" height="11" rx="3" /><path d="M5.6 11.4a6.4 6.4 0 0 0 12.8 0M12 17.8v3" />'),
   },
   {
@@ -95,13 +95,13 @@ const items: NavItem[] = [
   {
     path: '/templates',
     label: '模板库',
-    color: '#a05a2c',
+    color: '#4c7fd9',
     icon: svg('<rect x="3.4" y="4.4" width="7.2" height="7.2" rx="2" /><rect x="13.4" y="4.4" width="7.2" height="7.2" rx="2" /><rect x="3.4" y="14.4" width="7.2" height="5.2" rx="2" /><rect x="13.4" y="14.4" width="7.2" height="5.2" rx="2" />'),
   },
   {
     path: '/settings',
     label: '设置',
-    color: '#6b6154',
+    color: '#6a7480',
     icon: svg('<circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.11a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.11A1.7 1.7 0 0 0 4.67 8.9a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.11A1.7 1.7 0 0 0 15.1 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.11a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.11a1.7 1.7 0 0 0-1.49.86z" />'),
   },
 ]
@@ -199,7 +199,7 @@ function go(item: NavItem) {
 }
 
 .nav-tab:hover {
-  background: rgba(36, 31, 25, 0.05);
+  background: rgba(20, 24, 30, 0.05);
   color: var(--sf-ink);
 }
 
