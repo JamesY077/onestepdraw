@@ -18,13 +18,27 @@
           :key="item.path"
           type="button"
           class="nav-tab"
-          :class="{ active: isActive(item) }"
+          :class="{ active: isActive(item), locked: isLocked(item) }"
           :style="{ '--tab-accent': item.color }"
           :aria-current="isActive(item) ? 'page' : undefined"
+          :title="isLocked(item) ? '登录后可用' : item.label"
           @click="go(item)"
         >
           <span class="nav-tab__icon" aria-hidden="true" v-html="item.icon" />
           <span class="nav-tab__label">{{ item.label }}</span>
+          <svg
+            v-if="isLocked(item)"
+            class="nav-tab__lock"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <rect x="5" y="10.5" width="14" height="9.5" rx="2.4" />
+            <path d="M8.4 10.5V7.8a3.6 3.6 0 0 1 7.2 0v2.7" />
+          </svg>
         </button>
       </nav>
     </GlassSurface>
@@ -32,11 +46,18 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GlassSurface from '@/components/bits/GlassSurface.vue'
+import { useApiStore } from '@/stores/apiStore'
 
 const router = useRouter()
 const route = useRoute()
+const apiStore = useApiStore()
+
+/** 未登录时只开放对话、剪辑、模板库与设置；其余入口显示锁标记。 */
+const lockedPaths = new Set(['/skill', '/image', '/video', '/voice', '/model3d'])
+const lockedArea = computed(() => !apiStore.isConnected)
 
 interface NavItem {
   path: string
@@ -105,6 +126,10 @@ const items: NavItem[] = [
     icon: svg('<circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.11a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.11A1.7 1.7 0 0 0 4.67 8.9a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.11A1.7 1.7 0 0 0 15.1 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.11a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.11a1.7 1.7 0 0 0-1.49.86z" />'),
   },
 ]
+
+function isLocked(item: NavItem): boolean {
+  return lockedArea.value && lockedPaths.has(item.path)
+}
 
 function isActive(item: NavItem): boolean {
   if (item.path === '/chat') return route.path.startsWith('/chat')
