@@ -190,7 +190,7 @@ const reason = computed(() => (typeof route.query.reason === 'string' ? route.qu
 const reasonNote = computed(() => {
   if (reason.value === 'agent') return '使用 Stepframe Agent 需要先登录账号。'
   if (reason.value === 'media') return '生成图片或视频需要先登录账号。'
-  if (reason.value === 'locked') return '这个功能区需要登录后才能使用。'
+  if (reason.value === 'locked') return '登录后就会回到刚才的页面。'
   if (reason.value === 'expired' || route.query.expired) return '登录已过期，请重新验证 API Key。'
   return ''
 })
