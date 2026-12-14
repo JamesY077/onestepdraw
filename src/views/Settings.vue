@@ -102,12 +102,6 @@
                 <span class="detail-label">阶段</span>
                 <span class="detail-value">测试版（BETA），功能与模型随时调整</span>
               </div>
-              <div class="detail-row">
-                <span class="detail-label">仓库</span>
-                <a class="detail-value text-link" :href="repoUrl" target="_blank" rel="noopener">
-                  {{ repoUrlLabel }}
-                </a>
-              </div>
             </div>
 
             <div class="danger-block">
@@ -822,10 +816,7 @@ function setupSectionObserver() {
   })
 }
 
-/* ---------------------------------- 仓库与复制 ---------------------------------- */
-
-const repoUrl = 'https://github.com/JamesY077/onestepdraw'
-const repoUrlLabel = 'github.com/JamesY077/onestepdraw'
+/* ---------------------------------- 复制 ---------------------------------- */
 
 async function copyText(text: string) {
   try {
