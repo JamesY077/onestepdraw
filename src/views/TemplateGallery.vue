@@ -21,11 +21,6 @@
             effect="rise"
             trigger="load"
           />
-          <p>
-            {{ BUILTIN_TEMPLATES.length }} 种风格
-            <template v-if="stillCount"> · {{ stillCount }} 张静帧</template>
-            <template v-if="generatedCount"> · {{ generatedCount }} 张 AI 示例</template>
-          </p>
         </div>
         <label v-if="templateStore.tab === 'builtin'" class="tpl-search tpl-search--head">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
@@ -51,17 +46,32 @@
           @click="switchTab('builtin')"
         >
           精选模板
-          <span class="tpl-count">{{ BUILTIN_TEMPLATES.length }}</span>
+          <span class="tpl-count">{{ accessibleTemplates.length }}</span>
         </button>
         <button
           type="button"
           role="tab"
           :aria-selected="templateStore.tab === 'motion'"
-          :class="{ active: templateStore.tab === 'motion' }"
+          :class="{ active: templateStore.tab === 'motion', locked: motionLocked }"
+          :disabled="motionLocked"
+          :title="motionLocked ? '登录后可用' : undefined"
           @click="switchTab('motion')"
         >
           动效模板库
           <span class="tpl-count">{{ motionCount }}</span>
+          <svg
+            v-if="motionLocked"
+            class="tpl-tab-lock"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <rect x="5" y="10.5" width="14" height="9.5" rx="2.4" />
+            <path d="M8.4 10.5V7.8a3.6 3.6 0 0 1 7.2 0v2.7" />
+          </svg>
         </button>
         <button
           type="button"
@@ -79,15 +89,21 @@
     <div v-if="templateStore.tab === 'builtin'" class="tpl-body">
       <div class="tpl-filters">
         <div class="tpl-categories" role="group" aria-label="模板分类">
-          <button type="button" :class="{ active: category === 'all' }" @click="category = 'all'">
+          <button
+            type="button"
+            :class="{ active: category === 'all' }"
+            @click="category = 'all'"
+          >
             全部
-            <span class="tpl-count">{{ BUILTIN_TEMPLATES.length }}</span>
+            <span class="tpl-count">{{ accessibleTemplates.length }}</span>
           </button>
           <button
             v-for="item in TEMPLATE_CATEGORIES"
             :key="item.id"
             type="button"
-            :class="{ active: category === item.label }"
+            :class="{ active: category === item.label, locked: isCategoryLocked(item.label) }"
+            :disabled="isCategoryLocked(item.label)"
+            :title="isCategoryLocked(item.label) ? '登录后可用' : undefined"
             @click="category = item.label"
           >
             {{ item.label }}
@@ -144,6 +160,20 @@
       <p v-if="!filteredTemplates.length" class="tpl-empty">
         没有匹配「{{ query }}」的模板，换个关键词试试。
       </p>
+
+      <div v-if="guestLimited" class="tpl-locked">
+        <span class="tpl-locked-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <rect x="5" y="10.5" width="14" height="9.5" rx="2.4" />
+            <path d="M8.4 10.5V7.8a3.6 3.6 0 0 1 7.2 0v2.7" />
+          </svg>
+        </span>
+        <span class="tpl-locked-copy">
+          <strong>登录后解锁全部 {{ BUILTIN_TEMPLATES.length }} 个精选模板</strong>
+          <small>未登录可先试用前 {{ GUEST_TEMPLATE_LIMIT }} 个，动效模板库登录后开放。</small>
+        </span>
+        <button type="button" class="tpl-locked-action" @click="goLogin">登录继续</button>
+      </div>
 
     </div>
 
@@ -308,7 +338,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppTopNav from '@/components/AppTopNav.vue'
 import TextReveal from '@/components/ui/TextReveal.vue'
@@ -317,6 +347,8 @@ import { useChatModeStore } from '@/stores/chatModeStore'
 import MotionTemplateZone from '@/components/template/MotionTemplateZone.vue'
 import { MOTION_TEMPLATES } from '@/features/template/motionTemplateCatalog'
 import { confirmDialog } from '@/features/ui/dialog'
+import { useApiStore } from '@/stores/apiStore'
+import { openLoginPage } from '@/features/auth/access'
 import {
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
@@ -336,9 +368,20 @@ import type { AgentAttachment } from '@/types/agent'
 import type { BuiltinTemplate, UserTemplateGroup } from '@/features/template/types'
 
 const templateStore = useTemplateStore()
+const apiStore = useApiStore()
 const chatMode = useChatModeStore()
 const router = useRouter()
 const route = useRoute()
+
+/** 未登录只开放前 20 个精选模板，动效模板库整体锁定。 */
+const GUEST_TEMPLATE_LIMIT = 20
+const guestLimited = computed(
+  () => !apiStore.isConnected && BUILTIN_TEMPLATES.length > GUEST_TEMPLATE_LIMIT,
+)
+const accessibleTemplates = computed(() =>
+  apiStore.isConnected ? BUILTIN_TEMPLATES : BUILTIN_TEMPLATES.slice(0, GUEST_TEMPLATE_LIMIT),
+)
+const motionLocked = computed(() => !apiStore.isConnected)
 
 const query = ref('')
 const category = ref('all')
@@ -353,12 +396,9 @@ function markPosterBroken(id: string) {
   brokenPosters.value = next
 }
 
-const stillCount = computed(() => BUILTIN_TEMPLATES.filter((item) => item.still).length)
-const generatedCount = computed(() => BUILTIN_TEMPLATES.filter((item) => item.generated).length)
-
 const categoryCounts = computed(() => {
   const counts: Record<string, number> = {}
-  for (const item of BUILTIN_TEMPLATES) {
+  for (const item of accessibleTemplates.value) {
     counts[item.category] = (counts[item.category] || 0) + 1
   }
   return counts
@@ -366,7 +406,7 @@ const categoryCounts = computed(() => {
 
 const filteredTemplates = computed(() => {
   const text = query.value.trim().toLowerCase()
-  return BUILTIN_TEMPLATES.filter((item) => {
+  return accessibleTemplates.value.filter((item) => {
     if (category.value !== 'all' && item.category !== category.value) return false
     if (!text) return true
     return [item.name, item.code, item.category, item.categoryEn, item.demo, item.id]
@@ -397,6 +437,11 @@ function isSelected(id: string): boolean {
   return selectedIds.value.includes(id)
 }
 
+/** 未登录时，超出前 20 个模板的分类没有可试用内容，整类灰掉。 */
+function isCategoryLocked(label: string): boolean {
+  return !apiStore.isConnected && !(categoryCounts.value[label] > 0)
+}
+
 function toggleSelected(id: string) {
   selectedIds.value = isSelected(id)
     ? selectedIds.value.filter((item) => item !== id)
@@ -404,8 +449,13 @@ function toggleSelected(id: string) {
 }
 
 function switchTab(tab: 'builtin' | 'custom' | 'motion') {
+  if (tab === 'motion' && motionLocked.value) return
   templateStore.tab = tab
   selectedIds.value = []
+}
+
+function goLogin() {
+  openLoginPage('locked', route.fullPath)
 }
 
 const motionCount = MOTION_TEMPLATES.length
@@ -583,10 +633,24 @@ onMounted(() => {
   if (tab === 'custom' || tab === 'builtin') {
     templateStore.tab = tab
   }
+  // 未登录时不开放动效模板库：停留在该页签时回到精选模板。
+  if (templateStore.tab === 'motion' && motionLocked.value) templateStore.tab = 'builtin'
   // 记住入口，哪怕之后刷新 / 直接重开模板库也能原路返回。
   rememberTemplatesReturn(String(route.query.from || ''))
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
+
+/** 登录态变化时收起越权的页签与选择，避免留下不可用的模板。 */
+watch(
+  () => apiStore.isConnected,
+  (connected) => {
+    if (!connected && templateStore.tab === 'motion') templateStore.tab = 'builtin'
+    if (!connected && category.value !== 'all' && isCategoryLocked(category.value)) {
+      category.value = 'all'
+    }
+    if (!connected && selectedIds.value.length) selectedIds.value = []
+  },
+)
 </script>
 
 <style scoped>
@@ -722,6 +786,97 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   font-weight: 600;
 }
 
+/* 未登录时不开放动效模板库：页签灰掉、不可点。 */
+.tpl-tabs button.locked,
+.tpl-tabs button:disabled {
+  color: var(--sf-ink-4);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.tpl-tabs button.locked.active,
+.tpl-tabs button:disabled.active {
+  border-bottom-color: transparent;
+  color: var(--sf-ink-4);
+}
+
+.tpl-tab-lock {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  opacity: 0.8;
+}
+
+.tpl-locked {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 720px;
+  margin: 18px auto 0;
+  padding: 14px 16px;
+  border: 1px dashed var(--sf-line-strong);
+  border-radius: 13px;
+  background: var(--sf-surface);
+  text-align: left;
+}
+
+.tpl-locked-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--sf-surface-2);
+  color: var(--sf-ink-3);
+}
+
+.tpl-locked-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.tpl-locked-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tpl-locked-copy strong {
+  color: var(--sf-ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.tpl-locked-copy small {
+  color: var(--sf-ink-3);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.tpl-locked-action {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--sf-terra) 34%, var(--sf-line));
+  border-radius: 999px;
+  background: var(--sf-surface);
+  color: var(--sf-terra-strong);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.tpl-locked-action:hover {
+  border-color: var(--sf-terra);
+  background: var(--sf-terra-wash, #fbf1ed);
+}
+
 .tpl-skill-wrap {
   width: 100%;
   max-width: 1180px;
@@ -833,6 +988,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 
 .tpl-categories button:hover {
   border-color: var(--sf-line-strong);
+}
+
+/* 未登录时，前 20 个之外没有可试用的分类，灰掉且不可点。 */
+.tpl-categories button.locked,
+.tpl-categories button:disabled {
+  border-color: var(--sf-line-soft);
+  color: var(--sf-ink-4);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tpl-categories button.locked:hover,
+.tpl-categories button:disabled:hover {
+  border-color: var(--sf-line-soft);
 }
 
 .tpl-categories button.active {
