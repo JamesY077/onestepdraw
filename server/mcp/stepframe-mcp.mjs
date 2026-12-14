@@ -8,7 +8,7 @@
  *     "mcpServers": {
  *       "stepframe": {
  *         "command": "node",
- *         "args": ["/path/to/onestepdraw/server/mcp/stepframe-mcp.mjs"],
+ *         "args": ["/path/to/stepframe/server/mcp/stepframe-mcp.mjs"],
  *         "env": { "STEPFRAME_BASE_URL": "http://127.0.0.1:41739" }
  *       }
  *     }

@@ -84,10 +84,27 @@ function stripSourceMaps() {
   if (removed) console.log(`[prepare-pipeline] 已移除 ${removed} 个 sourcemap 及其引用`)
 }
 
+/**
+ * Remotion 打包时会把构建机的绝对路径和 git 远端写进 index.html。
+ * 安装包要发给用户，这些信息不该跟出去，统一清成中性值。
+ */
+function scrubBundleMetadata() {
+  const indexPath = path.join(bundleDir, 'index.html')
+  if (!fs.existsSync(indexPath)) return
+  const source = fs.readFileSync(indexPath, 'utf8')
+  const next = source
+    .replace(/window\.remotion_cwd = "[^"]*";/g, 'window.remotion_cwd = "/";')
+    .replace(/window\.remotion_gitSource = \{[^\n]*\};/g, 'window.remotion_gitSource = null;')
+  if (next === source) return
+  fs.writeFileSync(indexPath, next)
+  console.log('[prepare-pipeline] 已清理 bundle 中的本地路径与仓库信息')
+}
+
 function bundleFilm() {
   if (!force && fs.existsSync(path.join(bundleDir, 'index.html'))) {
     console.log('[prepare-pipeline] Remotion bundle 已存在，跳过编译（--force 可重建）')
     stripSourceMaps()
+    scrubBundleMetadata()
     return
   }
   if (!fs.existsSync(remotionCli)) {
@@ -104,6 +121,7 @@ function bundleFilm() {
   ], { cwd: remotionDir })
   if (!fs.existsSync(path.join(bundleDir, 'index.html'))) fail('bundle 生成后找不到 index.html')
   stripSourceMaps()
+  scrubBundleMetadata()
   console.log('[prepare-pipeline] Remotion bundle 已生成')
 }
 
