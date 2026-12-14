@@ -112,8 +112,8 @@ try {
     content: '直接修改源码', clips: [animation], attachments: [attachmentImage],
   }), 'animation')
   assert.equal(routing.routeConversationRequest({
-    content: '复刻 OpenMotion，替换为我的 Logo 与品牌', attachments: [attachmentImage], creativeEngine: 'animation',
-  }), 'agent', '动画模式的 Logo 必须进入 Agent/HyperFrames，不得进入附件付费编辑')
+    content: '复刻 动效模板库，替换为我的 Logo 与品牌', attachments: [attachmentImage], creativeEngine: 'animation',
+  }), 'agent', '动画模式的 Logo 必须进入 Agent/动效引擎，不得进入附件付费编辑')
   assert.equal(routing.routeConversationRequest({
     content: '把这张 Logo 的白色背景去掉', attachments: [attachmentImage], creativeEngine: 'aigc',
   }), 'attachment-media', 'AIGC 普通附件编辑保持原路线')
@@ -435,8 +435,8 @@ try {
   assert.equal(store.undo(project.id), true)
   assert.equal(project.tracks.flatMap((track) => track.clips).find((clip) => clip.id === animationClip.id)?.code, animation.code)
 
-  // OpenMotion 封面只用于模板浏览：任何入口入轨都不能变成 motion poster，渲染替换后也不能残留。
-  const motionProject = store.createProject('OpenMotion 封面隔离测试')
+  // 动效模板库 封面只用于模板浏览：任何入口入轨都不能变成 motion poster，渲染替换后也不能残留。
+  const motionProject = store.createProject('动效模板库 封面隔离测试')
   const motionClip = store.appendAsset(motionProject.id, {
     name: '模板动效', kind: 'motion', url: '/local/motion/view/mock/index.html', motionId: 'mock',
     thumbnail: '/local/motion/asset?url=template-cover.jpg', source: 'library',
@@ -488,10 +488,10 @@ try {
   assert.match(studioChatSource, /onMounted\(scrollToLatest\)/, '重新进入项目必须直接停在最新消息')
   assert.match(studioChatSource, /watch\(\(\) => props\.conversationId, scrollToLatest\)/, '切换会话也要定位到最新消息')
   const motionPlayer = studioPreviewSource.match(/<hyperframes-player[\s\S]*?\/>/)?.[0] || ''
-  assert.ok(motionPlayer, '主画面必须保留 HyperFrames Player')
+  assert.ok(motionPlayer, '主画面必须保留 动效播放器')
   assert.ok(!motionPlayer.includes(':poster='), '所有 motion 模板的主画面都不得绑定封面 poster')
   assert.equal((studioPreviewSource.match(/@seeked="syncMedia"/g) || []).length, 2, '视频与音频在异步 seek 完成后都必须按最新播放头再定位')
-  assert.match(studioPreviewSource, /@timeupdate="syncMotion\(item\.clip\)"/, 'HyperFrames 异步 state 回写后也必须按最新播放头校正')
+  assert.match(studioPreviewSource, /@timeupdate="syncMotion\(item\.clip\)"/, '动效引擎 异步 state 回写后也必须按最新播放头校正')
   assert.match(studioPreviewSource, /Math\.abs\(el\.currentTime - target\) > 0\.24 && !el\.seeking/)
   assert.match(studioPreviewSource, /\$\{track\.id\}-\$\{clip\.id\}-\$\{clip\.assetId \|\| ''\}-v\$\{sourceVersion\}/, 'motion 写回必须重建主 Player，而非只刷新检查器')
   assert.match(studioPreviewSource, /播放头正好停在片段末尾时继续显示最后一帧/, '片尾（工程总长）必须保留最后一帧，不能变黑屏')
@@ -1000,12 +1000,12 @@ try {
   ])
   assert.ok(longContract.prompt.length <= 700)
 
-  const { OPENMOTION_TEMPLATES } = await server.ssrLoadModule('/src/features/template/openmotionCatalog.ts')
-  assert.ok(OPENMOTION_TEMPLATES.length > 0)
-  assert.ok(!OPENMOTION_TEMPLATES.some((item) => item.id === 'motion-orbit-launch'))
+  const { MOTION_TEMPLATES } = await server.ssrLoadModule('/src/features/template/motionTemplateCatalog.ts')
+  assert.ok(MOTION_TEMPLATES.length > 0)
+  assert.ok(!MOTION_TEMPLATES.some((item) => item.id === 'motion-orbit-launch'))
   assert.ok(
-    OPENMOTION_TEMPLATES.every((item) => Boolean(item.cover || item.video || item.editable)),
-    'OpenMotion 模板必须至少有一项视觉依据',
+    MOTION_TEMPLATES.every((item) => Boolean(item.cover || item.video || item.editable)),
+    '动效模板库 模板必须至少有一项视觉依据',
   )
 
   const { buildAgentSystemPrompt } = await server.ssrLoadModule('/src/features/agent/prompt.ts')

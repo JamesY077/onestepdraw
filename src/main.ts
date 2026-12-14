@@ -4,6 +4,7 @@ import App from './App.vue'
 import router from './router'
 import { enforceApiSessionGuard } from './utils/sessionGuard'
 import { publishMotionTemplateCatalog } from './api/motion'
+import { usePipelineStore } from './stores/pipelineStore'
 import '@fontsource-variable/inter'
 import '@fontsource/instrument-serif/latin-400.css'
 import '@fontsource/instrument-serif/latin-400-italic.css'
@@ -15,8 +16,11 @@ import './assets/styles/redesign.css'
 import './assets/styles/desktop.css'
 
 const app = createApp(App)
-app.use(createPinia())
+const pinia = createPinia()
+app.use(pinia)
 app.use(router)
+// 创作流程的逐环 Skill 选择要在任何创作对话发送前就绪。
+usePipelineStore(pinia).loadFromStorage()
 enforceApiSessionGuard()
 app.mount('#app')
 

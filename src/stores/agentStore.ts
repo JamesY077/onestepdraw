@@ -88,13 +88,14 @@ import {
   motionSourceHasAsset,
 } from '@/features/agent/motionTools'
 import { pollVideoStatus, VideoTaskFailedError } from '@/features/generate/video'
-import { generateImage, generateVideo } from '@/api/aiping'
+import { generateImage, generateVideo } from '@/api/stepframe'
 import { checkMotionProject, captureMotionFrames } from '@/api/motion'
 import { executePipelineTool } from '@/features/agent/pipelineTools'
 import { CUSTOM_ENGINE_ID, useLocalAgentStore } from '@/stores/localAgentStore'
 import { useApiStore } from '@/stores/apiStore'
 import { useModelStore } from '@/stores/modelStore'
 import { useSkillStore } from '@/stores/skillStore'
+import { usePipelineStore } from '@/stores/pipelineStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { createFlowSystemPrompt } from '@/features/agent/createSkill'
 import { useEditProjectStore, motionEntryUrl } from '@/stores/editProjectStore'
@@ -449,13 +450,22 @@ export const useAgentStore = defineStore('agent', () => {
       name: skill.name,
       content: skill.content,
     }))
+    // 创作流程按环节注入：用户在设置里换掉的 Skill 会在这里生效。
+    const pipelineSkills = usePipelineStore().promptStages.map((stage) => ({
+      stageId: stage.stageId,
+      stageName: stage.stageName,
+      skillName: stage.name,
+      content: stage.content,
+      group: stage.group,
+      isDefault: stage.isDefault,
+    }))
     const projectSummary = project ? projects.projectSummary(project) : undefined
     const productionSummary = describeProduction(conversation.production) || undefined
     const storyboardSummary = describeStoryboardPlan(conversation.storyboard) || undefined
     const automation = conversation.automation || 'default'
 
-    // 创作对话固定带上「短视频脚本导演」（grill-me + video-director）：
-    // 任何一次发送都会先按协议问清创作者，再动手做片。
+    // 创作对话带上设置页「创作流程」的 9 环 Skill：
+    // 先问清需求与导演构思，再拆分镜、做关键帧、生成、配音、剪辑与审查。
     if ((conversation.mode || 'chat') === 'create') {
       return createFlowSystemPrompt({
         automation,
@@ -464,6 +474,7 @@ export const useAgentStore = defineStore('agent', () => {
         productionSummary,
         storyboardSummary,
         extraSkills: skills,
+        pipelineSkills,
       })
     }
 
@@ -1646,7 +1657,7 @@ export const useAgentStore = defineStore('agent', () => {
     }
   }
 
-  /** 只生成确认前参考图；正式视频与 HyperFrames 工程仍由总确认门禁控制。 */
+  /** 只生成确认前参考图；正式视频与 动效工程仍由总确认门禁控制。 */
   async function prepareStoryboardReferences(
     conversation: AgentConversation,
     previous: AgentStoryboardPlan | undefined,
@@ -2150,7 +2161,7 @@ export const useAgentStore = defineStore('agent', () => {
           `目标画幅为 ${production.aspectRatio} · ${production.resolution}：自建工程主 composition 用 data-width="${dimensions.width}" data-height="${dimensions.height}"；若复用可编辑模板，应保留模板原画幅（预览与导出会按 contain 等比留边），只允许这两种画幅，禁止拉伸变形。`,
           resumeExisting
             ? `本镜已有独立工程 motionId=${shot.motionId}、clipId=${shot.clipId}。直接 read_motion_project / write_motion_project 修复并写回完整源码，禁止重复 create_motion_project。`
-            : `必须创建独立 HyperFrames 工程并写回完整源码，HTML 中含 ${shot.id} 标记；不得把其他镜号并入本工程。`,
+            : `必须创建独立 动效工程并写回完整源码，HTML 中含 ${shot.id} 标记；不得把其他镜号并入本工程。`,
           `本镜脚本：${shot.prompt}`,
           styleContract?.prompt ? `${styleContract.prompt}\n本镜必须延续这套风格；完成后自查配色、材质、字体与镜头语言是否与模板一致，偏差大就修正再写回。` : '',
           `整片连续性：${production.continuity}`,
@@ -3116,9 +3127,17 @@ export const useAgentStore = defineStore('agent', () => {
     const apiStore = useApiStore()
     const modelStore = useModelStore()
     const engine = localAgentStore.isLocalEngine ? localAgentStore.selectedAgent : null
-    const skillsText = useSkillStore()
+    const uploadSkillsText = useSkillStore()
       .activeSkills.map((skill, index) => `### ${index + 1}. ${skill.name}\n${skill.content}`)
       .join('\n\n')
+    const pipelineSkillsText = conversation.mode === 'create'
+      ? usePipelineStore().promptStages
+          .map((stage, index) =>
+            `### ${index + 1}. ${stage.stageName} · ${stage.name}${stage.isDefault ? '' : '（用户替换）'}\n${stage.content}`,
+          )
+          .join('\n\n')
+      : ''
+    const skillsText = [uploadSkillsText, pipelineSkillsText].filter(Boolean).join('\n\n')
 
     try {
       if (selectedRoute === 'media' && creativeEngine === 'aigc') {
@@ -3470,7 +3489,7 @@ export const useAgentStore = defineStore('agent', () => {
     return data as { path: string; url: string }
   }
 
-  /** 用户同意后，用 AIPing 语音模型生成旁白；音色按语言与 tone 自动选。 */
+  /** 用户同意后，用 账号语音模型生成旁白；音色按语言与 tone 自动选。 */
   async function generateVoiceover(call: AgentToolCall, conversation: AgentConversation) {
     const text = String(call.args.text || '').trim()
     if (!text) throw new Error('generate_voiceover 需要旁白文本。')

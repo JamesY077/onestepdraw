@@ -3,14 +3,31 @@
     <section v-if="!distillOpen" class="sz-intro">
       <div class="sz-intro-copy">
         <strong>把长内容变成能用的能力</strong>
-        <p>书、长视频、播客都能蒸馏成可执行 Skill。选中后直接带去创作对话、图片或视频生成。</p>
+        <p>书、长视频、播客都能蒸馏成可执行 Skill；本地的 .md Skill 也可以直接上传，上传后会出现在设置 · 创作流程的环节选择里。</p>
       </div>
-      <button type="button" class="sz-distill-open" @click="openDistill">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-        蒸馏新 Skill
-      </button>
+      <div class="sz-intro-actions">
+        <button type="button" class="sz-upload-open" @click="uploadInputRef?.click()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 16V5m0 0 4 4m-4-4-4 4" />
+            <path d="M5 15.5V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2.5" />
+          </svg>
+          上传 Skill
+        </button>
+        <button type="button" class="sz-distill-open" @click="openDistill">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          蒸馏新 Skill
+        </button>
+      </div>
+      <input
+        ref="uploadInputRef"
+        class="sz-upload-input"
+        type="file"
+        accept=".md,.markdown,.txt"
+        multiple
+        @change="handleSkillUpload"
+      />
     </section>
 
     <section v-else class="sz-distill">
@@ -117,7 +134,7 @@
           <header class="sz-card-head">
             <span class="sz-source">{{ SKILL_SOURCE_LABELS[skill.sourceType] }}</span>
             <span class="sz-source-title">{{ skill.sourceTitle }}</span>
-            <span v-if="skill.kind === 'user'" class="sz-user-tag">我的蒸馏</span>
+            <span v-if="skill.kind === 'user'" class="sz-user-tag">{{ skill.sourceTitle === '我的上传' ? '我上传的' : '我的蒸馏' }}</span>
             <span v-else-if="libraryStore.isActive(skill)" class="sz-active-tag">已启用</span>
           </header>
 
@@ -172,9 +189,10 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useSkillLibraryStore } from '@/stores/skillLibraryStore'
 import { useChatModeStore } from '@/stores/chatModeStore'
+import { parseSkillContent } from '@/features/skill/parse'
 import {
   DISTILL_MAX_INPUT_CHARS,
   distillSkillPackage,
@@ -188,9 +206,11 @@ import {
   type SkillSourceType,
 } from '@/features/skill/library/types'
 import { AppError, showErrorMessage } from '@/utils/errors'
+import { sanitizeReturnPath } from '@/features/template/navigation'
 
 const libraryStore = useSkillLibraryStore()
 const chatMode = useChatModeStore()
+const route = useRoute()
 const router = useRouter()
 
 const query = ref('')
@@ -232,10 +252,58 @@ function applySkill(skill: DistilledSkill, target: 'chat' | 'image' | 'video') {
   }
   if (target === 'chat') {
     chatMode.setConversation('create')
-    void router.push('/chat')
+    // 从哪来回哪去：回到原来的对话/剪辑台，输入框里的草稿继续保留。
+    const back = sanitizeReturnPath(route.query.from)
+    void router.push(back || '/chat')
     return
   }
   void router.push(target === 'image' ? '/image' : '/video')
+}
+
+/* ------------------------------ 上传本地 Skill ------------------------------ */
+
+const uploadInputRef = ref<HTMLInputElement | null>(null)
+
+/** 上传本地 .md Skill：解析名称/简介后存入 Skill 库，设置页即可按环节选用。 */
+async function handleSkillUpload(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files || [])
+  input.value = ''
+  if (!files.length) return
+
+  let added = 0
+  let duplicated = 0
+  let failed = 0
+  for (const file of files.slice(0, 10)) {
+    if (file.size > 1024 * 1024) {
+      failed += 1
+      continue
+    }
+    try {
+      const text = await file.text()
+      if (!text.trim()) {
+        failed += 1
+        continue
+      }
+      const parsed = parseSkillContent(text, file.name)
+      const count = libraryStore.saveDrafts(
+        [{ name: parsed.name, summary: parsed.description, content: text }],
+        { sourceTitle: '我的上传', sourceType: 'article', domains: ['我的上传'] },
+      )
+      if (count) added += 1
+      else duplicated += 1
+    } catch {
+      failed += 1
+    }
+  }
+
+  const parts: string[] = []
+  if (added) parts.push(`已加入 ${added} 个 Skill`)
+  if (duplicated) parts.push(`${duplicated} 个同名已存在`)
+  if (failed) parts.push(`${failed} 个读取失败`)
+  notice.value = parts.length
+    ? `${parts.join('，')}。可在设置 · 创作流程的环节选择里直接选用。`
+    : '没有可上传的文件。'
 }
 
 /* ------------------------------ 蒸馏 ------------------------------ */
@@ -353,6 +421,45 @@ function removeSkill(skill: DistilledSkill) {
   color: #a08c81;
   font-size: 10px;
   line-height: 1.55;
+}
+
+.sz-intro-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.sz-upload-open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 9px;
+  border: 1px solid var(--sf-line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sf-ink-2);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
+}
+
+.sz-upload-open:hover {
+  border-color: var(--sf-terra);
+  background: var(--sf-surface);
+  color: var(--sf-terra-strong);
+}
+
+.sz-upload-open svg {
+  width: 12px;
+  height: 12px;
+}
+
+.sz-upload-input {
+  display: none;
 }
 
 .sz-distill-open {

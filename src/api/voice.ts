@@ -5,7 +5,7 @@
  * 注入的 Bearer Token，接口错误统一转成中文 AppError。
  */
 
-import client from './aiping'
+import client from './stepframe'
 import { AppError } from '@/utils/errors'
 import { bytesToBlob, getAudioDurationMs, hexToBytes } from '@/features/voice/audio'
 import { getVoiceApiErrorMessage } from './providers/voice'
@@ -161,7 +161,7 @@ export interface CloneVoiceParams {
   voiceId?: string
   /** 试听文本，不传则上游不返回试听音频 */
   demoText?: string
-  /** 复刻试听使用的 AIPing 平台标准名，如 MiniMax-Speech-2.8-hd */
+  /** 复刻试听使用的 账号平台标准名，如 MiniMax-Speech-2.8-hd */
   demoModel?: string
   needNoiseReduction?: boolean
   needVolumeNormalization?: boolean

@@ -165,8 +165,8 @@ async function reusableRender(motionId: string, end: number): Promise<string> {
 }
 
 /**
- * 浏览器画布无法直接读取 iframe 里的 HyperFrames 画面。导出前先用同一个
- * HyperFrames CLI 把动效渲染为 MP4，再只替换本次导出的快照；用户时间轴保持可编辑。
+ * 浏览器画布无法直接读取 iframe 里的 动效引擎 画面。导出前先用同一个
+ * 本机渲染工具 把动效渲染为 MP4，再只替换本次导出的快照；用户时间轴保持可编辑。
  */
 async function materializeMotionClips(project: EditProject, options: ExportOptions): Promise<EditProject> {
   const motionIds = new Map<string, number>()

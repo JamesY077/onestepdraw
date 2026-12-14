@@ -239,7 +239,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'list_motion_templates',
-      description: '检索动效模板：OpenMotion 目录（可编辑工程）加内置 356 条风格模板（卡通/美漫/中国风/动态风格等）。用户换风格、说「做成美漫/水彩/赛博」时先用它检索，不要凭空编模板名，也不要声称没有模板检索工具。',
+      description: '检索动效模板：动效模板库（可编辑工程）加内置 356 条风格模板（卡通/美漫/中国风/动态风格等）。用户换风格、说「做成美漫/水彩/赛博」时先用它检索，不要凭空编模板名，也不要声称没有模板检索工具。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -262,7 +262,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
         additionalProperties: false,
         required: ['templateId'],
         properties: {
-          templateId: { type: 'string', description: '来自 list_motion_templates（OpenMotion 用原 id，内置模板用 builtin: 前缀）或用户给出的 motion- 开头 ID。' },
+          templateId: { type: 'string', description: '来自 list_motion_templates（动效模板库 用原 id，内置模板用 builtin: 前缀）或用户给出的 motion- 开头 ID。' },
           includeDocument: { type: 'boolean', description: '是否拉取 motion.md 正文，默认 true。' },
         },
       },
@@ -272,15 +272,15 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'create_motion_project',
-      description: '创建可编辑动效工程并放入当前时间轴。可基于 OpenMotion 模板创建副本，也可从空白工程开始。产物是 HTML 工程，不是视频文件。',
+      description: '创建可编辑动效工程并放入当前时间轴。可基于 动效模板创建副本，也可从空白工程开始。产物是 HTML 工程，不是视频文件。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         required: ['name'],
         properties: {
           name: { type: 'string', description: '工程名称。' },
-          templateId: { type: 'string', description: '可选，基于这条 OpenMotion 模板创建副本。' },
-          source: { type: 'string', description: '可选，空白工程时直接给出完整 index.html（HyperFrames 原生格式）。' },
+          templateId: { type: 'string', description: '可选，基于这条 动效模板创建副本。' },
+          source: { type: 'string', description: '可选，空白工程时直接给出完整 index.html（动效工程原生格式）。' },
           at: { type: 'number', minimum: 0, description: '入轨起点秒数；逐镜执行时必须使用宿主给出的固定位置。' },
           duration: { type: 'number', exclusiveMinimum: 0, description: '时间轴片段时长（秒），必须与当前镜号一致。' },
         },
@@ -360,7 +360,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'review_motion_project',
-      description: '复查动效工程：官方 HyperFrames check 查字体缺失、元素重叠/过近、安全区、对比度与运行时错误；同时跑通用审美体检（字体族/字号档位/正文下限、颜色角色、缓动条数、远程资源、画面色簇与强调色面积），并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白。返回可修复的问题清单与帧链接；发现问题后继续修改源码再复查，不要重做整份工程。',
+      description: '复查动效工程：官方 动效检查 查字体缺失、元素重叠/过近、安全区、对比度与运行时错误；同时跑通用审美体检（字体族/字号档位/正文下限、颜色角色、缓动条数、远程资源、画面色簇与强调色面积），并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白。返回可修复的问题清单与帧链接；发现问题后继续修改源码再复查，不要重做整份工程。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -377,7 +377,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'render_motion_project',
-      description: '用本机 HyperFrames CLI 把动效工程渲染成 MP4 导出产物；不改变时间轴上的实时工程片段。渲染前会先抓真实帧做成片规范门禁：首帧空白、整镜静止、结尾空白会被拦下，必须先修源码再渲染；只有用户明确要求跳过规范才传 force=true。',
+      description: '用本机 本机渲染工具 把动效工程渲染成 MP4 导出产物；不改变时间轴上的实时工程片段。渲染前会先抓真实帧做成片规范门禁：首帧空白、整镜静止、结尾空白会被拦下，必须先修源码再渲染；只有用户明确要求跳过规范才传 force=true。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -394,7 +394,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'run_animation_pipeline',
-      description: '把已确认分镜送进动画成片流水线。创作顺序固定为「文案 → 配音 → 动画」：先有逐镜旁白，再配音，最后画面跟着旁白走。流水线阶段：分镜规划（HyperFrames）→ 语音转写与旁白对齐（本机语音模型，按句读回写镜头时长）→ 按旁白时长准备画面 → 自动粗剪与调色（video-use）→ 字幕与基础动画（Remotion）→ 动效优化（video-shotcraft）→ 成片视觉审查。逐镜旁白用 shotNarration 传入（全部镜头都有值时才启用配音优先）；逐镜若来自动效工程，传 motionId 让流水线按当前源码重新渲染，别引用旧成片；captions:false 关闭字幕，intro:false 去掉片头标题带。一次提交全部镜头，宿主顺序执行并返回 final.mp4、逐字稿、EDL、自检与视觉审查报告；不要再用单镜渲染冒充整片交付。',
+      description: '把已确认分镜送进动画成片流水线。创作顺序固定为「文案 → 配音 → 动画」：先有逐镜旁白，再配音，最后画面跟着旁白走。流水线阶段：分镜规划（动效引擎）→ 语音转写与旁白对齐（本机语音模型，按句读回写镜头时长）→ 按旁白时长准备画面 → 自动粗剪与调色（video-use）→ 字幕与基础动画（Remotion）→ 动效优化（video-shotcraft）→ 成片视觉审查。逐镜旁白用 shotNarration 传入（全部镜头都有值时才启用配音优先）；逐镜若来自动效工程，传 motionId 让流水线按当前源码重新渲染，别引用旧成片；captions:false 关闭字幕，intro:false 去掉片头标题带。一次提交全部镜头，宿主顺序执行并返回 final.mp4、逐字稿、EDL、自检与视觉审查报告；不要再用单镜渲染冒充整片交付。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -473,7 +473,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'generate_voiceover',
-      description: '用账号内的 AIPing 语音模型把旁白文本合成为音频并保存到本地，自动加入时间轴音频轨。run_animation_pipeline 可省略 audio（宿主会沿用最近一次旁白），也可以显式传返回的路径。必须先在对话里问过用户并得到明确同意；用户不要旁白时不得调用。',
+      description: '用账号内的语音模型把旁白文本合成为音频并保存到本地，自动加入时间轴音频轨。run_animation_pipeline 可省略 audio（宿主会沿用最近一次旁白），也可以显式传返回的路径。必须先在对话里问过用户并得到明确同意；用户不要旁白时不得调用。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -532,7 +532,7 @@ export const AGENT_CHAT_NATIVE_TOOLS: AgentToolDefinition[] = [
         required: ['target', 'engine', 'reason', 'prompt'],
         properties: {
           target: { type: 'string', enum: ['create'] },
-          engine: { type: 'string', enum: ['animation', 'aigc'], description: 'OpenMotion/HyperFrames、动效或模板复刻用 animation；图片/视频生成与素材编辑用 aigc。' },
+          engine: { type: 'string', enum: ['animation', 'aigc'], description: '动效模板/可编辑工程、动效或模板复刻用 animation；图片/视频生成与素材编辑用 aigc。' },
           reason: { type: 'string', description: '一句中文说明为什么下一步需要创作对话，不超过 60 字。' },
           prompt: { type: 'string', description: '用户确认后在同一对话继续的具体创作任务，必须承接已有文案、完整脚本和素材；多镜头保留全部镜号、时长、逐镜提示词与连续性锚点，禁止只带S01或用同上省略。' },
         },
@@ -638,7 +638,7 @@ export function presentAgentToolCall(call: AgentToolCall): { title: string; deta
       return { title: '制作分镜草案', detail: `${count} 个镜头 · 等待用户确认` }
     }
     case 'list_motion_templates':
-      return { title: '检索动效模板', detail: short(call.args.query || call.args.tag || 'OpenMotion 目录') }
+      return { title: '检索动效模板', detail: short(call.args.query || call.args.tag || '动效模板库') }
     case 'read_motion_template':
       return { title: '读取模板与 motion.md', detail: short(call.args.templateId) }
     case 'create_motion_project':

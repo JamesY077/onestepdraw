@@ -2,7 +2,7 @@
 /**
  * 动画成片流水线（6 个阶段，顺序固定）：
  *
- * 1. storyboard — HyperFrames 式分镜规范化，产出 storyboard.json / edl.json
+ * 1. storyboard — 动效分镜规范化，产出 storyboard.json / edl.json
  * 2. transcribe — 本地语音模型转写，产出带时间戳的 transcript.json / subtitles.srt
  * 3. rough      — video-use 规则的粗剪与自动调色，产出 rough.mp4
  * 4. remotion   — 字幕 + 基础动画，产出 remotion-base.mp4
@@ -63,7 +63,7 @@ function resolveRenderer() {
 const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 export const PIPELINE_STAGES = [
-  { id: 'storyboard', name: '分镜规划（HyperFrames）' },
+  { id: 'storyboard', name: '分镜规划（动效引擎）' },
   { id: 'transcribe', name: '语音转写与旁白对齐' },
   { id: 'sources', name: '按旁白时长准备画面' },
   { id: 'rough', name: '自动粗剪与调色（video-use）' },

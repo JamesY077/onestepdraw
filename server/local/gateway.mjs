@@ -327,7 +327,7 @@ export function createGatewayService({
         ids.add(bare)
         ids.add(`builtin:${bare}`)
       }
-      for (const item of [...(data.builtin || []), ...(data.openmotion || [])]) addId(item?.id)
+      for (const item of [...(data.builtin || []), ...(data.motion || [])]) addId(item?.id)
       if (Array.isArray(data.items)) for (const item of data.items) addId(item?.id)
       templateCache = { at: Date.now(), ids: ids.size ? ids : null }
       return templateCache.ids
@@ -718,7 +718,7 @@ export function createGatewayService({
     // 只在本次请求内使用，不落盘、不进任务记录。
     const header = String(req.headers['x-stepframe-api-key'] || '').trim()
     const fromBody = typeof body?.apiKey === 'string' ? body.apiKey.trim() : ''
-    return header || fromBody || String(process.env.AIPING_API_KEY || '').trim()
+    return header || fromBody || String(process.env.STEPFRAME_API_KEY || '').trim()
   }
 
   function apiBaseFrom(req, body) {
@@ -967,7 +967,7 @@ export function createGatewayService({
           fail(res, 502, 'E_TEMPLATES_UNAVAILABLE', data?.error || '模板库暂不可用。')
           return
         }
-        const items = [...(data.builtin || []), ...(data.openmotion || []), ...(data.items || [])]
+        const items = [...(data.builtin || []), ...(data.motion || []), ...(data.items || [])]
         sendJson(res, 200, {
           ok: true,
           query,

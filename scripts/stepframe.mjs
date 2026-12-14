@@ -18,7 +18,7 @@
  * - 服务地址/Tokens 支持参数或环境变量：
  *   --base-url / STEPFRAME_BASE_URL（默认自动探测 41739、5500）
  *   --token    / STEPFRAME_TOKEN     （默认读应用数据目录里的 gateway token）
- *   --api-key  / AIPING_API_KEY      （仅旁白合成与 voice.mode=auto 需要）
+ *   --api-key  / STEPFRAME_API_KEY      （仅旁白合成与 voice.mode=auto 需要）
  */
 
 import crypto from 'node:crypto'
@@ -230,7 +230,7 @@ async function main() {
       hint: `Token 文件：${tokenCandidates().join(' 或 ')}；也可用 --token / STEPFRAME_TOKEN。`,
     })
   }
-  const apiKey = typeof options['api-key'] === 'string' ? options['api-key'] : process.env.AIPING_API_KEY || ''
+  const apiKey = typeof options['api-key'] === 'string' ? options['api-key'] : process.env.STEPFRAME_API_KEY || ''
   const client = makeClient(base, token, apiKey)
 
   if (command === 'health') {

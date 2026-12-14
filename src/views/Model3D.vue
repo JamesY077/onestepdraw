@@ -1099,7 +1099,7 @@ import {
 } from '@/features/model3d/history'
 import { prepareLocalImageDataUri } from '@/features/generate/localImage'
 import { fileToBase64 } from '@/features/generate/files'
-import { generateImage } from '@/api/aiping'
+import { generateImage } from '@/api/stepframe'
 import { aspectRatioToImageSize } from '@/features/generate/aspectRatio'
 
 type PageMode = 'mesh' | 'motion'

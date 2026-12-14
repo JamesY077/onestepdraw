@@ -1184,7 +1184,7 @@ function regenerateCurrent() {
 function downloadVideoResult(result: GenerateResult) {
   const link = document.createElement('a')
   link.href = result.url
-  link.download = `aiping-video-${Date.now()}.mp4`
+  link.download = `stepframe-video-${Date.now()}.mp4`
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
   document.body.appendChild(link)
@@ -1841,7 +1841,7 @@ function restoreLandingReferenceImage() {
     uploadedFile.value = createUploadedFile(file, 'image')
     if (supportsImageReferenceMode.value) imageMode.value = 'image2image'
   } catch (error) {
-    showErrorMessage(getReadableErrorMessage(error, '首页参考图读取失败，请重新上传。'))
+    showErrorMessage(getReadableErrorMessage(error, '首页参考图读取失败，请重新上传。'), undefined, 'SF-3006')
   } finally {
     sessionStorage.removeItem(LANDING_REFERENCE_STORAGE_KEY)
   }
@@ -1885,7 +1885,7 @@ async function openImageEditorFromUpload() {
   try {
     const dimensions = await resolveUploadedImageDimensions(source)
     if (!dimensions?.width || !dimensions?.height) {
-      showErrorMessage('无法读取图片尺寸，请重新上传后再试。')
+      showErrorMessage('无法读取图片尺寸，请重新上传后再试。', undefined, 'SF-4004')
       return
     }
     const aspectRatio = pickClosestAspectRatio(dimensions.width, dimensions.height)
@@ -1904,13 +1904,15 @@ async function openImageEditorFromUpload() {
       prompt: caption,
     }
   } catch (error) {
-    showErrorMessage(getReadableErrorMessage(error, '无法打开图像编辑，请重试。'))
+    showErrorMessage(getReadableErrorMessage(error, '无法打开图像编辑，请重试。'), undefined, 'SF-4004')
   }
 }
 
 function showViduFrameAspectRatioError(startDimensions: ImageDimensions, endDimensions: ImageDimensions) {
   showErrorMessage(
     `首帧和尾帧图片比例必须相同。当前首帧为 ${getAspectRatioLabel(startDimensions)}，尾帧为 ${getAspectRatioLabel(endDimensions)}。`,
+    undefined,
+    'SF-4002',
   )
 }
 
@@ -1924,7 +1926,7 @@ async function validateViduFrameAspectRatio(): Promise<boolean> {
     showViduFrameAspectRatioError(startDimensions, endDimensions)
     return false
   } catch (error) {
-    showErrorMessage('无法读取首帧或尾帧图片尺寸，请重新上传图片后再试。')
+    showErrorMessage('无法读取首帧或尾帧图片尺寸，请重新上传图片后再试。', undefined, 'SF-4004')
     return false
   }
 }
@@ -1986,7 +1988,7 @@ function handleFileChange(e: Event) {
   const capability = getModelCapability(settingsStore.selectedModel)
   const fileKind = classifySupportedFile(file)
   if (!fileKind) {
-    showErrorMessage(`仅支持常见格式：图片（${IMAGE_FORMAT_HINT}）、视频（${VIDEO_FORMAT_HINT}）`)
+    showErrorMessage(`仅支持常见格式：图片（${IMAGE_FORMAT_HINT}）、视频（${VIDEO_FORMAT_HINT}）`, undefined, 'SF-3001')
     target.value = ''
     return
   }
@@ -1994,12 +1996,12 @@ function handleFileChange(e: Event) {
   const isVideo = fileKind === 'video'
 
   if (isImage && !capability?.localUploadInputs?.includes('image')) {
-    showErrorMessage('当前模型不支持本地图片上传')
+    showErrorMessage('当前模型不支持本地图片上传', undefined, 'SF-2008')
     return
   }
 
   if (isVideo && !capability?.localUploadInputs?.includes('video')) {
-    showErrorMessage('当前模型不支持本地视频上传')
+    showErrorMessage('当前模型不支持本地视频上传', undefined, 'SF-2008')
     return
   }
 
@@ -2021,7 +2023,7 @@ async function handleViduFrameChange(e: Event, position: 'start' | 'end') {
 
   const frameFormatError = validateUploadFileKind(file, 'image')
   if (frameFormatError) {
-    showErrorMessage(`首尾帧生视频仅支持常见图片格式（${IMAGE_FORMAT_HINT}）`)
+    showErrorMessage(`首尾帧生视频仅支持常见图片格式（${IMAGE_FORMAT_HINT}）`, undefined, 'SF-3001')
     target.value = ''
     return
   }
@@ -2030,7 +2032,7 @@ async function handleViduFrameChange(e: Event, position: 'start' | 'end') {
   try {
     dimensions = await getImageDimensions(file)
   } catch (error) {
-    showErrorMessage('无法读取图片尺寸，请重新上传图片后再试。')
+    showErrorMessage('无法读取图片尺寸，请重新上传图片后再试。', undefined, 'SF-4004')
     target.value = ''
     return
   }
@@ -2275,11 +2277,18 @@ function clearMultimodalAssets(options: { revoke?: boolean } = {}) {
 
 /**
  * 输入框键盘处理：
+ * - ⌘ / Ctrl + Enter：发送；
  * - 当 @ 引用菜单打开时：↑/↓ 切换高亮项，Enter/Tab 选中当前项，Esc 关闭菜单；
- * - 菜单关闭时：Enter 仅作为普通换行（不再触发发送）。
+ * - 其余情况：Enter 仅作为普通换行。
  */
 function handleComposerKeydown(event: KeyboardEvent) {
   if (event.isComposing) return
+  // ⌘ / Ctrl + Enter 发送；单独按 Enter 只是换行。
+  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault()
+    if (canSend.value && !activeSessionGenerating.value) void handleSend()
+    return
+  }
   if (!showMentionMenu.value || !mentionCandidates.value.length) return
 
   const total = mentionCandidates.value.length
@@ -7609,13 +7618,13 @@ async function handleRegenerate(message: Message) {
   font-weight: 800;
   letter-spacing: 0.01em;
   cursor: pointer;
-  box-shadow: 0 12px 26px rgba(96, 140, 220, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  box-shadow: 0 8px 18px rgba(20, 24, 30, 0.16);
   transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
 }
 
 .generate-btn:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 16px 32px rgba(96, 140, 220, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.68);
+  box-shadow: 0 12px 24px rgba(20, 24, 30, 0.2);
 }
 
 .generate-btn:disabled {
@@ -7631,7 +7640,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .generate-kbd {
-  color: rgba(15, 22, 38, 0.42);
+  color: rgba(255, 255, 255, 0.62);
   font-size: 10px;
   font-weight: 600;
 }
@@ -7639,7 +7648,7 @@ async function handleRegenerate(message: Message) {
 .generate-spinner {
   width: 12px;
   height: 12px;
-  border: 2px solid rgba(15, 22, 38, 0.24);
+  border: 2px solid rgba(255, 255, 255, 0.3);
   border-top-color: var(--sf-surface);
   border-radius: 50%;
   animation: video-spin 0.9s linear infinite;

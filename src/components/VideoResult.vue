@@ -58,7 +58,7 @@ const createdTimeLabel = computed(() => {
 function download() {
   const link = document.createElement('a')
   link.href = props.result.url
-  link.download = `aiping-video-${Date.now()}.mp4`
+  link.download = `stepframe-video-${Date.now()}.mp4`
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
   document.body.appendChild(link)

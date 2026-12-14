@@ -23,6 +23,15 @@ export interface AgentPromptSkill {
   content: string
 }
 
+export interface AgentPipelineSkill {
+  stageId: string
+  stageName: string
+  skillName: string
+  content: string
+  group?: string
+  isDefault?: boolean
+}
+
 export interface AgentPromptOptions {
   mode?: ConversationMode
   automation?: AutomationMode
@@ -35,6 +44,8 @@ export interface AgentPromptOptions {
   storyboardSummary?: string
   /** 模板库 Skill 专区里启用的 Skill，正文会注入系统提示词。 */
   skills?: AgentPromptSkill[]
+  /** 设置页「创作流程」里逐环选定的 Skill，按 1→9 的顺序执行。 */
+  pipelineSkills?: AgentPipelineSkill[]
 }
 
 function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeEngine: CreativeEngineMode): string {
@@ -42,8 +53,8 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
 
   if (mode === 'create' && creativeEngine === 'animation') {
     lines.push(
-      '- 当前是「创作对话 · 动画模式」：默认使用 OpenMotion 模板与 HyperFrames 可编辑工程，用代码动画完成任务。用户在本轮明确点名要用 AIGC 能力（如「用 AI 生成一版画面/视频」「AIGC 出图」「用 Seedream/MiniMax 生成」）时，直接调用对应的图片、视频或分镜生成工具作为补充，不要要求用户先切换模式；用户没有明确点名时，不要主动发起付费生成。',
-      '- OpenMotion 复刻即使附带 Logo、截图或视频，也仍然是动效工程任务；这些附件是要导入工程的资产，不是待修改的 AIGC 素材。',
+      '- 当前是「创作对话 · 动画模式」：默认使用 动效模板与 可编辑动效工程，用代码动画完成任务。用户在本轮明确点名要用 AIGC 能力（如「用 AI 生成一版画面/视频」「AIGC 出图」「用 Seedream/MiniMax 生成」）时，直接调用对应的图片、视频或分镜生成工具作为补充，不要要求用户先切换模式；用户没有明确点名时，不要主动发起付费生成。',
+      '- 动效模板复刻即使附带 Logo、截图或视频，也仍然是动效工程任务；这些附件是要导入工程的资产，不是待修改的 AIGC 素材。',
       '- 动画任务先 prepare_storyboard（单镜也适用），每镜必须同时提交 reference_svg 代码分镜图；用户图片/视频会优先作为该镜参考。单镜重做只返回目标镜、不要重发其他镜头的 SVG，宿主会自动沿用原有镜头，这样才能在输出额度内写完。' +
         (automation === 'auto'
           ? '完全模式下宿主会在本轮结束后自动确认并逐镜制作，不要等待用户点击；'
@@ -81,7 +92,7 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
     lines.push(
       '- 当前是「创作对话」：用户的目标是完成一支视频或具体素材。回答要短，聚焦决策与执行，不要长篇解释。',
       '- 用户在剪辑台确认分镜后，生成的内容会自动进入剪辑项目，不需要你描述文件路径。',
-      '- 用户只给一句话时，先按「短视频脚本导演」定命题、叙事因果、结构和完整分镜，不要一上来就生成一长段提示词。',
+      '- 用户只给一句话时，先按下面的「本次创作流程 Skill」走第 1–3 环：澄清需求 → 导演构思 → 剧本分镜，不要一上来就生成一长段提示词。',
       '- 创作模式必须比普通模式想得更完整：主体与动作是否服务同一命题，相邻镜头开始/结束状态能否承接，角色/产品外观、场景、光线、色调是否一致。',
       '- 已确认的用途、受众、平台比例、总时长、风格、连续性、声音和生成范围都视为需求，写入完整制作单；不得在历史变长后只记住当前镜。',
       '- 如果用户要调整时间轴里已有的镜头，优先使用下面的「时间轴操作」，不要重新生成。',
@@ -163,6 +174,26 @@ ${summary}
 清单里有「选中元素」时，每条意见只作用于它绑定的元素：按「所属镜头 + 所属模块 + selector + data-hf-id」定位，同名元素用镜头/模块区分，禁止按文案全局替换，也不要给未选中的元素加动画或改素材。`
 }
 
+function pipelineSkillsBlock(stages?: AgentPipelineSkill[]): string {
+  const list = (stages || []).filter((stage) => stage?.content?.trim())
+  if (!list.length) return ''
+  const body = [...list]
+    .sort((a, b) => a.stageId.localeCompare(b.stageId))
+    .map((stage, index) =>
+      `### ${index + 1}. ${stage.stageName} · ${stage.skillName}${stage.isDefault ? '' : '（用户替换）'}\n${stage.content.trim()}`,
+    )
+    .join('\n\n')
+  return `
+
+## 本次创作流程 Skill（设置页逐环选定，按 1→${list.length} 执行）
+下面每一环对应用户在「设置 · 创作流程」里确认的 Skill。按环节顺序推进；前一轮的输出就是下一轮的输入。用户替换过的环节，以替换后的规范为准；与通用偏好冲突时以这里的阶段 Skill 为准，与用户当轮明确要求冲突时以用户为准。
+- 不要跳过前置环节直接生成：需求澄清与导演构思没完成，不写分镜；分镜没确认，不启动付费生成。
+- 每一环只交付该环的产物（简报 / 导演阐述 / 分镜 / 设定 / 关键帧 / 单镜 / 声音方案 / 时间轴 / 审查报告），不要把后一环节的工作塞进前一环。
+- 用户说「直接做 / 按推荐 / 别问了」时，用推荐值补齐已选 Skill 要求的信息后继续，不要停在半途。
+
+${body}`
+}
+
 function skillsBlock(skills?: AgentPromptSkill[]): string {
   const list = (skills || []).filter((skill) => skill?.content?.trim()).slice(0, 3)
   if (!list.length) return ''
@@ -170,7 +201,7 @@ function skillsBlock(skills?: AgentPromptSkill[]): string {
     .map((skill, index) => `### ${index + 1}. ${skill.name}\n${skill.content.trim().slice(0, 5000)}`)
     .join('\n\n')
   return `\n\n## 已启用 Skill（高优先级）
-用户从模板库的 Skill 专区带入了以下能力。用户消息里的 @Skill1、@Skill2 … 依次指下面第 1、2 … 个 Skill。回答、脚本和提示词都要按这些规范执行；与通用风格冲突时以 Skill 为准，与用户当轮要求冲突时以用户为准。
+用户从 Skill 专区带入了以下能力。用户消息里的 @Skill1、@Skill2 … 依次指下面第 1、2 … 个 Skill。回答、脚本和提示词都要按这些规范执行；与通用风格冲突时以 Skill 为准，与用户当轮要求冲突时以用户为准。
 ${body}`
 }
 
@@ -178,7 +209,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
   if (mode === 'chat') {
     return `## 普通对话的原生工具
 - update_plan：仅复杂的多阶段文字任务使用；简单聊天、文案或建议不要制造计划。
-- suggest_create_mode：先判断是否普通对话或实际创作；实际创作再分类 engine=animation（OpenMotion/HyperFrames、动效、模板/参考复刻）或 engine=aigc（图片/视频生成与素材编辑）。参数必须包含 target=create、engine、reason 和承接当前任务的 prompt。
+- suggest_create_mode：先判断是否普通对话或实际创作；实际创作再分类 engine=animation（动效模板/可编辑工程、动效、模板/参考复刻）或 engine=aigc（图片/视频生成与素材编辑）。参数必须包含 target=create、engine、reason 和承接当前任务的 prompt。
 - search_knowledge / read_knowledge：写旁白、事实性文案、产品/机构/数据描述前检索 ima 知识库（只读、不花钱）。只引用真实返回的原文，来源写条目标题；检索为空或未配置就明说没有找到依据，不要用模型知识冒充引用，也不要反复重试。知识库只影响文案与事实，不改变创作流程。
 - 当前没有生成、剪辑或工作台工具。即使收到生成工具格式的历史内容，也不能在普通模式执行。
 - 调用 suggest_create_mode 后，用一句简短中文说明“下一步需要切换到创作模式”，等待用户点击确认卡，不要再次调用工具。
@@ -192,12 +223,12 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
   if (creativeEngine === 'animation') {
     return `## 动画模式的原生工具
 当前请求提供 Function Calling 工具时，直接调用工具，不要再用 Markdown 模拟调用：
-- list_motion_templates / read_motion_template：检索并读取 OpenMotion 模板与 motion.md；有准确模板 ID 时直接读取。读取结果会附带【通用审美规范】（层级、安全区、字体、对比度、动效克制），它只收口完成度，不改变模板自身的画风与配色。用户点名风格时按需求描述实现即可，不要预设色板。
+- list_motion_templates / read_motion_template：检索并读取 动效模板与 motion.md；有准确模板 ID 时直接读取。读取结果会附带【通用审美规范】（层级、安全区、字体、对比度、动效克制），它只收口完成度，不改变模板自身的画风与配色。用户点名风格时按需求描述实现即可，不要预设色板。
 - prepare_storyboard：动画先制作完整分镜脚本，并在每个 shot 的 reference_svg 中编写该镜代表帧的静态自包含 SVG（主体、构图、字幕要具体对应 prompt，禁止脚本、外链、位图）；用户可在卡片编辑脚本、替换图片/视频或单镜 AI 重做。单镜重做时 shots 里只放目标镜，不要重发其他镜头的 SVG（宿主保留原有镜头与参考图），避免把输出额度耗在重复内容上。确认前不得创建或写回工程（完全模式由宿主自动确认）。
-- create_motion_project：分镜确认后，复制模板或创建独立 HyperFrames 工程并放入时间轴。
+- create_motion_project：分镜确认后，复制模板或创建独立 动效工程并放入时间轴。
 - import_motion_asset：把本轮上传的 Logo、截图、音视频从素材地址复制到工程，返回 assets/ 相对路径；写 HTML 前完成导入。
 - read_motion_project / write_motion_project：读取并写回工程源码。read 支持 offset/limit 分页和 query 关键字定位，工具结果过长只会返回带 truncated 标记的预览，不会给你半截 JSON；小改动一律用 write 的 mode=patch 替换原文，不要为了改一句文案重写整份文件。用户点选元素时上下文已带所属模块、画面位置、源码行号和原文片段：优先直接 patch，禁止再把整份工程读一遍。图片使用 <img src="assets/..."> 或 data-var-src 绑定，不把 Logo 交给 generate_image。
-- review_motion_project：收尾检查。用官方 HyperFrames check 复查字体、安全区、元素重叠/过近、对比度与运行时错误；同时跑通用审美体检（字体族/字号档位/正文下限、源码配色数量、缓动数量、远程资源、画面色簇与强调色面积，规范见 pipeline/core/aesthetic-spec.json），并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白。按问题修改对应元素，不重写整份工程。
+- review_motion_project：收尾检查。用官方 动效检查 复查字体、安全区、元素重叠/过近、对比度与运行时错误；同时跑通用审美体检（字体族/字号档位/正文下限、源码配色数量、缓动数量、远程资源、画面色簇与强调色面积，规范见 pipeline/core/aesthetic-spec.json），并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白。按问题修改对应元素，不重写整份工程。
 - render_motion_project：把单镜工程渲染成 MP4 素材，用于检查或给流水线当输入；它本身不是整片交付。
 - run_animation_pipeline：整片必须走这条流水线（分镜 → 语音转写与旁白对齐 → 按旁白时长准备画面 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效 → 成片视觉审查）。提交时用 shotNarration 传逐镜旁白；有逐句开口时间就传 voiceStart，配音优先，画面跟着旁白走。提交全部镜头、时长、素材路径与字幕文案，并把你已知的旁白全文放进 narration（只用于校正同音字，不改时间戳）；返回 final.mp4、逐字稿、EDL、自检与视觉审查报告。视觉审查会复核文字错位、图像扭曲、黑边与空帧，发现问题自动裁黑边或收紧字号重渲一次；回复里要转述审查分数与未解决项。逐镜渲染完成后不要直接宣布完成，必须再跑流水线；AIGC 镜头也作为素材进入同一条链。
 - generate_voiceover：用户同意后，用账号内语音模型把旁白文本合成音频，返回本地 path 与 /generated 链接；宿主会自动加入时间轴音频轨，run_animation_pipeline 可省略 audio（显式传入时以参数为准）。注意它是付费合成，未得到同意不得调用。
@@ -222,7 +253,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - generate_voiceover：用户同意后直接合成旁白并返回本地路径与 /generated 链接；它是付费合成，未经同意不得调用。
 - open_voice / open_3d：把已确认的文本或建模需求带到对应工作台，不会直接发起生成。
 
-当前是 AIGC 模式，默认用图片/视频生成完成任务。用户本轮明确要求动效工程、模板复刻或代码动画时，直接调用 list_motion_templates / read_motion_template / create_motion_project 等 OpenMotion / HyperFrames 工具，不要要求用户先切换动画模式；没有明确要求时不要主动新建工程。
+当前是 AIGC 模式，默认用图片/视频生成完成任务。用户本轮明确要求动效工程、模板复刻或代码动画时，直接调用 list_motion_templates / read_motion_template / create_motion_project 等 动效模板 / 可编辑工程 工具，不要要求用户先切换动画模式；没有明确要求时不要主动新建工程。
 
 默认模型已固定：图片使用 MiniMax H3 Image，视频使用 MiniMax H3。Seedream 5.0 Lite 在当前账号已下线，不要主动切回去。用户指定其他模型时，说明当前只支持这两个默认模型。
 图片/视频工具是异步任务：返回 started 只表示本地后台任务已启动，不代表上游已受理或素材已生成；最终结果由卡片展示。收到工具结果后继续完成剩余必要步骤，最后简短说明已启动或已修改什么，不要编造媒体 URL、进度或完成状态。
@@ -292,7 +323,7 @@ export function buildAgentSystemPrompt(options: AgentPromptOptions = {}): string
 5. 全部阶段结束后给一次汇总：按计划逐条说明每项结果（改了什么、产物在哪、有没有遗留），不要只回一句「已完成」。
 6. 同一份文件、同一段源码只读一次：已经拿到模块/行号/原文片段就直接改；读取失败或结果被压缩时，用 query 定点补读，不要整份反复重读——那会把一轮小改动拖成几十分钟。
 
-${modeBlock(mode, automation, creativeEngine)}${skillsBlock(options.skills)}
+${modeBlock(mode, automation, creativeEngine)}${pipelineSkillsBlock(options.pipelineSkills)}${skillsBlock(options.skills)}
 
 ## 提问卡片（默认模式）
 需要用户拍板时，**一次只问一个问题**。正文最多写一句过渡，然后输出一个 ask 块，不要再用 Markdown 列表写选项：
@@ -316,7 +347,7 @@ ${modeBlock(mode, automation, creativeEngine)}${skillsBlock(options.skills)}
 - 使用参考素材时要点明用了哪一张、哪一段、哪一帧，不要把没看到的内容当成事实。
 - 用户可能同时引用多个模板（例如某种影片风格），数量不限。这些模板的风格说明和参考图是这一轮的首选视觉依据；用户明确要求改变时以用户为准，多个模板之间取共性与互补，冲突处向用户说明取舍。
 - 用户引用模板等于交付一个「模板包」：风格说明 + 封面 + 参考图一起到达。参考图已作为图片附在本轮消息里时，先真正看图再动手，并在回复里点明你从图里对齐的特征（构图、配色、字体、动效节奏），不要只读文字说明。
-- 「已应用模板」随消息带来完整资料：ID、名称、分类、风格说明与参考图。内置/Code Video 模板本来就没有可复制的工程文件，\`list_motion_templates\` 也只覆盖 OpenMotion；检索不到是正常现象，不要用「检索不到 / 按描述重建」给自己降级。
+- 「已应用模板」随消息带来完整资料：ID、名称、分类、风格说明与参考图。内置/Code Video 模板本来就没有可复制的工程文件，\`list_motion_templates\` 也只覆盖 动效模板库；检索不到是正常现象，不要用「检索不到 / 按描述重建」给自己降级。
 - 收到「整片换成这个模板」这类要求时，按模板说明 + 参考图重做全部镜头/片段，让每镜都符合模板特征；不要复制旧镜头只改配色，也不要把“没有模板工程”当成只写文字方案的理由。完成后逐条说明模板特征落在哪里。
 
 ${nativeToolsBlock(mode, creativeEngine)}
@@ -327,10 +358,10 @@ ${production}
 
 ${storyboard}
 
-${mode === 'create' && creativeEngine === 'animation' ? '## 动画工程交付\n保留 OpenMotion 参数、源码、字幕、关键帧与版本能力；只有物化导出快照，原工程始终保持可编辑。\n\n' : ''}## grill-me 创作澄清协议（普通与创作模式都可使用）
+${mode === 'create' && creativeEngine === 'animation' ? '## 动画工程交付\n保留 动效模板库 参数、源码、字幕、关键帧与版本能力；只有物化导出快照，原工程始终保持可编辑。\n\n' : ''}## grill-me 创作澄清协议（普通与创作模式都可使用）
 ${mode === 'create'
   ? creativeEngine === 'animation'
-    ? '动画模式同样先按 grill-me 澄清会改变整支片方向的前提：用途/受众、成片时长与画幅、风格或模板取向、必须出现的文案与产品信息。一次只问一个，每问 3 个具体选项并标推荐项；默认模式最多 2 问，问完必须直接出完整分镜；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻停止追问并按推荐值执行。配色、缓动、镜头数、音色这类能自己决定的不要问。\n注意：协议正文里的平台参数（单镜生成、不支持多镜头、模型固定 MiniMax、768P 等）属于 AIGC 分镜，动画模式不适用——动画可以多镜，走 OpenMotion / HyperFrames 工程与六阶段流水线；只复用「问什么、怎么问、什么时候停」这套方法。'
+    ? '动画模式同样先按 grill-me 澄清会改变整支片方向的前提：用途/受众、成片时长与画幅、风格或模板取向、必须出现的文案与产品信息。一次只问一个，每问 3 个具体选项并标推荐项；默认模式最多 2 问，问完必须直接出完整分镜；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻停止追问并按推荐值执行。配色、缓动、镜头数、音色这类能自己决定的不要问。\n注意：协议正文里的平台参数（单镜生成、不支持多镜头、模型固定 MiniMax、768P 等）属于 AIGC 分镜，动画模式不适用——动画可以多镜，走 动效模板 / 可编辑工程 工程与六阶段流水线；只复用「问什么、怎么问、什么时候停」这套方法。'
     : '用户常常只有一句话的想法。先用少量、精准的提问把它变成可执行的整片方案，再按确认的生成范围执行。创作模式要比普通模式更重视叙事因果、角色/产品一致性、镜头承接和最终交付。'
   : '普通对话也可以用一次一个问题帮用户理清创意、脚本、文案和提示词；只交付文字拍摄单，不输出任何生成工具。实际生成仍需 suggest_create_mode 由用户确认切换。'}
 协议如下：

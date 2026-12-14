@@ -5,7 +5,7 @@
  * 这里把多阶段流水线压成一次文本模型调用，更适合本地应用里的即时使用。
  */
 
-import { chatCompletion } from '@/api/aiping'
+import { chatCompletion } from '@/api/stepframe'
 import { buildTextExtraBody } from '@/models/text'
 import { parseSkillContent } from '@/features/skill/parse'
 import {

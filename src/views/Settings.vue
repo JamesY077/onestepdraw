@@ -25,7 +25,7 @@
 
         <span :class="['status-pill', apiStore.isConnected ? 'ok' : 'idle']">
           <i aria-hidden="true" />
-          {{ apiStore.isConnected ? '已连接' : '未验证' }}
+          {{ apiStore.isConnected ? '已登录' : '未登录' }}
         </span>
       </header>
 
@@ -45,7 +45,7 @@
           </div>
           <div class="nav-foot">
             <span>步帧</span>
-            <span>v1.2.0</span>
+            <span class="nav-foot__version">v1.2.0 <BetaBadge /></span>
           </div>
         </aside>
 
@@ -53,35 +53,34 @@
           <!-- 账号与连接 -->
           <section id="account" class="panel">
             <div class="panel-head">
-              <h2>账号与连接</h2>
-              <p>步帧通过 AIPing 调用模型。密钥只存放在{{ SESSION_SCOPE }}。</p>
+              <h2>账号</h2>
+              <p>账号就是 API Key。密钥只存放在{{ SESSION_SCOPE }}，不会写入工程或素材目录。</p>
             </div>
 
             <div class="detail-list">
               <div class="detail-row">
-                <span class="detail-label">服务地址</span>
-                <span class="detail-value mono">{{ settingsApiBaseUrl }}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-label">API 密钥</span>
+                <span class="detail-label">账号</span>
                 <span class="detail-value mono">{{ maskedKeyText }}</span>
               </div>
               <div class="detail-row">
-                <span class="detail-label">连接状态</span>
+                <span class="detail-label">登录状态</span>
                 <span :class="['tag', apiStore.isConnected ? 'ok' : 'idle']">
-                  {{ apiStore.isConnected ? '已连接' : '未验证' }}
+                  {{ apiStore.isConnected ? '已登录' : '未登录' }}
                 </span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">登录周期</span>
+                <span class="detail-value">本自然周内有效，每周一 00:00 重新验证</span>
               </div>
             </div>
 
             <div class="panel-actions">
-              <button class="btn ghost" type="button" @click="openEditConfig">编辑配置</button>
-              <button class="btn solid" type="button" :disabled="testing" @click="handleTest">
+              <button class="btn ghost" type="button" @click="openEditConfig">
+                {{ apiStore.apiKey ? '更换 API Key' : '登录账号' }}
+              </button>
+              <button class="btn solid" type="button" :disabled="testing || !apiStore.apiKey" @click="handleTest">
                 {{ testing ? '正在测试…' : '测试连接' }}
               </button>
-              <a class="text-link" href="https://aiping.cn/user/apikey" target="_blank" rel="noopener">
-                获取 AIPing 密钥 ↗
-              </a>
             </div>
 
             <p v-if="testStatus" :class="['notice', testStatusType]">{{ testStatus }}</p>
@@ -97,18 +96,16 @@
             <div class="detail-list">
               <div class="detail-row">
                 <span class="detail-label">版本</span>
-                <span class="detail-value">v1.2.0</span>
+                <span class="detail-value version-value">v1.2.0 <BetaBadge /></span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">阶段</span>
+                <span class="detail-value">测试版（BETA），功能与模型随时调整</span>
               </div>
               <div class="detail-row">
                 <span class="detail-label">仓库</span>
                 <a class="detail-value text-link" :href="repoUrl" target="_blank" rel="noopener">
                   {{ repoUrlLabel }}
-                </a>
-              </div>
-              <div class="detail-row">
-                <span class="detail-label">文档</span>
-                <a class="detail-value text-link" href="https://aiping.cn/docs" target="_blank" rel="noopener">
-                  aiping.cn/docs
                 </a>
               </div>
             </div>
@@ -197,7 +194,7 @@
             <div class="engine-row builtin-row">
               <div class="engine-row-main">
                 <strong>{{ BUILTIN_AGENT_NAME }} <span class="engine-vendor">项目内置</span></strong>
-                <span class="engine-meta">仅通过 AIPing 连接，不依赖本机 CLI</span>
+                <span class="engine-meta">使用账号模型，不依赖本机 CLI</span>
               </div>
               <button
                 class="btn tiny"
@@ -292,6 +289,123 @@
             </ul>
           </section>
 
+          <!-- 创作流程 -->
+          <section id="pipeline" class="panel pipeline-panel">
+            <div class="panel-head">
+              <h2>创作流程</h2>
+              <p>
+                从一句话到成片，固定走 9 个环节。每一环默认绑定一份 Stepframe 官方 Skill；
+                可以逐环换成 Skill 专区里的 Skill 或自己上传的 Skill，创作对话会按这里的选择执行。
+              </p>
+            </div>
+
+            <div class="pipeline-overview">
+              <div class="pipeline-overview__copy">
+                <strong>本次流程已定制 {{ pipelineStore.customizedCount }} 环</strong>
+                <p>未替换的环节使用平台官方 Skill。上传自己的 Skill 后，点环节旁的刷新即可选用；替换只影响创作对话，不会改动已有工程。</p>
+              </div>
+              <div class="pipeline-overview__actions">
+                <button class="btn ghost" type="button" @click="goSkillZone">
+                  去 Skill 专区上传
+                </button>
+                <button
+                  v-if="pipelineStore.customizedCount"
+                  class="btn ghost"
+                  type="button"
+                  @click="pipelineStore.resetAll()"
+                >
+                  全部恢复默认
+                </button>
+              </div>
+            </div>
+
+            <p v-if="pipelineRefreshNote" class="pipeline-refresh-note">{{ pipelineRefreshNote }}</p>
+
+            <ol class="pipeline-timeline">
+              <li
+                v-for="stage in pipelineStages"
+                :key="stage.id"
+                class="pipeline-step"
+                :class="{ 'is-customized': !pipelineStore.isStageDefault(stage.id) }"
+              >
+                <div class="pipeline-marker" aria-hidden="true">
+                  <span>{{ String(stage.order).padStart(2, '0') }}</span>
+                </div>
+
+                <div class="pipeline-card">
+                  <div class="pipeline-card__head">
+                    <div class="pipeline-card__title">
+                      <h3>{{ stage.name }}</h3>
+                      <span class="pipeline-deliverable">{{ stage.deliverable }}</span>
+                    </div>
+                    <button
+                      v-if="!pipelineStore.isStageDefault(stage.id)"
+                      class="pipeline-reset"
+                      type="button"
+                      @click="pipelineStore.resetStage(stage.id)"
+                    >
+                      恢复默认
+                    </button>
+                  </div>
+
+                  <p class="pipeline-card__desc">{{ stage.description }}</p>
+
+                  <div class="pipeline-select-row">
+                    <label class="pipeline-label" :for="`pipeline-skill-${stage.id}`">环节 Skill</label>
+                    <div class="pipeline-select-wrap">
+                      <select
+                        :id="`pipeline-skill-${stage.id}`"
+                        class="pipeline-select"
+                        :value="pipelineStore.selectionFor(stage.id)"
+                        @change="handlePipelineSkillChange(stage.id, $event)"
+                      >
+                        <optgroup
+                          v-for="group in pipelineGroups(stage.id)"
+                          :key="group.label"
+                          :label="group.label"
+                        >
+                          <option
+                            v-for="choice in group.choices"
+                            :key="choice.value"
+                            :value="choice.value"
+                          >
+                            {{ choice.name }}
+                          </option>
+                        </optgroup>
+                      </select>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                        <path d="m7 10 5 5 5-5" />
+                      </svg>
+                    </div>
+                    <span class="pipeline-option-count">{{ pipelineStore.choicesForStage(stage.id).length }} 个可选</span>
+                    <button
+                      class="pipeline-refresh"
+                      type="button"
+                      :aria-label="`刷新${stage.name}的可选 Skill`"
+                      title="手动刷新 Skill 列表（上传或删除 Skill 后使用）"
+                      @click="refreshPipelineSkills(stage.id)"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M19 8.5A7.2 7.2 0 0 0 6 7.4L4.5 9" />
+                        <path d="M4.5 4.8V9H8.7" />
+                        <path d="M5 15.5A7.2 7.2 0 0 0 18 16.6L19.5 15" />
+                        <path d="M19.5 19.2V15h-4.2" />
+                      </svg>
+                    </button>
+                  </div>
+
+                  <p v-if="pipelineStore.stageSkill(stage.id)" class="pipeline-current">
+                    <span class="pipeline-current__dot" aria-hidden="true" />
+                    {{ pipelineStore.stageSkill(stage.id)?.name }}
+                    <span v-if="pipelineStore.stageSkill(stage.id)?.isDefault" class="pipeline-current__tag">平台官方</span>
+                    <span v-else class="pipeline-current__tag is-custom">已替换</span>
+                    <span class="pipeline-current__summary">{{ pipelineStore.stageSkill(stage.id)?.summary }}</span>
+                  </p>
+                </div>
+              </li>
+            </ol>
+          </section>
+
           <!-- 创作偏好 -->
           <section id="creation" class="panel">
             <div class="panel-head">
@@ -335,9 +449,7 @@
                   :placeholder="defaultPolishModel"
                   @blur="settingsStore.saveToStorage()"
                 />
-                <a href="https://www.aiping.cn/modelList" target="_blank" rel="noopener" class="text-link">
-                  查看官方模型列表 ↗
-                </a>
+                <p class="field-hint">填写账号已开放的模型 ID；留空时使用默认模型。</p>
               </div>
               <div class="field">
                 <label for="polish-system-prompt">系统提示词</label>
@@ -426,33 +538,64 @@
             </div>
           </section>
 
+          <!-- 报错码 -->
+          <section id="errors" class="panel">
+            <div class="panel-head">
+              <h2>报错码</h2>
+              <p>每个失败都有一个稳定报错码。先按码自查，反馈时一并提供，定位会快很多。</p>
+            </div>
+
+            <label class="error-search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="6.5" />
+                <path d="m16 16 3.4 3.4" />
+              </svg>
+              <input v-model="errorQuery" type="search" placeholder="搜索报错码、关键词或现象" aria-label="搜索报错码" />
+              <span>{{ errorTotal }} 条</span>
+            </label>
+
+            <div class="error-groups">
+              <details
+                v-for="(group, index) in errorGroups"
+                :key="group.category.id"
+                class="error-group"
+                :open="index === 0 || !!errorQuery"
+              >
+                <summary>
+                  <span>{{ group.category.label }}</span>
+                  <span class="error-group-count">{{ group.entries.length }}</span>
+                </summary>
+                <p class="error-group-desc">{{ group.category.description }}</p>
+                <div class="error-list">
+                  <div v-for="entry in group.entries" :key="entry.code" class="error-row">
+                    <div class="error-row-head">
+                      <span class="error-code">{{ entry.code }}</span>
+                      <strong>{{ entry.title }}</strong>
+                      <span v-if="entry.retryable" class="error-retry">可重试</span>
+                    </div>
+                    <p class="error-cause">{{ entry.cause }}</p>
+                    <p class="error-solution"><b>初步解决</b>{{ entry.solution }}</p>
+                  </div>
+                </div>
+              </details>
+              <p v-if="!errorGroups.length" class="error-empty">没有匹配的报错码，换个关键词试试。</p>
+            </div>
+          </section>
+
         </main>
       </div>
     </div>
 
     <div v-if="showEditConfig" class="modal-overlay" @click.self="showEditConfig = false">
       <div class="modal">
-        <h3>更新 API 访问信息</h3>
-        <p class="modal-lead">密钥只保存在{{ SESSION_SCOPE }}。</p>
-        <div class="field">
-          <label for="edit-base-url">服务地址</label>
-          <input
-            id="edit-base-url"
-            v-model="newApiBaseUrl"
-            class="text-input"
-            placeholder="https://aiping.cn/api/v1"
-          />
-          <p class="field-hint">需要 OpenAI baseURL 格式，例如：https://aiping.cn/api/v1。</p>
-        </div>
+        <h3>更新账号 API Key</h3>
+        <p class="modal-lead">验证通过后会替换本机保存的账号，密钥只保存在{{ SESSION_SCOPE }}。</p>
         <ApiKeyInput v-model="newApiKey" />
-        <a class="text-link" href="https://aiping.cn/user/apikey" target="_blank" rel="noopener">
-          获取 AIPing 密钥 ↗
-        </a>
         <p v-if="editStatus" :class="['notice', editStatusType]">{{ editStatus }}</p>
         <div class="panel-actions">
           <button class="btn ghost" type="button" @click="showEditConfig = false">取消</button>
-          <button class="btn solid" type="button" :disabled="!newApiBaseUrl || !newApiKey || saving" @click="handleSaveConfig">
-            {{ saving ? '正在保存…' : '保存修改' }}
+          <button class="btn solid" type="button" :disabled="!newApiKey || saving" @click="handleSaveConfig">
+            {{ saving ? '正在验证…' : '验证并保存' }}
           </button>
         </div>
       </div>
@@ -476,25 +619,64 @@ import {
   useSettingsStore,
 } from '@/stores/settingsStore'
 import { useSkillStore } from '@/stores/skillStore'
+import { usePipelineStore } from '@/stores/pipelineStore'
+import { PIPELINE_STAGES } from '@/features/pipeline/stages'
 import { BUILTIN_AGENT_NAME, useLocalAgentStore } from '@/stores/localAgentStore'
 import { DEFAULT_QUALITY_SKILLS } from '@/features/skill/builtin'
 import { maskApiKey } from '@/utils/format'
 import { SESSION_SCOPE, STORAGE_SCOPE } from '@/utils/platform'
-import { testConnectionWithDetail } from '@/api/aiping'
-import { AIPING_PUBLIC_API_BASE_URL, isOpenAiBaseUrlFormat } from '@/api/config'
+import { testConnectionWithDetail } from '@/api/stepframe'
+import { getErrorEntriesByCategory } from '@/features/errors/codes'
+import { normalizeApiKeyInput } from '@/features/auth/access'
+import BetaBadge from '@/components/common/BetaBadge.vue'
 
 const router = useRouter()
 const apiStore = useApiStore()
 const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
 const skillStore = useSkillStore()
+const pipelineStore = usePipelineStore()
 const localAgentStore = useLocalAgentStore()
 const defaultQualitySkills = DEFAULT_QUALITY_SKILLS
+const pipelineStages = PIPELINE_STAGES
+
+/** 下拉框按来源分组：平台内置 / Skill 库 / 我上传的。 */
+function pipelineGroups(stageId: string) {
+  const groups = new Map<string, { label: string; choices: ReturnType<typeof pipelineStore.choicesForStage> }>()
+  for (const choice of pipelineStore.choicesForStage(stageId)) {
+    if (!groups.has(choice.group)) groups.set(choice.group, { label: choice.group, choices: [] })
+    groups.get(choice.group)!.choices.push(choice)
+  }
+  return [...groups.values()]
+}
+
+function handlePipelineSkillChange(stageId: string, event: Event) {
+  const target = event.target as HTMLSelectElement | null
+  if (!target) return
+  pipelineStore.setStageSkill(stageId, target.value)
+}
+
+/** 去 Skill 专区上传或蒸馏自己的 Skill。 */
+function goSkillZone() {
+  void router.push({ path: '/skill' })
+}
+
+const pipelineRefreshNote = ref('')
+let pipelineRefreshTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 逐环手动刷新：重新读取 Skill 专区与已启用 Skill，下拉框立即更新。 */
+function refreshPipelineSkills(stageId: string) {
+  pipelineStore.refresh()
+  const stage = PIPELINE_STAGES.find((item) => item.id === stageId)
+  pipelineRefreshNote.value = `已刷新${stage ? `「${stage.name}」` : ''}的可选 Skill`
+  if (pipelineRefreshTimer) clearTimeout(pipelineRefreshTimer)
+  pipelineRefreshTimer = setTimeout(() => {
+    pipelineRefreshNote.value = ''
+  }, 1800)
+}
 
 const showEditConfig = ref(false)
 const newApiKey = ref('')
-const newApiBaseUrl = ref('')
-const settingsApiBaseUrl = ref(apiStore.apiBaseUrl || AIPING_PUBLIC_API_BASE_URL)
 const saving = ref(false)
 const editStatus = ref('')
 const editStatusType = ref<'success' | 'error'>('success')
@@ -507,6 +689,25 @@ const defaultPolishSystemPrompt = DEFAULT_PROMPT_POLISH_SYSTEM_PROMPT
 const defaultPolishModel = DEFAULT_PROMPT_POLISH_MODEL
 const translationStatus = ref('')
 const defaultTranslationModel = DEFAULT_TRANSLATION_MODEL
+
+const errorQuery = ref('')
+const errorGroups = computed(() => {
+  const query = errorQuery.value.trim().toLowerCase()
+  return getErrorEntriesByCategory()
+    .map((group) => ({
+      ...group,
+      entries: query
+        ? group.entries.filter((entry) =>
+            [entry.code, entry.title, entry.cause, entry.solution]
+              .join(' ')
+              .toLowerCase()
+              .includes(query),
+          )
+        : group.entries,
+    }))
+    .filter((group) => group.entries.length > 0)
+})
+const errorTotal = computed(() => errorGroups.value.reduce((total, group) => total + group.entries.length, 0))
 
 const customName = ref(localAgentStore.custom.name)
 const customCommand = ref(localAgentStore.custom.command)
@@ -566,13 +767,14 @@ const navGroups = [
   {
     label: '全局设置',
     items: [
-      { id: 'account', label: '账号与连接' },
+      { id: 'account', label: '账号' },
       { id: 'about', label: '关于与数据' },
     ],
   },
   {
     label: '图像视频创作',
     items: [
+      { id: 'pipeline', label: '创作流程' },
       { id: 'creation', label: '创作偏好' },
       { id: 'skills', label: '默认 Skill' },
     ],
@@ -581,6 +783,12 @@ const navGroups = [
     label: '安装与接入',
     items: [
       { id: 'agents', label: '本机 Agent' },
+    ],
+  },
+  {
+    label: '帮助与诊断',
+    items: [
+      { id: 'errors', label: '报错码' },
     ],
   },
 ]
@@ -627,6 +835,7 @@ async function copyText(text: string) {
 onMounted(() => {
   settingsStore.loadFromStorage()
   skillStore.loadFromStorage()
+  pipelineStore.loadFromStorage()
   localAgentStore.ensureScanned()
   setupSectionObserver()
   if (window.location.hash === '#agents') {
@@ -637,12 +846,12 @@ onMounted(() => {
 onUnmounted(() => {
   observer?.disconnect()
   observer = null
+  if (pipelineRefreshTimer) clearTimeout(pipelineRefreshTimer)
 })
 
 /* ---------------------------------- 账号操作 ---------------------------------- */
 
 function openEditConfig() {
-  newApiBaseUrl.value = apiStore.apiBaseUrl || AIPING_PUBLIC_API_BASE_URL
   newApiKey.value = apiStore.apiKey || ''
   editStatus.value = ''
   showEditConfig.value = true
@@ -658,34 +867,30 @@ async function handleTest() {
     testStatusType.value = 'success'
     apiStore.isConnected = true
   } else {
-    testStatus.value = result.message || '连接失败，请检查 Base URL 和 API Key。'
+    testStatus.value = result.message || '连接失败，请检查 API Key 或网络后重试。'
     testStatusType.value = 'error'
     apiStore.isConnected = false
   }
 }
 
 async function handleSaveConfig() {
-  if (!newApiBaseUrl.value.trim() || !newApiKey.value.trim()) return
-  if (!isOpenAiBaseUrlFormat(newApiBaseUrl.value)) {
-    editStatus.value = '服务地址格式不正确，请填写 OpenAI baseURL 格式，例如：https://aiping.cn/api/v1。'
-    editStatusType.value = 'error'
-    return
-  }
+  const key = normalizeApiKeyInput(newApiKey.value)
+  if (!key) return
 
   saving.value = true
   editStatus.value = ''
-  const ok = await apiStore.testAndSave(newApiKey.value.trim(), newApiBaseUrl.value.trim())
+  const ok = await apiStore.testAndSave(key, apiStore.apiBaseUrl)
   saving.value = false
   if (ok) {
-    settingsApiBaseUrl.value = apiStore.apiBaseUrl
-    editStatus.value = '保存成功，连接验证通过。'
+    newApiKey.value = ''
+    editStatus.value = '保存成功，账号验证通过。'
     editStatusType.value = 'success'
     setTimeout(() => {
       showEditConfig.value = false
       editStatus.value = ''
     }, 900)
   } else {
-    editStatus.value = apiStore.connectionError || '连接验证失败，请检查 Base URL 和 API Key。'
+    editStatus.value = apiStore.connectionError || '这个 API Key 没有通过验证，请确认复制完整后重试。'
     editStatusType.value = 'error'
   }
 }
@@ -700,7 +905,7 @@ async function handleClear() {
   if (!ok) return
   apiStore.clear()
   chatStore.clearMessages()
-  router.replace('/setup')
+  router.replace('/login')
 }
 
 /* ---------------------------------- 创作偏好 ---------------------------------- */
@@ -920,6 +1125,13 @@ function resetTranslationModel() {
   background: var(--sf-surface-3);
   color: var(--sf-ink);
   font-weight: 600;
+}
+
+.nav-foot__version,
+.version-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .nav-foot {
@@ -1866,6 +2078,493 @@ label {
 
   .engine-path {
     max-width: 100%;
+  }
+}
+
+/* ------------------------------ 报错码 ------------------------------ */
+
+.error-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 14px;
+  padding: 0 12px;
+  border: 1px solid var(--sf-line);
+  border-radius: 10px;
+  background: var(--sf-surface-2);
+}
+
+.error-search svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--sf-ink-3);
+}
+
+.error-search input {
+  width: 100%;
+  min-height: 40px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--sf-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+}
+
+.error-search > span {
+  flex: none;
+  color: var(--sf-ink-3);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.error-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.error-group {
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 12px;
+  background: var(--sf-surface-2);
+  overflow: hidden;
+}
+
+.error-group summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 13px;
+  color: var(--sf-ink);
+  font-size: 12.5px;
+  font-weight: 620;
+  cursor: pointer;
+  list-style: none;
+}
+
+.error-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.error-group-count {
+  color: var(--sf-ink-3);
+  font-family: var(--sf-font-mono);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.error-group-desc {
+  margin: 0;
+  padding: 0 13px 10px;
+  color: var(--sf-ink-3);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.error-list {
+  border-top: 1px solid var(--sf-line-soft);
+}
+
+.error-row {
+  padding: 11px 13px;
+  border-bottom: 1px solid var(--sf-line-soft);
+}
+
+.error-row:last-child {
+  border-bottom: 0;
+}
+
+.error-row-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.error-row-head strong {
+  color: var(--sf-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.error-code {
+  color: var(--sf-terra-strong);
+  font-family: var(--sf-font-mono);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+}
+
+.error-retry {
+  padding: 1px 6px;
+  border: 1px solid var(--sf-line);
+  border-radius: 999px;
+  color: var(--sf-ink-3);
+  font-size: 9.5px;
+}
+
+.error-cause {
+  margin: 5px 0 0;
+  color: var(--sf-ink-3);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.error-solution {
+  margin: 4px 0 0;
+  color: var(--sf-ink-2);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.error-solution b {
+  margin-right: 6px;
+  color: var(--sf-terra-strong);
+  font-size: 10px;
+  font-weight: 620;
+}
+
+.error-empty {
+  margin: 4px 0 0;
+  color: var(--sf-ink-3);
+  font-size: 11.5px;
+}
+
+/* ---------------------------------- 创作流程时间轴 ---------------------------------- */
+
+.pipeline-overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 12px;
+  background: var(--sf-surface-2);
+}
+
+.pipeline-overview__copy strong {
+  display: block;
+  color: var(--sf-ink);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.pipeline-overview__copy p {
+  margin: 4px 0 0;
+  color: var(--sf-ink-3);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.pipeline-overview__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.pipeline-refresh-note {
+  margin: -8px 0 14px;
+  color: var(--sf-success);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pipeline-timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 2px 0 0;
+  list-style: none;
+}
+
+/* 贯穿 9 个环节的竖线，落在编号圆点的中轴上。 */
+.pipeline-timeline::before {
+  content: '';
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: 19px;
+  width: 1px;
+  background: linear-gradient(
+    to bottom,
+    var(--sf-line) 0%,
+    var(--sf-line) calc(100% - 24px),
+    transparent 100%
+  );
+}
+
+.pipeline-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.pipeline-marker {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--sf-line);
+  border-radius: 50%;
+  background: var(--sf-surface);
+  color: var(--sf-ink-3);
+  font-family: var(--sf-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+}
+
+.pipeline-step.is-customized .pipeline-marker {
+  border-color: var(--sf-terra);
+  background: var(--sf-terra-wash, #fbf1ed);
+  color: var(--sf-terra-strong);
+}
+
+.pipeline-card {
+  padding: 14px 16px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 13px;
+  background: var(--sf-surface);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.pipeline-card:hover {
+  border-color: var(--sf-line-strong);
+  box-shadow: 0 2px 10px rgba(36, 31, 25, 0.04);
+}
+
+.pipeline-step.is-customized .pipeline-card {
+  border-color: color-mix(in srgb, var(--sf-terra) 28%, var(--sf-line-soft));
+}
+
+.pipeline-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pipeline-card__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pipeline-card__title h3 {
+  margin: 0;
+  color: var(--sf-ink);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.pipeline-deliverable {
+  padding: 2px 7px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 999px;
+  color: var(--sf-ink-3);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.pipeline-reset {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sf-terra-strong);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pipeline-reset:hover {
+  border-color: var(--sf-terra);
+  background: var(--sf-terra-wash, #fbf1ed);
+}
+
+.pipeline-card__desc {
+  margin: 6px 0 12px;
+  color: var(--sf-ink-3);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.pipeline-select-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pipeline-label {
+  flex: none;
+  color: var(--sf-ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pipeline-option-count {
+  flex: none;
+  color: var(--sf-ink-3);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pipeline-refresh {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--sf-line);
+  border-radius: 8px;
+  background: var(--sf-surface-2);
+  color: var(--sf-ink-3);
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease, transform 150ms ease;
+}
+
+.pipeline-refresh svg {
+  width: 14px;
+  height: 14px;
+}
+
+.pipeline-refresh:hover {
+  border-color: var(--sf-terra);
+  background: var(--sf-surface);
+  color: var(--sf-terra-strong);
+  transform: rotate(18deg);
+}
+
+.pipeline-refresh:active {
+  transform: rotate(-12deg) scale(0.96);
+}
+
+.pipeline-select-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.pipeline-select {
+  width: 100%;
+  appearance: none;
+  padding: 8px 32px 8px 11px;
+  border: 1px solid var(--sf-line);
+  border-radius: 9px;
+  background: var(--sf-surface-2);
+  color: var(--sf-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.pipeline-select:hover,
+.pipeline-select:focus-visible {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-surface);
+  outline: none;
+}
+
+.pipeline-select-wrap svg {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  width: 15px;
+  height: 15px;
+  color: var(--sf-ink-3);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.pipeline-current {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 9px 0 0;
+  color: var(--sf-ink-3);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.pipeline-current__dot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sf-success);
+}
+
+.pipeline-current__tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--sf-surface-3);
+  color: var(--sf-ink-3);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.pipeline-current__tag.is-custom {
+  background: var(--sf-terra-wash, #fbf1ed);
+  color: var(--sf-terra-strong);
+}
+
+.pipeline-current__summary {
+  flex-basis: 100%;
+  color: var(--sf-ink-3);
+}
+
+@media (max-width: 720px) {
+  .pipeline-overview {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .pipeline-step {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 9px;
+  }
+
+  .pipeline-timeline::before {
+    left: 15px;
+  }
+
+  .pipeline-marker {
+    width: 30px;
+    height: 30px;
+    font-size: 9px;
+  }
+
+  .pipeline-card {
+    padding: 12px;
+  }
+
+  .pipeline-select-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
   }
 }
 

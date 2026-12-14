@@ -383,10 +383,10 @@ export function buildRunPrompt({
       ? [
           '',
           '## 当前模式：创作对话 · 动画模式',
-          '- 默认使用 OpenMotion / HyperFrames 可编辑工程，用代码动画完成任务。用户本轮明确点名要 AIGC 能力（如「用 AI 生成一版画面/视频」「AIGC 出图」）时，直接运行下面的图片/视频生成脚本作为补充，不要要求用户切换模式；没有明确点名时不要主动发起付费生成。',
-          '- OpenMotion 模板和 Logo/截图附件属于工程复刻；把素材复制到工程 assets/ 后在 HTML 中用相对路径引用。',
+          '- 默认使用 动效模板库 / 可编辑动效工程 可编辑工程，用代码动画完成任务。用户本轮明确点名要 AIGC 能力（如「用 AI 生成一版画面/视频」「AIGC 出图」）时，直接运行下面的图片/视频生成脚本作为补充，不要要求用户切换模式；没有明确点名时不要主动发起付费生成。',
+          '- 动效模板库 模板和 Logo/截图附件属于工程复刻；把素材复制到工程 assets/ 后在 HTML 中用相对路径引用。',
           '- 保留模板参数、源码、字幕、关键帧与版本；使用 paused GSAP 时间轴并注册 window.__timelines，不自动 play()。时间轴 key 必须等于根合成的 data-composition-id（通常是 main），不要再注册镜号别名。',
-          '- 只有用户确认出片时才运行本机 hyperframes CLI 渲染，原工程保持可编辑。',
+          '- 只有用户确认出片时才运行本机 本机渲染工具 渲染，原工程保持可编辑。',
           ...(automation === 'auto'
             ? ['- 当前是完全模式：不向用户提问，所有未定细节按推荐值决定，直接出完整分镜并制作。']
             : ['- 当前是默认模式：先按 grill-me 一次只问一个会改变整支片方向的前提，最多 2 问，问完直接出完整分镜；已答信息不重复问，能推断的不问。']),
@@ -439,13 +439,13 @@ export function buildRunPrompt({
     `- 复查工程：POST ${baseUrl}/local/motion/check   {"id":"motion_xxx","samples":5}`,
     `- 抓取真帧：POST ${baseUrl}/local/motion/frames  {"id":"motion_xxx","count":5}`,
     `- 渲染成片：POST ${baseUrl}/local/motion/render  {"id":"motion_xxx","end":6}，再用 GET /local/motion/render/status?jobId= 轮询`,
-    `- 模板检索：GET ${baseUrl}/local/motion/templates?query=美漫&limit=6，再用 ?id=builtin:xxx 或 ?id=motion-xxx 取完整条目；OpenMotion 条目可作 template 传给 /local/motion/create，内置模板按 guide 从空白工程实现。不要声称没有模板检索工具`,
+    `- 模板检索：GET ${baseUrl}/local/motion/templates?query=美漫&limit=6，再用 ?id=builtin:xxx 或 ?id=motion-xxx 取完整条目；动效模板库 条目可作 template 传给 /local/motion/create，内置模板按 guide 从空白工程实现。不要声称没有模板检索工具`,
     '- 新建或改完后需要入轨时，在回复最后单独输出 ```onestep-motion-clip 块：{"motionId":"motion_xxx","name":"S01 标题","start":0,"duration":6}',
   ]
 
   const generationBlock = mode === 'create' && creativeEngine === 'animation'
     ? [
-        '动画能力：使用本机 HyperFrames 工程与 CLI；旁白语音合成可用。',
+        '动画能力：使用本机 动效工程与 CLI；旁白语音合成可用。',
         '默认不要把 Logo 复刻或代码动画改写成 Seedream/MiniMax 生成；只有用户本轮明确要求 AIGC 出图/生成视频时，才运行下面的生成脚本，并在回复里说明这是按用户要求补的 AIGC 素材。',
         '旁白已获用户同意时：node scripts/onestep-generate.mjs voice --text "旁白全文" --tone narration（可选 commercial / gentle / bright / news），输出里的 Audio Path 作为 run_animation_pipeline 的 audio；逐镜旁白用 shotNarration 传入，流水线按真实句读重排镜头。',
         '- 用户明确要求 AIGC 素材时可直接运行：node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9 或 node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --resolution 768P --duration 5；生成的 /generated 链接会进入时间轴。',
@@ -454,8 +454,8 @@ export function buildRunPrompt({
       ]
     : mode === 'create'
     ? [
-        '生成能力（已注入 AIPING_API_KEY 与 AIPING_BASE_URL 环境变量，直接运行即可）：',
-        '默认用图片/视频生成完成任务；用户本轮明确要求动效工程、模板复刻或代码动画时，直接用本机 /local/motion/* 服务创建、读取、写入与渲染 OpenMotion / HyperFrames 工程，不要声称只能切换动画模式。',
+        '生成能力（已注入 STEPFRAME_API_KEY 与 STEPFRAME_BASE_URL 环境变量，直接运行即可）：',
+        '默认用图片/视频生成完成任务；用户本轮明确要求动效工程、模板复刻或代码动画时，直接用本机 /local/motion/* 服务创建、读取、写入与渲染 动效模板库 / 可编辑动效工程 工程，不要声称只能切换动画模式。',
         '- 生成图片：node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9',
         '- 生成视频：node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --resolution 768P --duration 5',
         '图片可选比例：21:9 / 16:9 / 3:2 / 4:3 / 1:1 / 3:4 / 2:3 / 9:16，默认 16:9。',
@@ -487,7 +487,7 @@ export function buildRunPrompt({
 
   const workPrinciples = mode === 'create' && creativeEngine === 'animation'
     ? [
-        '- 有 OpenMotion 模板 ID 时先读取模板资料，创建独立工程，再导入用户素材并写回完整 HyperFrames HTML。',
+        '- 有 动效模板库 模板 ID 时先读取模板资料，创建独立工程，再导入用户素材并写回完整 动效工程 HTML。',
         '- 换风格、换模板或用户中途改方向时，用 list_motion_templates / read_motion_template 先检索模板库再重建；选中片段时这些工具仍然可用，不要声称“没有模板检索工具”。',
         '- 动画任务同样按 grill-me 澄清会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案），一次只问一个，默认模式最多 2 问；能自己决定的不问，用户说「直接做 / 按推荐 / 你决定」就立刻按推荐值执行，不走 AIGC 分镜生成流程。',
         '- 创作顺序固定为「文案 → 配音 → 动画」：先写定逐镜旁白，再配音，最后按旁白真实句读排画面。配音是时间基准，不要让配音迁就分镜时长，也不要用静止帧/循环格把画面拉长；画面不能停，配音也不能停。规范见 docs/creation-flow.md。',
@@ -508,7 +508,7 @@ export function buildRunPrompt({
       ]
     : [
         '- 普通对话优先直接完成文字答案，不把文案请求升级成生成任务。',
-        '- 只有用户明确要求实际生成或编辑素材时，才在回复最后输出以下交接块。先分类 engine=animation（OpenMotion/HyperFrames、动效与复刻）或 aigc（图片/视频生成），块后不要写其他内容：',
+        '- 只有用户明确要求实际生成或编辑素材时，才在回复最后输出以下交接块。先分类 engine=animation（动效模板库/可编辑动效工程、动效与复刻）或 aigc（图片/视频生成），块后不要写其他内容：',
         '```onestep-mode-handoff',
         '{"target":"create","engine":"aigc","reason":"下一步需要生成具体视频素材。","prompt":"请基于上面已经确认的文案生成视频，保持原有卖点、节奏和风格。"}',
         '```',
@@ -545,14 +545,14 @@ export function buildRunPrompt({
     mode === 'chat'
       ? '普通对话仅用于澄清并交付文字，不执行协议末的生成工具。'
       : creativeEngine === 'animation'
-        ? '动画模式同样先按 grill-me 问清会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案与产品信息），一次只问一个，默认模式最多 2 问；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻按推荐值执行。配色、缓动、镜头数、音色这类能自己决定的不问。协议正文里的单镜生成、不支持多镜头、模型固定 MiniMax、768P 等参数属于 AIGC 分镜，动画模式不适用——动画可以多镜，以 OpenMotion / HyperFrames 工程与六阶段流水线为准，只复用提问方法。'
+        ? '动画模式同样先按 grill-me 问清会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案与产品信息），一次只问一个，默认模式最多 2 问；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻按推荐值执行。配色、缓动、镜头数、音色这类能自己决定的不问。协议正文里的单镜生成、不支持多镜头、模型固定 MiniMax、768P 等参数属于 AIGC 分镜，动画模式不适用——动画可以多镜，以 动效模板库 / 可编辑动效工程 工程与六阶段流水线为准，只复用提问方法。'
         : '创作模式确认完整拍摄单和生成范围后再执行。',
     readVideoInterviewProtocol(rootDir) || '（协议文件缺失，按上面的工作原则执行。）',
     ...(mode === 'create' && creativeEngine === 'animation'
       ? [
           '',
           '## 动画工程工作流',
-          '按上面的 OpenMotion / HyperFrames 工作流执行；默认不运行 AIGC 生成脚本，只有用户本轮明确点名要 AIGC 素材时才作为补充。',
+          '按上面的 动效模板库 / 可编辑动效工程 工作流执行；默认不运行 AIGC 生成脚本，只有用户本轮明确点名要 AIGC 素材时才作为补充。',
           '保留可编辑工程；用户确认出片后才渲染。',
         ]
       : []),
@@ -809,15 +809,15 @@ export function runAgent({
     ONESTEP_BASE_URL: baseUrl,
     ONESTEP_ALLOW_GENERATION: allowGeneration ? '1' : '0',
   }
-  // DSH 聊天仍需要模型凭据，但普通模式不暴露生成脚本约定的 AIPING_API_KEY。
+  // DSH 聊天仍需要模型凭据，但普通模式不暴露生成脚本约定的 STEPFRAME_API_KEY。
   if (apiKey) env.ONESTEP_CHAT_API_KEY = apiKey
-  if ((allowGeneration || allowVoice) && apiKey) env.AIPING_API_KEY = apiKey
+  if ((allowGeneration || allowVoice) && apiKey) env.STEPFRAME_API_KEY = apiKey
   if (allowVoice) env.ONESTEP_ALLOW_VOICE = '1'
   if (!allowGeneration && !allowVoice) {
-    delete env.AIPING_API_KEY
-    delete env.AIPING_KEY
+    delete env.STEPFRAME_API_KEY
+    delete env.STEPFRAME_KEY
   }
-  if (apiBaseUrl) env.AIPING_BASE_URL = apiBaseUrl
+  if (apiBaseUrl) env.STEPFRAME_BASE_URL = apiBaseUrl
 
   let patchPath = ''
   let cleanupPatch = () => {}

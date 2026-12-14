@@ -131,6 +131,11 @@ export const useSkillLibraryStore = defineStore('skillLibrary', () => {
     persist()
   }
 
+  /** 重新读取本地保存的 Skill，供设置页手动刷新使用。 */
+  function reload() {
+    userSkills.value = loadUserSkills()
+  }
+
   /** 把 Skill 加入生成页的已启用列表（最多 3 个）。 */
   function activate(skill: DistilledSkill): SkillActivation {
     const skillStore = useSkillStore()
@@ -149,6 +154,7 @@ export const useSkillLibraryStore = defineStore('skillLibrary', () => {
     allSkills,
     saveDrafts,
     removeSkill,
+    reload,
     activate,
     isActive,
   }

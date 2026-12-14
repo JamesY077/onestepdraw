@@ -1,4 +1,4 @@
-// AIPing 平台文本模型定义
+// 账号文本模型定义
 // 参考 PRD《无限画布节点设置》- 文本节点 - 文本模型列表与示例代码
 // 所有模型统一通过 /chat/completions 接口（OpenAI 兼容）调用，
 // 并按示例代码携带 extra_body（enable_thinking + provider 路由配置）。

@@ -197,7 +197,7 @@ export function buildMotionEditSystemPrompt(
       ]
   return `你是 Stepframe 剪辑台的动效工程编辑器。本轮只允许修改这些选中工程：${ids}。
 
-动效工程是 HyperFrames 原生 HTML 工程（data-composition-id / data-start / data-duration / data-track-index / window.__timelines 的 GSAP 时间轴），在浏览器里由 hyperframes-player 预览、由 hyperframes CLI 渲染 MP4。
+动效工程是 动效工程原生 HTML（data-composition-id / data-start / data-duration / data-track-index / window.__timelines 的 GSAP 时间轴），在浏览器里由动效播放器预览、由 本机渲染工具 渲染 MP4。
 
 硬性规则：
 ${readWriteRules.join('\n')}

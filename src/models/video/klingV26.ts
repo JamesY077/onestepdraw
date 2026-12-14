@@ -37,7 +37,7 @@ export const klingV26Model: VideoModelModule = {
       callback_url: '',
       external_task_id: '',
     },
-    code: `import { generateVideo } from '@/api/aiping'
+    code: `import { generateVideo } from '@/api/stepframe'
 
 await generateVideo({
   model_name: 'Kling-V2.6',

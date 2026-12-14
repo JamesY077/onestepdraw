@@ -14,6 +14,7 @@
       @select="handleSelect"
       @delete="handleDelete"
       @logout="handleLogout"
+      @login="router.push('/login')"
       @close="sidebarOpen = false"
     />
 
@@ -75,12 +76,12 @@
       </header>
 
       <div v-if="store.authExpired" class="expired-banner" role="alert">
-        AIPing 登录已过期，正在返回登录页…
+        登录已过期，正在返回登录页…
       </div>
 
       <div v-else-if="localAgentStore.pendingSelection" class="engine-warning" role="status">
         <span>
-          没有检测到 {{ localAgentStore.pendingSelection.name }}，当前使用 Stepframe Agent（AIPing 连接）。
+          没有检测到 {{ localAgentStore.pendingSelection.name }}，当前使用 Stepframe Agent（账号模型）。
         </span>
         <button type="button" @click="localAgentStore.scan(true)">重新扫描</button>
       </div>
@@ -182,12 +183,12 @@
           </p>
           <p v-else-if="chatMode.isCreate" class="composer-mode-note">
             <i class="note-dot" aria-hidden="true" />
-            {{ chatMode.isAnimation ? '动画模式 · HyperFrames 工程会自动进入剪辑项目' : 'AIGC 模式 · 生成结果会自动进入剪辑项目' }}
+            {{ chatMode.isAnimation ? '动画模式 · 动效工程会自动进入剪辑项目' : 'AIGC 模式 · 生成结果会自动进入剪辑项目' }}
           </p>
           <AgentComposer
             ref="composerRef"
             v-model="draft"
-            :draft-key="`chat:${store.activeId || 'new'}`"
+            :draft-key="draftKey"
             :disabled="store.isConversationBusy(store.activeId)"
             :queued="store.isConversationQueued(store.activeId)"
             @send="handleSend"
@@ -214,9 +215,11 @@ import SpotlightSurface from '@/components/ui/SpotlightSurface.vue'
 import TextReveal from '@/components/ui/TextReveal.vue'
 import { useAgentStore } from '@/stores/agentStore'
 import { useApiStore } from '@/stores/apiStore'
+import { checkSendAccess, openLoginPage, promptMediaLocked } from '@/features/auth/access'
 import { useLocalAgentStore } from '@/stores/localAgentStore'
 import { useModelStore } from '@/stores/modelStore'
 import { useChatModeStore, type CreativeEngineMode } from '@/stores/chatModeStore'
+import { useComposerDraftStore } from '@/stores/composerDraftStore'
 import { useEditProjectStore } from '@/stores/editProjectStore'
 import { consumeComposerPromptContext, consumeTemplatesFlash, describeTemplatesFlash, mergeComposerPrompt } from '@/features/template/navigation'
 import type { ComposerSendAck, ComposerSubmit } from '@/types/agent'
@@ -238,7 +241,10 @@ const activeProjectId = computed(() => store.activeConversation?.projectId || ''
 
 const scrollRef = ref<HTMLElement | null>(null)
 const composerRef = ref<InstanceType<typeof AgentComposer> | null>(null)
-const draft = ref('')
+const composerDrafts = useComposerDraftStore()
+const draftKey = computed(() => `chat:${store.activeId || 'new'}`)
+/** 草稿按会话存在 store 里，路由往返（模板库 / Skill 库 / 设置）回来都从这里恢复。 */
+const draft = ref(composerDrafts.stateOf(draftKey.value).text)
 const sidebarOpen = ref(false)
 const stickToBottom = ref(true)
 /** 从模板库引用回来后，在输入框上方说明一句。 */
@@ -400,6 +406,17 @@ function handleEngineChange(engine: CreativeEngineMode) {
 
 async function handleSend(payload: ComposerSubmit, acknowledge: ComposerSendAck) {
   const { content, attachments, templates } = payload
+  const access = checkSendAccess({ content, attachments, creativeEngine: chatMode.creativeEngine })
+  if (access === 'media-locked') {
+    acknowledge(false)
+    if (await promptMediaLocked()) openLoginPage('media', route.fullPath)
+    return
+  }
+  if (access === 'agent-login') {
+    acknowledge(false)
+    openLoginPage('agent', route.fullPath)
+    return
+  }
   stickToBottom.value = true
   if (chatMode.isCreate) {
     const conversation = store.activeConversation || store.createConversation(true)
@@ -584,7 +601,10 @@ function announceTemplates() {
       chatMode.setCreativeEngine(pending.creativeEngine)
       if (store.activeConversation) store.setCreativeEngine(store.activeConversation.id, pending.creativeEngine)
     }
-    draft.value = mergeComposerPrompt(pending.prompt, draft.value)
+    draft.value = mergeComposerPrompt(
+      pending.prompt,
+      composerDrafts.stateOf(draftKey.value).text || draft.value,
+    )
     void nextTick(() => {
       composerRef.value?.focus()
       resetScroll('auto')

@@ -43,7 +43,7 @@ function createMinimaxH3ImageModel(
         n: 2,
         response_format: 'url',
       },
-      code: `import { generateImage } from '@/api/aiping'
+      code: `import { generateImage } from '@/api/stepframe'
 
 await generateImage({
   model: '${id}',

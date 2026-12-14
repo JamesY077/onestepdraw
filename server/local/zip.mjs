@@ -1,5 +1,5 @@
 /**
- * 极简 ZIP 读取（stored / deflate），只用于解开 OpenMotion 的 motion 说明包。
+ * 极简 ZIP 读取（stored / deflate），只用于解开动效模板的 motion 说明包。
  * 不引入第三方依赖：中央目录 → 本地文件头 → inflateRaw。
  * 防御：限制条目数、单文件与总体积，拒绝目录穿越与绝对路径。
  */

@@ -326,7 +326,7 @@ export function describeTemplates(templates: TemplateLike[] | undefined | null):
       const id = template.id ? ` · ID ${template.id}` : ''
       const hint =
         template.source === 'builtin'
-          ? '\n说明：这是模板库的内置风格模板，没有可复制的工程文件；按上面的风格说明与参考图直接复刻，OpenMotion 目录检索不到它是正常的。'
+          ? '\n说明：这是模板库的内置风格模板，没有可复制的工程文件；按上面的风格说明与参考图直接复刻，动效模板库检索不到它是正常的。'
           : ''
       return `\n\n[已应用${label}] ${template.name} · ${template.category}${id}\n${template.guide.trim()}${images}${hint}`
     })

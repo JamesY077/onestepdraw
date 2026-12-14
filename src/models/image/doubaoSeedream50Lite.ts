@@ -34,7 +34,7 @@ export const doubaoSeedream50LiteModel: ImageModelModule = {
       watermark: false,
       response_format: 'url',
     },
-    code: `import { generateImage } from '@/api/aiping'
+    code: `import { generateImage } from '@/api/stepframe'
 
 await generateImage({
   model: 'Doubao-Seedream-5.0-lite',

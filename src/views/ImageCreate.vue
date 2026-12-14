@@ -775,8 +775,9 @@ function autoGrow() {
 }
 
 function onPromptKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Enter') return
-  if (event.shiftKey) return
+  if (event.key !== 'Enter' || event.isComposing) return
+  // Enter 换行；⌘ / Ctrl + Enter 才发送，和其他对话框保持一致。
+  if (!event.metaKey && !event.ctrlKey) return
   event.preventDefault()
   if (canSend.value) handleSend()
 }
@@ -956,7 +957,7 @@ function handleFileChange(event: Event) {
     accepted.push(createUploadedFile(file, 'image'))
   }
   if (invalidCount) {
-    showErrorMessage(`仅支持图片格式：${IMAGE_FORMAT_HINT}`)
+    showErrorMessage(`仅支持图片格式：${IMAGE_FORMAT_HINT}`, undefined, 'SF-3001')
   }
   if (!accepted.length) return
 
@@ -965,7 +966,7 @@ function handleFileChange(event: Event) {
     ? [...uploadedFiles.value, ...accepted]
     : accepted
   if (merged.length > limit) {
-    showErrorMessage(`最多上传 ${limit} 张参考图，已保留前 ${limit} 张。`)
+    showErrorMessage(`最多上传 ${limit} 张参考图，已保留前 ${limit} 张。`, undefined, 'SF-2008')
     // 超出上限的新文件不会进入列表，这里手动释放掉它们的 blob URL。
     merged.slice(limit).forEach((file) => releaseUploadedFile(file))
   }
@@ -988,7 +989,7 @@ function restoreLandingReference() {
     imageMode.value = 'image2image'
     setReferenceFiles([createUploadedFile(file, 'image')])
   } catch (error) {
-    showErrorMessage(getReadableErrorMessage(error, '首页参考图读取失败，请重新上传。'))
+    showErrorMessage(getReadableErrorMessage(error, '首页参考图读取失败，请重新上传。'), undefined, 'SF-3006')
   } finally {
     sessionStorage.removeItem(LANDING_REFERENCE_STORAGE_KEY)
   }
@@ -1021,7 +1022,7 @@ function imageInboxAsset(result: GenerateResult, index: number) {
 function downloadResult(result: GenerateResult) {
   const link = document.createElement('a')
   link.href = result.url
-  link.download = `aiping-image-${Date.now()}.png`
+  link.download = `stepframe-image-${Date.now()}.png`
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
   document.body.appendChild(link)
@@ -1089,7 +1090,7 @@ function editLayers(result: GenerateResult) {
 
 async function handleLayerRegenerate(layout: MossLayout) {
   if (isGenerating.value) {
-    showErrorMessage('当前还有生成任务进行中，请等它完成后再按新布局生成。')
+    showErrorMessage('当前还有生成任务进行中，请等它完成后再按新布局生成。', undefined, 'SF-4001')
     return
   }
   const editorState = layerEditorState.value
@@ -1099,7 +1100,7 @@ async function handleLayerRegenerate(layout: MossLayout) {
   if (editorState.mode === 'global') {
     const baseFile = editorState.baseFile
     if (!baseFile) {
-      showErrorMessage('缺少底图，无法生成新图，请重新上传参考图后再试。')
+      showErrorMessage('缺少底图，无法生成新图，请重新上传参考图后再试。', undefined, 'SF-4004')
       return
     }
     const model = getModelCapability(editorState.modelName) ? editorState.modelName : settingsStore.selectedModel
@@ -1202,7 +1203,7 @@ async function runExpand(
   const sourceRatio = dimensions ? parseRatio(labelOfRatio(dimensions.width, dimensions.height)) : null
   const targetRatio = parseRatio(ratio)
   if (sourceRatio && targetRatio && Math.abs(sourceRatio - targetRatio) < 0.01) {
-    showErrorMessage('扩图比例与原图一致，请换一个比例再生成。')
+    showErrorMessage('扩图比例与原图一致，请换一个比例再生成。', undefined, 'SF-4002')
     return
   }
 

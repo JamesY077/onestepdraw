@@ -89,7 +89,7 @@ metadata:
 
 使用 Clipchamp 时，按[Clipchamp 配音](https://github.com/WoYun520/gif-factory/blob/main/skills/paper-mechanism-explainer/references/clipchamp-voiceover.md)读取项目的 `voiceover-profile.json`，完成网页生成、纯音频导出与本地复用。云杰 HD 是可选起步声线，公开版不强制所有用户使用；项目已经选定的声音优先。此流程仍需微软在线服务，安装 Skill 不会获得离线声音模型或免费 API。
 
-内置分支使用 HyperFrames 时读取环境中的对应技能并沿用已有工程固定版本；外部立体剖面沿用 lemo-opuscar 的渲染工具。每场独立可编辑，字幕、场景、音频分层，所有变化能按时间直接定位。仅检查通过不代表观感合格：看手机尺寸、切点、接触动作和实际导出帧。
+内置分支使用 动效引擎 时读取环境中的对应技能并沿用已有工程固定版本；外部立体剖面沿用 lemo-opuscar 的渲染工具。每场独立可编辑，字幕、场景、音频分层，所有变化能按时间直接定位。仅检查通过不代表观感合格：看手机尺寸、切点、接触动作和实际导出帧。
 
 同屏实验已用自有 Three.js / WebGL、可用浏览器和 FFmpeg 完成验证，具体环境与导出方式按当前项目准备。参考铜管案例的场景与模型，不把其阻尼、时长或配音当成所有新选题的固定参数。
 

@@ -1,23 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="solid" x1="0.1" y1="0" x2="0.6" y2="1">
-      <stop offset="0" stop-color="#C4664A"/>
-      <stop offset="0.52" stop-color="#B4553A"/>
-      <stop offset="1" stop-color="#8F3C25"/>
+    <linearGradient id="tile" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#2F3742"/>
+      <stop offset="0.55" stop-color="#1C222A"/>
+      <stop offset="1" stop-color="#11151A"/>
     </linearGradient>
-    <filter id="drop" x="-25%" y="-25%" width="150%" height="150%">
-      <feDropShadow dx="0" dy="14" stdDeviation="20" flood-color="#3A2118" flood-opacity="0.26"/>
-    </filter>
     <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.18"/>
-      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.02"/>
       <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
     </linearGradient>
-    <clipPath id="tileClip"><rect x="102" y="102" width="820" height="820" rx="188"/></clipPath>
+    <clipPath id="tileClip"><rect x="102" y="102" width="820" height="820" rx="196"/></clipPath>
   </defs>
-  <g filter="url(#drop)"><rect x="102" y="102" width="820" height="820" rx="188" fill="url(#solid)"/></g>
+  <rect x="102" y="102" width="820" height="820" rx="196" fill="url(#tile)"/>
   <g clip-path="url(#tileClip)">
     <rect x="102" y="102" width="820" height="820" fill="url(#sheen)"/>
-    <rect x="103" y="103" width="818" height="818" rx="187" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="3"/>
+    <rect x="103.5" y="103.5" width="817" height="817" rx="194.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="3"/>
   </g>
 </svg>

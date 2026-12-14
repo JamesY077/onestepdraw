@@ -291,7 +291,7 @@ export interface AgentStoryboardShot {
   generationId?: string
   /** 本镜旁白：重新配音后写回制作单，画面时长与句读对齐。 */
   narration?: string
-  /** 动画逐镜制作单：每镜独立 HyperFrames 工程与上传素材路径。 */
+  /** 动画逐镜制作单：每镜独立 动效工程与上传素材路径。 */
   motionId?: string
   /** 本镜工程真实画幅；模板可能不是制作单画幅，写回时两者都允许。 */
   motionWidth?: number

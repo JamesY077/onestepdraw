@@ -2,8 +2,7 @@
   <header class="studio-header" :style="{ '--studio-accent': accent }">
     <div class="studio-header-main">
       <button class="studio-brand" type="button" aria-label="返回步帧对话" @click="router.push('/chat')">
-        <BrandMark :size="26" />
-        <span class="studio-brand-name">{{ BRAND_NAME_EN }}</span>
+        <BrandLockup :size="26" />
       </button>
 
       <div class="studio-heading">
@@ -32,10 +31,9 @@
 
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-import BrandMark from '@/components/agent/BrandMark.vue'
+import BrandLockup from '@/components/common/BrandLockup.vue'
 import ShinyLabel from '@/components/ui/ShinyLabel.vue'
 import TextReveal from '@/components/ui/TextReveal.vue'
-import { BRAND_NAME_EN } from '@/features/brand'
 
 withDefaults(
   defineProps<{
@@ -91,14 +89,6 @@ const router = useRouter()
   height: 26px;
   border-radius: 50%;
   object-fit: cover;
-}
-
-.studio-brand-name {
-  font-family: var(--sf-font-brand);
-  font-size: 20px;
-  font-weight: 400;
-  letter-spacing: -0.012em;
-  line-height: 1;
 }
 
 .studio-kicker {
@@ -192,7 +182,7 @@ const router = useRouter()
     flex: 1 1 200px;
   }
 
-    .studio-brand-name {
+  .studio-brand :deep(.brand-wordmark) {
     display: none;
   }
 

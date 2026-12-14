@@ -13,6 +13,10 @@
         >
           <h2 id="app-dialog-title" class="dlg-title">{{ dialogState.title }}</h2>
           <p id="app-dialog-message" class="dlg-message">{{ dialogState.message }}</p>
+          <div v-if="dialogState.code || dialogState.solution" class="dlg-code-block">
+            <span v-if="dialogState.code" class="dlg-code">{{ dialogState.code }}</span>
+            <p v-if="dialogState.solution" class="dlg-solution">{{ dialogState.solution }}</p>
+          </div>
           <footer class="dlg-actions">
             <button
               v-if="dialogState.mode === 'confirm'"
@@ -152,6 +156,33 @@ onBeforeUnmount(() => {
   line-height: 1.75;
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+.dlg-code-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 10px 11px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 10px;
+  background: var(--sf-surface-2);
+}
+
+.dlg-code {
+  align-self: flex-start;
+  color: var(--sf-terra-strong);
+  font-family: var(--sf-font-mono);
+  font-size: 10.5px;
+  font-weight: 620;
+  letter-spacing: 0.04em;
+}
+
+.dlg-solution {
+  margin: 0;
+  color: var(--sf-ink-2);
+  font-size: 11.5px;
+  line-height: 1.65;
 }
 
 .dlg-actions {

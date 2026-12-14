@@ -1,7 +1,7 @@
 /**
  * 配音创作（TTS）模型与参数注册表。
  *
- * 当前只接入 AIPing 已开放的 MiniMax-Speech-2.8-hd：
+ * 当前只接入 账号已开放的 MiniMax-Speech-2.8-hd：
  * - 语音合成与声音复刻试听都使用平台标准名：`MiniMax-Speech-2.8-hd`
  * - 不再使用已被平台拒绝的官方小写名：`speech-2.8-hd`
  *
@@ -39,7 +39,7 @@ export interface VoiceModelOption {
   displayName: string
   provider: VoiceModelProvider
   description: string
-  /** 复刻试听使用的 AIPing 平台标准模型名 */
+  /** 复刻试听使用的 账号平台标准模型名 */
   cloneDemoModel: string
   capability: VoiceModelCapability
 }
@@ -103,7 +103,7 @@ export function getVoiceModel(modelId: string | null | undefined): VoiceModelOpt
   return VOICE_MODELS.find((item) => item.id === modelId)
 }
 
-/** 把当前模型 id 映射为复刻试听用的 AIPing 平台标准名。 */
+/** 把当前模型 id 映射为复刻试听用的 账号平台标准名。 */
 export function getCloneDemoModel(modelId: string): string {
   return getVoiceModel(modelId)?.cloneDemoModel || 'MiniMax-Speech-2.8-hd'
 }

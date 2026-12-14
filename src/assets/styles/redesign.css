@@ -144,9 +144,9 @@ samp {
 .sf-brand-name {
   font-family: var(--sf-font-brand);
   font-size: 26px;
-  font-weight: 400;
-  letter-spacing: -0.012em;
-  line-height: 0.9;
+  font-weight: 600;
+  letter-spacing: -0.032em;
+  line-height: 1;
 }
 
 /* ---------- 表面 ---------- */

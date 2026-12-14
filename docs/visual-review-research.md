@@ -66,9 +66,9 @@
 | [Adobe Spectrum](https://github.com/adobe/spectrum-css) | Apache-2.0 | 语义色角色、对比度规则、字号阶梯 |
 | [GitHub Primer](https://github.com/primer/primitives) | MIT | 中性色阶、前景/背景配对 |
 | [Material Design 3](https://github.com/material-components/material-web) | Apache-2.0 | tonal palette、层级与状态 |
-| [OpenMotion](https://github.com/nexu-io/openmotion) | Apache-2.0 | 动效节奏、镜头契约（已作为模板目录来源） |
+| [动效模板库](https://github.com/nexu-io/动效模板库) | Apache-2.0 | 动效节奏、镜头契约（已作为模板目录来源） |
 | [code-animation-prompts](https://github.com/XiaoyeCodes/code-animation-prompts) | 免费分享，禁止付费转售 | 356 条母题提示词（已内置，保留声明） |
-| [HyperFrames](https://github.com/heygen-com/hyperframes) / Remotion / GSAP | 各自许可 | 已在用的渲染与动效栈 |
+| [动效引擎](https://github.com/heygen-com/动效引擎) / Remotion / GSAP | 各自许可 | 已在用的渲染与动效栈 |
 
 落地方式：**一份规范，两处消费**，文件是 `pipeline/core/aesthetic-spec.json`：
 

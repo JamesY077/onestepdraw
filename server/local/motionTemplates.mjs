@@ -1,5 +1,5 @@
 /**
- * 模板目录：前端启动时把 OpenMotion 与内置风格模板登记到本地服务，
+ * 模板目录：前端启动时把动效模板与内置风格模板登记到本地服务，
  * 本机 CLI Agent（Codex / Claude Code 等）没有宿主工具，也能通过 HTTP 检索模板库，
  * 不会在用户换风格时回答“没有模板检索工具”。
  *
@@ -18,11 +18,11 @@ function lower(value) {
 
 /** 允许前端重复登记：同一 id 后写覆盖先写，保持顺序稳定。 */
 export function normalizeTemplateCatalog(input) {
-  const openmotion = new Map()
-  for (const item of Array.isArray(input?.openmotion) ? input.openmotion : []) {
+  const motion = new Map()
+  for (const item of Array.isArray(input?.motion) ? input.motion : []) {
     const id = text(item?.id).trim()
     if (!id) continue
-    openmotion.set(id, {
+    motion.set(id, {
       ...item,
       id,
       files: Array.isArray(item.files) ? item.files : [],
@@ -37,7 +37,7 @@ export function normalizeTemplateCatalog(input) {
   }
   return {
     updatedAt: Number(input?.updatedAt) || Date.now(),
-    openmotion: [...openmotion.values()],
+    motion: [...motion.values()],
     builtin: [...builtin.values()],
   }
 }
@@ -48,10 +48,10 @@ export function templateTags(template) {
     .filter(Boolean)
 }
 
-export function summarizeOpenMotion(template) {
+export function summarizeMotionTemplate(template) {
   return {
     id: template.id,
-    source: 'openmotion',
+    source: 'motion',
     name: template.name,
     summary: template.summary,
     tags: templateTags(template),
@@ -79,12 +79,12 @@ function matches(haystack, query) {
   return !query || lower(haystack).includes(query)
 }
 
-/** 关键词检索：OpenMotion 看名称/简介/风格/品牌，内置模板看名称/代号/分类/提示词。 */
+/** 关键词检索：动效模板看名称/简介/风格/品牌，内置模板看名称/代号/分类/提示词。 */
 export function filterMotionTemplates(catalog, options = {}) {
   const query = lower(options.query).slice(0, MAX_QUERY)
   const tag = text(options.tag).trim().toLowerCase()
   const limit = Math.min(50, Math.max(1, Number(options.limit) || 8))
-  const openmotion = (catalog?.openmotion || []).filter((template) => {
+  const motion = (catalog?.motion || []).filter((template) => {
     if (tag && !templateTags(template).some((item) => lower(item).includes(tag))) return false
     return matches(
       [template.name, template.summary, template.style, template.reviewFocus, template.useCase, template.presentation, template.brand]
@@ -98,13 +98,13 @@ export function filterMotionTemplates(catalog, options = {}) {
     return matches([template.name, template.code, template.category, template.guide].map(text).join(' '), query)
   })
   return {
-    openmotion: openmotion.slice(0, limit).map(summarizeOpenMotion),
+    motion: motion.slice(0, limit).map(summarizeMotionTemplate),
     builtin: builtin.slice(0, limit).map(summarizeBuiltin),
-    totals: { openmotion: openmotion.length, builtin: builtin.length },
+    totals: { motion: motion.length, builtin: builtin.length },
   }
 }
 
-/** 按 id 取完整条目：OpenMotion 带 files/indexUrl，内置模板带完整 guide。 */
+/** 按 id 取完整条目：动效模板带 files/indexUrl，内置模板带完整 guide。 */
 export function findMotionTemplate(catalog, rawId) {
   const id = text(rawId).trim()
   if (!id) return null
@@ -113,7 +113,7 @@ export function findMotionTemplate(catalog, rawId) {
     (item) => item.id === builtinKey || lower(item.code) === lower(builtinKey),
   )
   if (builtin) return { source: 'builtin', template: builtin }
-  const openmotion = (catalog?.openmotion || []).find((item) => item.id === id)
-  if (openmotion) return { source: 'openmotion', template: openmotion }
+  const motion = (catalog?.motion || []).find((item) => item.id === id)
+  if (motion) return { source: 'motion', template: motion }
   return null
 }

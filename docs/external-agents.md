@@ -73,7 +73,7 @@ MCP 只是协议适配，真正执行仍在 `/local/v1`，所以 UI、内部 Age
 
   可用 `ONESTEP_GATEWAY_TOKEN` 覆盖（CI / 临时环境）。
 - 带 `Origin` 的请求必须是本机来源，否则 403，防止网页 CSRF 式调用。
-- AIPing Key 只在单次请求内使用（`X-Stepframe-Api-Key`），**不落盘、不进任务记录**。
+- 账号 Key 只在单次请求内使用（`X-Stepframe-Api-Key`），**不落盘、不进任务记录**。
 
 ## 4. 固定流程：外部 Agent 必须跟着走
 

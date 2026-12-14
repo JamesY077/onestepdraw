@@ -7,7 +7,7 @@ import type { VideoModelModule } from '../types'
 import { createModelExample } from '../types'
 
 /**
- * 可灵 4.0：AIPing 新版视频接口。
+ * 可灵 4.0：账号新版视频接口。
  * - 720p / 1080p，时长 3-30s，支持文生、图生（首/尾帧）与全能参考（多图）。
  * - 走 /multimodal/kling/{text-to-video|image-to-video|omni-video}/Kling-4.0。
  */
@@ -40,7 +40,7 @@ export const klingV4Model: VideoModelModule = {
       aspect_ratio: '16:9',
       resolution: '1080p',
     },
-    code: `import { generateVideo } from '@/api/aiping'
+    code: `import { generateVideo } from '@/api/stepframe'
 
 await generateVideo({
   model: 'Kling-4.0',
@@ -86,7 +86,7 @@ export const klingV4FlashModel: VideoModelModule = {
       aspect_ratio: '16:9',
       resolution: '720p',
     },
-    code: `import { generateVideo } from '@/api/aiping'
+    code: `import { generateVideo } from '@/api/stepframe'
 
 await generateVideo({
   model: 'Kling-4.0-Flash',

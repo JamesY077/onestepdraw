@@ -20,7 +20,7 @@ export const NARRATION_VOICES = {
 const MAX_TEXT = 10_000
 
 export function resolveApiBase(value) {
-  return String(value || process.env.AIPING_BASE_URL || 'https://aiping.cn/api/v1').replace(/\/+$/, '')
+  return String(value || process.env.STEPFRAME_BASE_URL || 'https://aiping.cn/api/v1').replace(/\/+$/, '')
 }
 
 export class SpeechError extends Error {

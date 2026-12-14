@@ -1,7 +1,7 @@
 // Skill 规范到实际生成提示词的处理。
 // 简易模式与无限画布共用同一套逻辑：先把多个 Skill 合并压缩，再拼接用户提示词。
 
-import { getModels, polishPrompt } from '@/api/aiping'
+import { getModels, polishPrompt } from '@/api/stepframe'
 import { DEFAULT_PROMPT_POLISH_MODEL, useSettingsStore } from '@/stores/settingsStore'
 
 const SKILL_COMPRESSION_SYSTEM_PROMPT = `你是一名专业的视频/图像 Skill 压缩助手。

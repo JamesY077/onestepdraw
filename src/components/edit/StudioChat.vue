@@ -34,7 +34,7 @@
         compact
         @update:model-value="changeCreativeEngine"
       />
-      <span>{{ activeCreativeEngine === 'animation' ? 'HyperFrames 动效工程' : '图片 / 视频生成' }}</span>
+      <span>{{ activeCreativeEngine === 'animation' ? '动效引擎 动效工程' : '图片 / 视频生成' }}</span>
     </div>
 
     <div ref="scrollRef" class="sc-scroll">
@@ -188,6 +188,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import AgentComposer from '@/components/agent/AgentComposer.vue'
 import CreativeEngineSwitch from '@/components/agent/CreativeEngineSwitch.vue'
 import AgentMessage from '@/components/agent/AgentMessage.vue'
@@ -202,6 +203,7 @@ import { withMotionSourceHints } from '@/features/agent/clipSourceHints'
 import { motionElementKey } from '@/features/edit/motionElements'
 import type { AgentClipRef, AgentMotionElementEdit, AgentMotionElementRef, ComposerSendAck, ComposerSubmit } from '@/types/agent'
 import { consumeComposerPromptContext, mergeComposerPrompt } from '@/features/template/navigation'
+import { checkSendAccess, openLoginPage, promptMediaLocked } from '@/features/auth/access'
 
 interface PendingClipBatch {
   id: string
@@ -222,6 +224,8 @@ const props = withDefaults(
   }>(),
   { selectedClips: () => [], pendingBatches: () => [], clipNote: '' },
 )
+
+const route = useRoute()
 
 const emit = defineEmits<{
   (event: 'clear-clips'): void
@@ -255,7 +259,7 @@ const lastAssistantId = computed(() => {
   }
   return ''
 })
-// 选了本机 Agent 就用它自己的模型：标题行显示 Agent 名字，不再假装还在用 AIPing 模型。
+// 选了本机 Agent 就用它自己的模型：标题行显示 Agent 名字，不再假装还在用账号文本模型。
 const engineLabel = computed(() =>
   localAgentStore.isLocalEngine ? localAgentStore.selectedLabel : modelStore.selectedId,
 )
@@ -497,6 +501,22 @@ watch(
 
 function send(payload: ComposerSubmit, acknowledge: ComposerSendAck) {
   const text = payload.content.trim()
+  const access = checkSendAccess({
+    content: text,
+    attachments: payload.attachments,
+    creativeEngine: activeCreativeEngine.value,
+  })
+  if (access !== 'ok') {
+    acknowledge(false)
+    if (access === 'media-locked') {
+      void promptMediaLocked().then((go) => {
+        if (go) openLoginPage('media', route.fullPath)
+      })
+    } else {
+      openLoginPage('agent', route.fullPath)
+    }
+    return
+  }
   const { clips: pickedClips, queued, directNote } = resolveSendClips()
   // 没手动选片段时，按文字里的时间范围自动定位
   const detected = pickedClips.length ? [] : detectTargetsFromText(text)

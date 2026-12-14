@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Stepframe（步帧）— 本地化 AI 创作助手，基于 AIPing 与 DeepSeek V4.1 Flash",
+  "description": "Stepframe（步帧）— 本地化 AI 创作助手",
   "main": "electron/main.mjs",
   "scripts": {
     "dev": "vite",

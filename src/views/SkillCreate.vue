@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // 创作 Skill 页面：左侧对话生成，右侧 Skill 文档编辑 + 效果测试。
 import { computed, nextTick, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { generateSkill, type SkillTurn } from '@/features/skill/generate'
 import { parseSkillContent } from '@/features/skill/parse'
 import { ARTSKILLS_DISPLAY_NAME } from '@/features/skill/models'
 import { MAX_ACTIVE_SKILLS, useSkillStore } from '@/stores/skillStore'
+import { useSkillLibraryStore } from '@/stores/skillLibraryStore'
 import { showErrorMessage } from '@/utils/errors'
 import { useGenerate } from '@/composables/useGenerate'
 import { useChatStore } from '@/stores/chatStore'
@@ -12,10 +14,16 @@ import { imageModelModules, videoModelModules } from '@/models'
 import StudioHeader from '@/components/StudioHeader.vue'
 import AppTopNav from '@/components/AppTopNav.vue'
 import AddToProjectButton from '@/components/common/AddToProjectButton.vue'
+import SkillZone from '@/components/template/SkillZone.vue'
 
 const skillStore = useSkillStore()
+const libraryStore = useSkillLibraryStore()
 const chatStore = useChatStore()
 const { generate } = useGenerate()
+const route = useRoute()
+
+/** Skill 页分两个视图：专区列表（默认）与新建 Skill。 */
+const pageTab = ref<'zone' | 'create'>(route.query.tab === 'create' ? 'create' : 'zone')
 
 const accent = 'var(--studio-accent-skill)'
 
@@ -158,9 +166,13 @@ async function runTest() {
     <AppTopNav />
 
     <StudioHeader
-      kicker="Skill Studio"
-      title="创作 Skill"
-      subtitle="一句话生成标准化 Skill 文档，可编辑、可应用到生成、可下载复用"
+      :kicker="pageTab === 'zone' ? 'Skill Zone' : 'Skill Studio'"
+      :title="pageTab === 'zone' ? 'Skill 专区' : '创作 Skill'"
+      :subtitle="
+        pageTab === 'zone'
+          ? '平台内置、你蒸馏或上传的 Skill 都在这里；可带入创作对话，也可在设置 · 创作流程里按环节选用'
+          : '一句话生成标准化 Skill 文档，可编辑、可应用到生成、可下载复用'
+      "
       :accent="'var(--sf-ink)'"
     >
       <template #actions>
@@ -172,6 +184,35 @@ async function runTest() {
     </StudioHeader>
 
     <main class="skill-main">
+      <div class="skill-tabs" role="tablist" aria-label="Skill 视图">
+        <button
+          type="button"
+          class="skill-tab"
+          role="tab"
+          :class="{ active: pageTab === 'zone' }"
+          :aria-selected="pageTab === 'zone'"
+          @click="pageTab = 'zone'"
+        >
+          Skill 专区
+          <span class="skill-tab-count">{{ libraryStore.allSkills.length }}</span>
+        </button>
+        <button
+          type="button"
+          class="skill-tab"
+          role="tab"
+          :class="{ active: pageTab === 'create' }"
+          :aria-selected="pageTab === 'create'"
+          @click="pageTab = 'create'"
+        >
+          新建 Skill
+        </button>
+      </div>
+
+      <div v-if="pageTab === 'zone'" class="skill-zone-body studio-scroll">
+        <SkillZone />
+      </div>
+
+      <template v-else>
       <!-- 灵感模板 -->
       <section class="template-strip" aria-label="模版例子">
         <span class="template-strip-label">灵感模板</span>
@@ -244,10 +285,11 @@ async function runTest() {
               class="studio-field composer-input"
               rows="3"
               placeholder="描述你的需求，例如：帮我创作一个影视风格的 skill…"
-              @keydown.enter.exact.prevent="send"
+              @keydown.meta.enter.prevent="send"
+              @keydown.ctrl.enter.prevent="send"
             />
             <div class="composer-foot">
-              <span class="composer-hint">Enter 发送 · Shift + Enter 换行</span>
+              <span class="composer-hint">⌘ / Ctrl + Enter 发送 · Enter 换行</span>
               <button
                 class="studio-btn studio-btn--primary composer-send"
                 type="button"
@@ -394,6 +436,7 @@ async function runTest() {
           </div>
         </section>
       </div>
+      </template>
     </main>
   </div>
 </template>
@@ -411,6 +454,75 @@ async function runTest() {
   gap: 14px;
   min-height: 0;
   padding: 0 28px 22px;
+}
+
+/* ---------- 视图切换 ---------- */
+
+.skill-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 999px;
+  background: var(--sf-surface-2);
+}
+
+.skill-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sf-ink-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.skill-tab:hover {
+  color: var(--sf-ink);
+}
+
+.skill-tab.active {
+  background: var(--sf-surface);
+  color: var(--sf-ink);
+  box-shadow: 0 1px 4px rgba(36, 31, 25, 0.08);
+}
+
+.skill-tab-count {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--sf-surface-3);
+  color: var(--sf-ink-3);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.skill-zone-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 8px;
+}
+
+.skill-zone-body :deep(.sz-zone) {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+/* 整页展示时两列铺开，避免卡片被拉成很长的单列。 */
+@media (min-width: 1000px) {
+  .skill-zone-body :deep(.sz-list) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    align-items: start;
+  }
 }
 
 /* ---------- 灵感模板 ---------- */

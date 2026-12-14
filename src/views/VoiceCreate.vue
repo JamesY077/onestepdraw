@@ -1532,7 +1532,7 @@ import StudioHeader from '@/components/StudioHeader.vue'
 import AppTopNav from '@/components/AppTopNav.vue'
 import VoicePlayer from '@/components/VoicePlayer.vue'
 import { useAssetInboxStore } from '@/stores/assetInboxStore'
-import { chatCompletion } from '@/api/aiping'
+import { chatCompletion } from '@/api/stepframe'
 import { cloneVoice, deleteClonedVoice, designVoice, fetchVoiceCatalog, synthesizeSpeech, uploadCloneAudio } from '@/api/voice'
 import {
   CLONE_SAMPLE_MAX_BYTES,

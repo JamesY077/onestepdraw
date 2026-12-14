@@ -1,2 +1,2 @@
-export * from './aiping'
+export * from './stepframe'
 export * from './config'

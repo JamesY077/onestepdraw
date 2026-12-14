@@ -12,11 +12,11 @@
   --sf-font-editorial:
     'Instrument Serif', 'Songti SC', 'STSong', 'Noto Serif SC', 'Times New Roman', serif;
   /*
-   * 品牌字标：高对比度的衬线体，字距收紧，
-   * 与无衬线的正文、等宽的数据形成三层区分。
+   * 品牌字标与界面正文共用同一套无衬线字体，只靠字重与字距区分。
+   * 官网、应用内侧栏、工作台头部和登录页因此保持同一家族，
+   * 不再出现衬线字标与无衬线界面混用。
    */
-  --sf-font-brand:
-    'Instrument Serif', 'Didot', 'Playfair Display', Georgia, 'Songti SC', serif;
+  --sf-font-brand: var(--sf-font-ui);
   --sf-font-mono:
     'JetBrains Mono Variable', 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace;
 

@@ -1,8 +1,8 @@
-/** AIPing 模型列表：对话里允许用户切换内置模型。 */
+/** 账号模型列表：对话里允许用户切换内置模型。 */
 
 import { getApiBaseUrl, getApiKey } from '@/api/config'
 
-export interface AipingChatModel {
+export interface ChatModel {
   id: string
   /** llm = 纯文本，vision = 多模态。 */
   kind: 'llm' | 'vision'
@@ -10,7 +10,7 @@ export interface AipingChatModel {
   created: number
 }
 
-const CACHE_KEY = 'onestep_aiping_models_v1'
+const CACHE_KEY = 'onestep_models_v1'
 const CACHE_TTL = 6 * 60 * 60 * 1000
 const CHAT_TYPES = new Set(['llm', 'vlm'])
 const SKIP_PATTERN = /ocr|embedding|rerank/i
@@ -23,20 +23,20 @@ type RawModel = {
   context_length_range?: unknown
 }
 
-function readCache(baseUrl: string): AipingChatModel[] | null {
+function readCache(baseUrl: string): ChatModel[] | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw)
     if (parsed?.baseUrl !== baseUrl || !Array.isArray(parsed.models)) return null
     if (Date.now() - Number(parsed.at || 0) > CACHE_TTL) return null
-    return parsed.models as AipingChatModel[]
+    return parsed.models as ChatModel[]
   } catch {
     return null
   }
 }
 
-function writeCache(baseUrl: string, models: AipingChatModel[]) {
+function writeCache(baseUrl: string, models: ChatModel[]) {
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify({ baseUrl, at: Date.now(), models }))
   } catch {
@@ -44,7 +44,7 @@ function writeCache(baseUrl: string, models: AipingChatModel[]) {
   }
 }
 
-function normalizeModel(raw: RawModel): AipingChatModel | null {
+function normalizeModel(raw: RawModel): ChatModel | null {
   const id = typeof raw?.id === 'string' ? raw.id.trim() : ''
   if (!id || SKIP_PATTERN.test(id)) return null
   if (raw?.status === false) return null
@@ -71,7 +71,7 @@ function normalizeModel(raw: RawModel): AipingChatModel | null {
   }
 }
 
-function sortModels(models: AipingChatModel[], preferredId: string): AipingChatModel[] {
+function sortModels(models: ChatModel[], preferredId: string): ChatModel[] {
   return [...models].sort((a, b) => {
     if (a.id === preferredId) return -1
     if (b.id === preferredId) return 1
@@ -79,10 +79,10 @@ function sortModels(models: AipingChatModel[], preferredId: string): AipingChatM
   })
 }
 
-export async function fetchAipingChatModels(
+export async function fetchChatModels(
   preferredId: string,
   force = false,
-): Promise<AipingChatModel[]> {
+): Promise<ChatModel[]> {
   const baseUrl = getApiBaseUrl().replace(/\/+$/, '')
   if (!force) {
     const cached = readCache(baseUrl)
@@ -95,17 +95,17 @@ export async function fetchAipingChatModels(
     cache: 'no-store',
   })
   if (!response.ok) {
-    throw new Error('读取 AIPing 模型列表失败，请稍后重试。')
+    throw new Error('读取模型列表失败，请稍后重试。')
   }
 
   const payload = await response.json().catch(() => null)
   const list: unknown[] = Array.isArray(payload?.data) ? payload.data : []
   const models = list
     .map((item) => normalizeModel(item as RawModel))
-    .filter((model): model is AipingChatModel => model !== null)
+    .filter((model): model is ChatModel => model !== null)
 
   if (!models.length) {
-    throw new Error('AIPing 没有返回可用的对话模型。')
+    throw new Error('账号没有返回可用的对话模型。')
   }
 
   writeCache(baseUrl, models)

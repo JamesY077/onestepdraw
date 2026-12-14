@@ -6,7 +6,7 @@ import {
   type LocalAgentPreset,
 } from '@/api/localAgents'
 
-/** 内置 Stepframe Agent 的引擎 id；请求仍通过 AIPing，其余 id 对应本机 CLI Agent。 */
+/** 内置 Stepframe Agent 的引擎 id；请求走账号模型，其余 id 对应本机 CLI Agent。 */
 export const BUILTIN_ENGINE_ID = 'builtin'
 export const BUILTIN_AGENT_NAME = 'Stepframe Agent'
 export const CUSTOM_ENGINE_ID = 'custom'
@@ -90,7 +90,7 @@ export const useLocalAgentStore = defineStore('localAgent', () => {
     isLocalEngine.value ? selectedAgent.value?.name || '本机 Agent' : BUILTIN_AGENT_NAME,
   )
   const selectedHint = computed(() => {
-    if (!isLocalEngine.value) return '项目内置，通过 AIPing 连接，无需安装 CLI'
+    if (!isLocalEngine.value) return '项目内置，使用账号模型，无需安装 CLI'
     const agent = selectedAgent.value
     if (!agent) return ''
     return [agent.vendor, agent.version].filter(Boolean).join(' · ')

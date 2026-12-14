@@ -5,13 +5,23 @@ import type { AgentToolCall, AgentToolName } from '@/features/agent/tools'
 /** 本地 Agent 当前内嵌的文本模型。 */
 export const AGENT_MODEL_ID = 'DeepSeek-V4.1-Flash-1017'
 export const AGENT_MODEL_NAME = 'DeepSeek-V4.1-Flash-1017'
-export const AGENT_MODEL_DESCRIPTION = '由 AIPing 提供推理能力'
+export const AGENT_MODEL_DESCRIPTION = '由账号模型提供推理能力'
 
 export type AgentErrorKind = 'auth' | 'rate_limit' | 'network' | 'server' | 'unknown'
+
+const AGENT_ERROR_CODES: Record<AgentErrorKind, string> = {
+  auth: 'SF-2003',
+  rate_limit: 'SF-2005',
+  network: 'SF-2001',
+  server: 'SF-2009',
+  unknown: 'SF-8103',
+}
 
 export class AgentApiError extends Error {
   kind: AgentErrorKind
   status?: number
+  /** 报错码；对话里展示失败原因时可直接查总表。 */
+  code: string
   /** 上游 429 建议的等待时间（Retry-After），没有该响应头时为空。 */
   retryAfterMs?: number
 
@@ -25,6 +35,7 @@ export class AgentApiError extends Error {
     this.name = 'AgentApiError'
     this.kind = kind
     this.status = status
+    this.code = AGENT_ERROR_CODES[kind]
     this.retryAfterMs = retryAfterMs
   }
 }
@@ -119,7 +130,7 @@ function extractErrorMessage(payload: unknown, fallback: string): string {
 
 function toAgentError(status: number, message: string, retryAfterMs?: number): AgentApiError {
   if (status === 401 || status === 403) {
-    return new AgentApiError('登录状态已失效，请重新连接 AIPing API Key。', 'auth', status)
+    return new AgentApiError('登录状态已失效，请重新登录账号。', 'auth', status)
   }
   if (status === 429) {
     if (/rpm|频率|rate/i.test(message)) {
@@ -179,13 +190,13 @@ function toNativeToolCall(raw: AgentChatToolCall, index: number): AgentToolCall 
 }
 
 /**
- * 流式调用 AIPing 的 OpenAI 兼容 /chat/completions 接口。
+ * 流式调用 账号服务的 OpenAI 兼容 /chat/completions 接口。
  * 文本与原生 tool_calls 都按 SSE 分片聚合，调用方无需了解 chunk 边界。
  */
 export async function streamAgentChat(options: AgentStreamOptions): Promise<AgentStreamResult> {
   const apiKey = getApiKey()
   if (!apiKey) {
-    throw new AgentApiError('还没有连接 AIPing，请先返回登录页填写 API Key。', 'auth')
+    throw new AgentApiError('还没有登录账号，请先返回登录页填写 API Key。', 'auth')
   }
 
   const baseUrl = getApiBaseUrl().replace(/\/+$/, '')

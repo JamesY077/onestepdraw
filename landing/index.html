@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="zh-CN" class="no-js">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stepframe 步帧：macOS 上的 AI 视频创作工作台</title>
+    <meta
+      name="description"
+      content="Stepframe 把文案、配音、动画、图片、视频和剪辑收进同一个 macOS 桌面应用。用对话驱动，每一步都能手动接管。"
+    />
+    <link rel="icon" type="image/svg+xml" href="./images/app-icon.svg" />
+    <link rel="stylesheet" href="./landing.css?v=4" />
+    <script>
+      document.documentElement.classList.replace('no-js', 'js');
+    </script>
+  </head>
+  <body>
+    <header class="nav">
+      <div class="nav__bar">
+        <a class="brand" href="/" aria-label="Stepframe 首页">
+          <img src="./images/app-icon.svg" width="20" height="20" alt="" />
+          <span>Stepframe</span>
+          <span class="badge" aria-label="测试版">BETA</span>
+        </a>
+        <nav class="nav__links" aria-label="主导航">
+          <a href="#position">定位</a>
+          <a href="#craft">能做什么</a>
+          <a href="#styles">风格</a>
+          <a href="#traits">特点</a>
+        </nav>
+        <a class="btn btn--primary" href="#download">下载</a>
+      </div>
+    </header>
+
+    <main>
+      <!-- 首屏：一条 30 秒左右的短片铺满 -->
+      <section class="hero">
+        <video
+          class="hero__film"
+          src="./media/hero.mp4?v=9"
+          poster="./media/hero-poster.jpg?v=9"
+          autoplay
+          muted
+          loop
+          playsinline
+          preload="auto"
+          aria-hidden="true"
+        ></video>
+        <div class="hero__scrim" aria-hidden="true"></div>
+
+        <div class="container hero__top">
+          <p class="eyebrow">macOS 上的 AI 视频创作工作台 · BETA</p>
+          <h1>一句话，<br />做一支片子。</h1>
+          <p class="lead">文案、配音、动画、图片、视频和剪辑，<br />收进同一个桌面应用。</p>
+        </div>
+
+        <div class="container hero__bottom">
+          <div class="actions">
+            <a
+              class="btn btn--primary"
+              data-arch="arm64"
+              href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg"
+              >下载 Apple Silicon 版</a
+            >
+            <a
+              class="btn btn--on-dark"
+              data-arch="x64"
+              href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.dmg"
+              >下载 Intel 版</a
+            >
+          </div>
+          <p class="hero__meta" data-role="meta">版本 1.2.0，446 MB，需要 macOS 13 或更高。</p>
+        </div>
+      </section>
+
+      <!-- 定位 -->
+      <section class="tile" id="position" aria-labelledby="position-head">
+        <div class="container">
+          <div class="tile__head reveal">
+            <p class="eyebrow">定位</p>
+            <h2 id="position-head">把创作收进一个应用。</h2>
+            <p class="lead">
+              用对话驱动，每一步都能手动接管；工程文件和时间轴保存在本机，断网也能继续编辑。
+            </p>
+          </div>
+
+          <figure class="media reveal">
+            <video src="./media/flow.mp4" poster="./media/flow-poster.jpg" muted loop playsinline preload="none"></video>
+            <figcaption>从一句话到成片：分镜、时间轴与导出都在同一条流水线上。</figcaption>
+          </figure>
+
+          <dl class="figures reveal">
+            <div class="figure">
+              <dt>模板风格</dt>
+              <dd><span class="num" data-count="356">356</span><span class="unit">种</span></dd>
+            </div>
+            <div class="figure">
+              <dt>可选音色</dt>
+              <dd><span class="num" data-count="329">329</span><span class="unit">个</span></dd>
+            </div>
+            <div class="figure">
+              <dt>内置 Skill</dt>
+              <dd><span class="num" data-count="16">16</span><span class="unit">个</span></dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <!-- 能做什么 -->
+      <section class="tile tile--parchment" id="craft" aria-labelledby="craft-head">
+        <div class="container container--wide">
+          <div class="tile__head reveal">
+            <p class="eyebrow">能做什么</p>
+            <h2 id="craft-head">对话、生成、剪辑，同一张桌。</h2>
+            <p class="lead">不需要会写代码，也不需要在多个工具之间来回搬素材。</p>
+          </div>
+
+          <figure class="media reveal">
+            <video src="./media/craft.mp4" poster="./media/craft-poster.jpg" muted loop playsinline preload="none"></video>
+            <figcaption>对话定方向，生成出结果，剪辑落时间轴。</figcaption>
+          </figure>
+
+          <ul class="cards">
+            <li class="card reveal">
+              <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3z" />
+              </svg>
+              <h3>写文案</h3>
+              <p>把一句话拆成镜头、旁白和分镜，写作时可以查知识库。</p>
+            </li>
+            <li class="card reveal">
+              <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" />
+              </svg>
+              <h3>配声音</h3>
+              <p>329 个音色、19 种语气词，停顿和语气直接写进文本；也能设计或克隆音色。</p>
+            </li>
+            <li class="card reveal">
+              <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 5h16v14H4zM8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4" />
+              </svg>
+              <h3>出动画</h3>
+              <p>选一个动效模板，或描述想要的动效，生成可以继续编辑的工程。</p>
+            </li>
+            <li class="card reveal">
+              <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 5h16v14H4zM4 15l4-4 5 5 3-3 4 4" />
+                <circle cx="9" cy="9" r="1.4" />
+              </svg>
+              <h3>出图片、出视频</h3>
+              <p>一句提示词生成一组结果，可以横向比较、放大、扩图或重生成。</p>
+            </li>
+            <li class="card reveal">
+              <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
+              </svg>
+              <h3>蒸馏 Skill</h3>
+              <p>把书、长视频、播客蒸馏成可执行的 Skill，选中后直接带去创作。</p>
+            </li>
+            <li class="card reveal">
+              <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 8h18M3 16h18M7 5v6M15 13v6" />
+              </svg>
+              <h3>剪辑</h3>
+              <p>时间轴、片段和画质统一管理，默认 2K 60 帧，最高 4K。</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 风格 -->
+      <section class="tile tile--dark" id="styles" aria-labelledby="styles-head">
+        <div class="container container--wide">
+          <div class="tile__head reveal">
+            <p class="eyebrow">风格</p>
+            <h2 id="styles-head">同一个故事，换一种画法。</h2>
+            <p class="lead">同一只狐狸、同一只老虎、同一场追逐，八种画法；首屏那条短片就是这样做出来的。</p>
+          </div>
+
+          <ul class="gallery">
+            <li class="reveal">
+              <figure>
+                <img src="./media/style-watercolor.jpg" alt="水彩风格的小狐狸与老虎" loading="lazy" />
+                <figcaption><b>水彩</b>纸纹、晕染与可见的铅笔线稿。</figcaption>
+              </figure>
+            </li>
+            <li class="reveal">
+              <figure>
+                <img src="./media/style-clay.jpg" alt="黏土定格风格的小狐狸与老虎" loading="lazy" />
+                <figcaption><b>黏土</b>手工指纹与逐格动画的顿挫。</figcaption>
+              </figure>
+            </li>
+            <li class="reveal">
+              <figure>
+                <img src="./media/style-pixel.jpg" alt="像素风格的小狐狸与老虎" loading="lazy" />
+                <figcaption><b>像素</b>限定色板与清晰的硬边。</figcaption>
+              </figure>
+            </li>
+            <li class="reveal">
+              <figure>
+                <img src="./media/style-ink.jpg" alt="水墨风格的小狐狸与老虎" loading="lazy" />
+                <figcaption><b>水墨</b>墨色晕染与大面积留白。</figcaption>
+              </figure>
+            </li>
+            <li class="reveal">
+              <figure>
+                <img src="./media/style-oil.jpg" alt="厚涂油画风格的小狐狸与老虎" loading="lazy" />
+                <figcaption><b>厚涂油画</b>刮刀堆叠的颜料与笔触高光。</figcaption>
+              </figure>
+            </li>
+            <li class="reveal">
+              <figure>
+                <img src="./media/style-papercut.jpg" alt="剪纸纸雕风格的小狐狸与老虎" loading="lazy" />
+                <figcaption><b>剪纸</b>分层卡纸与清晰的纸影。</figcaption>
+              </figure>
+            </li>
+            <li class="reveal">
+              <figure>
+                <img src="./media/style-pencil.jpg" alt="铅笔素描风格的小狐狸与老虎" loading="lazy" />
+                <figcaption><b>铅笔素描</b>石墨排线与少量淡彩。</figcaption>
+              </figure>
+            </li>
+            <li class="reveal">
+              <figure>
+                <img src="./media/style-glass.jpg" alt="彩色玻璃花窗风格的小狐狸与老虎" loading="lazy" />
+                <figcaption><b>玻璃花窗</b>黑铅条分割与透光色块。</figcaption>
+              </figure>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 特点 -->
+      <section class="tile" id="traits" aria-labelledby="traits-head">
+        <div class="container">
+          <div class="tile__head reveal">
+            <p class="eyebrow">特点</p>
+            <h2 id="traits-head">时间轴跟着声音走。</h2>
+            <p class="lead">字幕和动效按配音的真实波形对齐，不靠估算。</p>
+          </div>
+
+          <figure class="media reveal">
+            <video src="./media/voice.mp4" poster="./media/voice-poster.jpg" muted loop playsinline preload="none"></video>
+            <figcaption>逐字时间来自配音本身。</figcaption>
+          </figure>
+
+          <ul class="traits__list">
+            <li class="trait reveal">
+              <h3>逐字时间来自真实音频</h3>
+              <p>字幕和动效的时间轴按配音的真实波形对齐，不靠估算。</p>
+            </li>
+            <li class="trait reveal">
+              <h3>装好就能离线跑</h3>
+              <p>工程文件和时间轴都在本机，断网也能继续编辑。</p>
+            </li>
+            <li class="trait reveal">
+              <h3>不换模型、不量化</h3>
+              <p>模型按原样运行，不做替换，也不降精度。</p>
+            </li>
+            <li class="trait reveal">
+              <h3>两个安装包</h3>
+              <p>Apple Silicon 与 Intel 各一个，macOS 13 起。</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 下载 -->
+      <section class="tile tile--parchment" id="download" aria-labelledby="close-head">
+        <div class="container tile__head">
+          <h2 id="close-head" class="reveal">装好就能离线跑。</h2>
+          <div class="actions close reveal">
+            <a
+              class="btn btn--primary"
+              data-arch="arm64"
+              href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg"
+              >下载 Apple Silicon 版</a
+            >
+            <a
+              class="btn btn--ghost"
+              data-arch="x64"
+              href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.dmg"
+              >下载 Intel 版</a
+            >
+          </div>
+          <p class="close__note reveal">下载后把 Stepframe 拖进「应用程序」，覆盖旧版即可。</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="container container--wide">
+        <div class="footer__grid">
+          <div>
+            <h4>产品</h4>
+            <ul>
+              <li><a href="#position">定位</a></li>
+              <li><a href="#craft">能做什么</a></li>
+              <li><a href="#styles">风格</a></li>
+              <li><a href="#traits">特点</a></li>
+            </ul>
+          </div>
+          <div>
+            <h4>下载</h4>
+            <ul>
+              <li>
+                <a data-arch="arm64" href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg"
+                  >Apple Silicon 版</a
+                >
+              </li>
+              <li>
+                <a data-arch="x64" href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.dmg"
+                  >Intel 版</a
+                >
+              </li>
+              <li><a href="/stepframe-updates/">更新说明与下载页</a></li>
+            </ul>
+          </div>
+          <div>
+            <h4>关于</h4>
+            <ul>
+              <li>当前为测试版（BETA），功能与模型随时调整。</li>
+              <li>工程文件与素材只保存在本机。</li>
+            </ul>
+          </div>
+        </div>
+        <div class="footer__legal">
+          <span>© 2026 Stepframe</span>
+          <span>Stepframe 步帧 · 本地 AI 创作助手</span>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      // 下载地址跟着线上清单走：发新版本不用改页面。
+      (async () => {
+        const meta = document.querySelector('[data-role="meta"]');
+        try {
+          const response = await fetch('/stepframe-updates/latest.json', { cache: 'no-store' });
+          if (!response.ok) return;
+          const manifest = await response.json();
+          let size = 0;
+          for (const arch of ['arm64', 'x64']) {
+            const item = manifest.downloads?.[arch];
+            if (!item?.url) continue;
+            document.querySelectorAll(`[data-arch="${arch}"]`).forEach((link) => {
+              link.href = item.url;
+            });
+            if (arch === 'arm64') size = Number(item.size) || 0;
+          }
+          if (meta && manifest.version) {
+            const mb = size ? `，${Math.round(size / 1048576)} MB` : '';
+            const system = manifest.minSystemVersion
+              ? `，需要 macOS ${String(manifest.minSystemVersion).replace(/\.0$/, '')} 或更高`
+              : '';
+            meta.textContent = `版本 ${manifest.version}${mb}${system}。`;
+          }
+        } catch {
+          /* 离线或清单不可读：保留默认版本 */
+        }
+      })();
+
+      // 说明短片：进入视口才播放，离开就暂停；关掉动效时只留封面。
+      (() => {
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const films = document.querySelectorAll('.media video');
+        if (!films.length) return;
+        if (reduced || !('IntersectionObserver' in window)) {
+          films.forEach((film) => film.removeAttribute('autoplay'));
+          return;
+        }
+        const observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              const film = entry.target;
+              if (entry.isIntersecting) film.play().catch(() => {});
+              else film.pause();
+            }
+          },
+          { rootMargin: '0px 0px -10% 0px', threshold: 0.2 },
+        );
+        films.forEach((film) => observer.observe(film));
+      })();
+
+      // 滚动进入时逐个浮现；关掉动效或脚本没跑时，内容本来就是可见的。
+      (() => {
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const targets = document.querySelectorAll('.reveal');
+        if (reduced || !('IntersectionObserver' in window)) {
+          targets.forEach((el) => el.classList.add('is-in'));
+          return;
+        }
+        const seen = new WeakSet();
+        const observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue;
+              const el = entry.target;
+              const group = [...targets].filter((t) => t.parentElement === el.parentElement);
+              const index = Math.max(0, group.indexOf(el));
+              el.style.setProperty('--i', String(Math.min(index, 6)));
+              el.classList.add('is-in');
+              if (el.querySelector('[data-count]')) countUp(el);
+              seen.add(el);
+              observer.unobserve(el);
+            }
+          },
+          { rootMargin: '0px 0px -12% 0px', threshold: 0.12 },
+        );
+        targets.forEach((el) => observer.observe(el));
+        window.addEventListener('error', () => targets.forEach((el) => el.classList.add('is-in')));
+
+        function countUp(scope) {
+          for (const node of scope.querySelectorAll('[data-count]')) {
+            const target = Number(node.dataset.count);
+            const start = performance.now();
+            const span = 900;
+            const tick = (now) => {
+              const p = Math.min(1, (now - start) / span);
+              const eased = 1 - Math.pow(1 - p, 3);
+              node.textContent = String(Math.round(target * eased));
+              if (p < 1) requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          }
+        }
+      })();
+    </script>
+  </body>
+</html>

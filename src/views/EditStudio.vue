@@ -100,7 +100,7 @@
           <button type="button" :class="{ active: railTab === 'assets' }" @click="railTab = 'assets'">
             素材<span v-if="project.assets.length">{{ project.assets.length }}</span>
           </button>
-          <button type="button" :class="{ active: railTab === 'motion' }" @click="openMotionRail">动效</button>
+          <button type="button" :class="{ active: railTab === 'motion' }" @click="motionRail">动效</button>
           <button type="button" :class="{ active: railTab === 'captions' }" @click="railTab = 'captions'">字幕</button>
         </div>
 
@@ -111,11 +111,11 @@
             <span>＋</span> {{ motionCreating ? '正在创建…' : '新建空白动效工程' }}
           </button>
           <button type="button" class="rail-motion-library" @click="goMotionTemplates">
-            从 OpenMotion 模板复刻 →
+            从 动效模板复刻 →
           </button>
           <p v-if="motionError" class="rail-empty">{{ motionError }}</p>
           <p v-if="!motion.projects.length" class="rail-empty">
-            动效工程是 HyperFrames 原生 HTML：可以改文案、配色、镜头和 GSAP 动效，再渲染成 MP4。
+            动效工程是 动效工程原生 HTML：可以改文案、配色、镜头和 GSAP 动效，再渲染成 MP4。
           </p>
           <button
             v-for="item in motion.projects"
@@ -697,7 +697,7 @@ function confirmCurrentStoryboard() {
   previewTab.value = 'main'
   const firstStart = activeConversation.value?.production?.shots?.[0]?.timelineStart
   if (Number.isFinite(firstStart)) seek(firstStart!)
-  showToast(result.engine === 'animation' ? '分镜已确认，正在逐镜生成 HyperFrames 动画' : '分镜已确认，正在按镜号生成视频')
+  showToast(result.engine === 'animation' ? '分镜已确认，正在逐镜生成 动效引擎 动画' : '分镜已确认，正在按镜号生成视频')
 }
 
 function resumeCurrentProduction() {
@@ -912,7 +912,7 @@ const motion = useMotionStore()
 const motionCreating = ref(false)
 const motionError = ref('')
 
-function openMotionRail() {
+function motionRail() {
   railTab.value = 'motion'
   motionError.value = ''
   void motion.refreshProjects().catch((error) => {

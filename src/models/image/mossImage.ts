@@ -29,7 +29,7 @@ export const mossImageSftModel: ImageModelModule = {
       size: '1024x1024',
       response_format: 'url',
     },
-    code: `import { generateImage } from '@/api/aiping'
+    code: `import { generateImage } from '@/api/stepframe'
 
 await generateImage({
   model: 'Moss-Image-SFT',
