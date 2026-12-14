@@ -45,8 +45,8 @@ export function motionTemplateTags(template: MotionTemplate): string[] {
     .filter((value, index, all) => all.indexOf(value) === index)
 }
 
-/** 复刻提示词：与 动效模板库的模板交接格式对齐，但指向 Stepframe 自己的动效工程能力。 */
-export function buildMotionTemplateHandoff(template: MotionTemplate): string {
+/** 动效模板的复刻要求正文：提示词交接与 @模板引用共用同一份事实。 */
+function motionTemplateRequirements(template: MotionTemplate): string[] {
   const resource = template.editable
     ? '可编辑工程（含 index.html 与素材清单），在副本上改编'
     : '参考创作，仅有参考视频与 motion.md 动效说明，没有原片工程'
@@ -65,9 +65,21 @@ export function buildMotionTemplateHandoff(template: MotionTemplate): string {
     `先核对产品名、功能文案；需要界面展示时核对截图或录屏，缺必要材料先说明。Logo 可用文字品牌，未提供音频时静音。`,
     `保持参考的镜头顺序、节奏、动效语言与停留点，替换为我的文案、品牌与素材；不要整片套同一个缩放动作。`,
     `交付时在同一个动效工程里继续改，完成后把工程放到时间轴并说明与参考的差距。`,
-    `我的要求：`,
   ]
-  return lines.filter(Boolean).join('\n')
+  return lines.filter(Boolean)
+}
+
+/** 复刻提示词：与 动效模板库的模板交接格式对齐，但指向 Stepframe 自己的动效工程能力。 */
+export function buildMotionTemplateHandoff(template: MotionTemplate): string {
+  return [...motionTemplateRequirements(template), '我的要求：'].join('\n')
+}
+
+/**
+ * 动效模板作为 @模板 引用时的说明正文。
+ * 与「复刻提示词」同一份事实，只是去掉末尾等待用户补充的「我的要求：」。
+ */
+export function buildMotionTemplateGuide(template: MotionTemplate): string {
+  return motionTemplateRequirements(template).join('\n')
 }
 
 /** 「贴个视频链接，做同款」：没有目录条目时的参考复刻入口。 */

@@ -183,7 +183,12 @@
             <button type="button" class="om-ghost" :disabled="creating" @click="createProject">
               {{ creating ? '正在准备工程…' : '直接建可编辑工程' }}
             </button>
-            <button type="button" class="om-primary" @click="recreate(detail)">复刻模板</button>
+            <button type="button" class="om-ghost" @click="recreatePrompt(detail)">
+              复刻提示词
+            </button>
+            <button type="button" class="om-primary" @click="recreateTemplate(detail)">
+              复刻模板
+            </button>
           </div>
         </footer>
       </div>
@@ -202,9 +207,16 @@ import {
   type MotionTemplate,
 } from '@/features/template/motionTemplateTypes'
 import { createMotionProject, motionAssetUrl, fetchMotionText } from '@/api/motion'
-import { clearTemplatesReturn, flashComposerPrompt, peekTemplatesReturn, sanitizeReturnPath } from '@/features/template/navigation'
+import {
+  clearTemplatesReturn,
+  flashComposerPrompt,
+  flashTemplatesApplied,
+  peekTemplatesReturn,
+  sanitizeReturnPath,
+} from '@/features/template/navigation'
 import { useChatModeStore } from '@/stores/chatModeStore'
 import { useEditProjectStore } from '@/stores/editProjectStore'
+import { useTemplateStore } from '@/stores/templateStore'
 
 const SORTS = [
   { value: 'curated', label: '推荐' },
@@ -216,6 +228,7 @@ const router = useRouter()
 const route = useRoute()
 const chatMode = useChatModeStore()
 const projects = useEditProjectStore()
+const templateStore = useTemplateStore()
 
 const query = ref('')
 const tag = ref('')
@@ -294,11 +307,21 @@ function returnToComposer() {
   void router.push(target)
 }
 
-function recreate(template: MotionTemplate) {
+function recreatePrompt(template: MotionTemplate) {
   chatMode.setConversation('create')
   chatMode.setCreativeEngine('animation')
   flashComposerPrompt(buildMotionTemplateHandoff(template), 'animation')
-  notice.value = '已把完整复刻要求放进创作对话输入框，确认后发送。'
+  notice.value = '已把复刻提示词放进创作对话输入框，确认后发送。'
+  returnToComposer()
+}
+
+/** 复刻模板：和精选模板一样挂成 @模板 引用，模型读到哪条就按哪条的提示词与要求执行。 */
+function recreateTemplate(template: MotionTemplate) {
+  chatMode.setConversation('create')
+  chatMode.setCreativeEngine('animation')
+  templateStore.applyMotion(template)
+  flashTemplatesApplied({ count: 1, names: [template.name] })
+  notice.value = `已把「${template.name}」加为 @模板 引用，回到对话补充要求后发送。`
   returnToComposer()
 }
 

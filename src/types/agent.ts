@@ -37,7 +37,7 @@ export interface AgentTemplateRef {
   images: string[]
   /** 自定义模板组里的完整参考素材；内置模板只有 images。 */
   assets?: AgentAttachment[]
-  source: 'builtin' | 'custom'
+  source: 'builtin' | 'custom' | 'motion'
 }
 
 /**

@@ -3,6 +3,11 @@ import { defineStore } from 'pinia'
 import type { AgentAttachment, AgentTemplateRef } from '@/types/agent'
 import { MAX_ATTACHMENTS, persistableAttachment } from '@/features/agent/attachments'
 import { templatePosterUrl } from '@/features/template/poster'
+import {
+  buildMotionTemplateGuide,
+  type MotionTemplate,
+} from '@/features/template/motionTemplateTypes'
+import { motionAssetUrl } from '@/api/motion'
 import type { BuiltinTemplate, UserTemplateGroup } from '@/features/template/types'
 
 const GROUPS_KEY = 'onestep_template_groups_v1'
@@ -151,6 +156,18 @@ export const useTemplateStore = defineStore('template', () => {
     })
   }
 
+  /** 动效模板库 → 对话框 @模板 引用：把模板的提示词与要求一并带上。 */
+  function applyMotion(template: MotionTemplate) {
+    applyTemplate({
+      id: template.id,
+      name: template.name,
+      category: '动效模板库',
+      guide: buildMotionTemplateGuide(template),
+      images: template.cover ? [motionAssetUrl(template.cover)] : [],
+      source: 'motion',
+    })
+  }
+
   function applyGroup(group: UserTemplateGroup) {
     const images = group.assets
       .flatMap((asset) => {
@@ -240,6 +257,7 @@ export const useTemplateStore = defineStore('template', () => {
     draftGroupId,
     applyTemplate,
     applyBuiltin,
+    applyMotion,
     applyGroup,
     clearApplied,
     removeApplied,

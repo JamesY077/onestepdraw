@@ -308,7 +308,7 @@ export type TemplateLike = {
   category: string
   guide: string
   images: string[]
-  source?: 'builtin' | 'custom' | string
+  source?: 'builtin' | 'custom' | 'motion' | string
 }
 
 /** 模板参考说明，放在用户消息后面一起交给模型；引用多个时逐条列出来。 */
@@ -327,7 +327,9 @@ export function describeTemplates(templates: TemplateLike[] | undefined | null):
       const hint =
         template.source === 'builtin'
           ? '\n说明：这是模板库的内置风格模板，没有可复制的工程文件；按上面的风格说明与参考图直接复刻，动效模板库检索不到它是正常的。'
-          : ''
+          : template.source === 'motion'
+            ? '\n说明：这是动效模板库的模板引用。用上面的 ID 调 read_motion_template 读取 motion.md 与可编辑工程，再创建独立副本；参考图只用于对齐画面，不要当成成片。'
+            : ''
       return `\n\n[已应用${label}] ${template.name} · ${template.category}${id}\n${template.guide.trim()}${images}${hint}`
     })
     .join('')
