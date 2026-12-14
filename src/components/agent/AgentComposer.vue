@@ -475,30 +475,47 @@
               </div>
             </div>
           </div>
-          <button
-            v-if="disabled"
-            type="button"
-            class="stop-button"
-            :class="{ 'is-queued': queued }"
-            :title="queued ? '取消排队' : '停止生成'"
-            :aria-label="queued ? '取消排队' : '停止生成'"
-            @click="$emit('stop')"
-          >
-            <span class="stop-square" aria-hidden="true" />
-          </button>
-          <button
-            v-else
-            type="button"
-            class="send-button"
-            :disabled="!canSend"
-            title="发送"
-            aria-label="发送"
-            @click="submit"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 19V5M6 11l6-6 6 6" />
-            </svg>
-          </button>
+          <div class="composer-actions">
+            <template v-if="disabled">
+              <button
+                v-if="queueReady"
+                type="button"
+                class="queue-button"
+                :class="{ 'is-full': queueFull }"
+                :disabled="queueFull"
+                :title="queueFull ? `等待队列已满（${queueLimit} 条）` : '加入队列'"
+                :aria-label="queueFull ? '等待队列已满' : '加入队列'"
+                @click="enqueue"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 19V5M6 11l6-6 6 6" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="stop-button"
+                :class="{ 'is-queued': queued }"
+                :title="queued ? '取消排队' : '停止生成'"
+                :aria-label="queued ? '取消排队' : '停止生成'"
+                @click="$emit('stop')"
+              >
+                <span class="stop-square" aria-hidden="true" />
+              </button>
+            </template>
+            <button
+              v-else
+              type="button"
+              class="send-button"
+              :disabled="!canSend"
+              title="发送"
+              aria-label="发送"
+              @click="submit"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 19V5M6 11l6-6 6 6" />
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -741,13 +758,32 @@ const canSend = computed(
       props.canSendExtra),
 )
 
-/** 执行中把发送方式换成等待队列提示，避免用户以为只能等。 */
+/** 输入框里已经有内容，才需要在停止按钮旁边多给一个「加入队列」。 */
+const hasDraft = computed(
+  () =>
+    !!text.value.trim() ||
+    attachments.value.length > 0 ||
+    templateStore.applied.length > 0,
+)
+
+const queueFull = computed(() => props.queueCount >= props.queueLimit)
+
+/** 执行中显示队列按钮：有内容可排队，队列满时按钮变灰但仍可看到提示。 */
+const queueReady = computed(
+  () =>
+    props.queueable &&
+    props.disabled &&
+    pendingCount.value === 0 &&
+    hasDraft.value,
+)
+
+/** 执行中把发送按钮换成等待队列按钮，避免用户以为只能等。 */
 const sendHint = computed(() => {
   if (!props.queueable || !props.disabled) return '⌘ / Ctrl + Enter 发送 · Enter 换行'
   if (props.queueCount >= props.queueLimit) {
     return `等待队列已满（${props.queueLimit} 条）· 当前任务结束后按顺序发送`
   }
-  return `Shift + Enter 加入等待队列（${props.queueCount}/${props.queueLimit}）· Enter 换行`
+  return `执行中 · 输入后点右侧按钮加入等待队列（${props.queueCount}/${props.queueLimit}）`
 })
 
 function changeCreativeEngine(engine: CreativeEngineMode) {
@@ -1158,7 +1194,7 @@ function enqueue() {
   if (!props.queueable || !props.disabled || pendingCount.value > 0) return
   const payload = buildPayload()
   if (!payload.content && !payload.attachments.length && !payload.templates?.length) return
-  if (props.queueCount >= props.queueLimit) {
+  if (queueFull.value) {
     notify(`等待队列已满（最多 ${props.queueLimit} 条），等当前任务结束、队列腾出位置后再加。`)
     return
   }
@@ -2143,6 +2179,7 @@ defineExpose({ focus })
 }
 
 .send-button,
+.queue-button,
 .stop-button {
   display: inline-flex;
   align-items: center;
@@ -2160,7 +2197,8 @@ defineExpose({ focus })
   color: var(--sf-surface);
 }
 
-.send-button svg {
+.send-button svg,
+.queue-button svg {
   width: 16px;
   height: 16px;
 }
@@ -2173,6 +2211,23 @@ defineExpose({ focus })
 .send-button:disabled {
   background: var(--sf-line-soft);
   color: #b7b7af;
+  cursor: not-allowed;
+}
+
+/* 执行中的发送键 = 加入等待队列：用赤陶色和正常发送区分开 */
+.queue-button {
+  background: var(--sf-terra);
+  color: #fff;
+}
+
+.queue-button:hover:not(:disabled) {
+  background: var(--sf-terra-strong);
+  transform: translateY(-1px);
+}
+
+.queue-button:disabled {
+  background: var(--sf-terra-soft);
+  color: #b08b7b;
   cursor: not-allowed;
 }
 

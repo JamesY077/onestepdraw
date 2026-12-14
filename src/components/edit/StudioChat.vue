@@ -64,6 +64,12 @@
     </div>
 
     <div class="sc-composer">
+      <ComposerQueue
+        :items="waitingMessages"
+        :limit="agentStore.messageQueueLimit"
+        :paused="waitingPaused"
+        @remove="agentStore.removeQueuedMessage(props.conversationId, $event)"
+      />
       <div v-if="pendingBatches.length || selectedClips.length" class="sc-selection" aria-label="待发送的片段修改">
         <div class="sc-selection-head">
           <span class="sc-selection-title">
@@ -176,9 +182,13 @@
         tone="create"
         :disabled="conversationBusy"
         :queued="agentStore.isConversationQueued(props.conversationId)"
+        :queueable="true"
+        :queue-count="waitingMessages.length"
+        :queue-limit="agentStore.messageQueueLimit"
         :can-send-extra="selectedClips.length > 0 || pendingBatches.length > 0"
         :placeholder="composerPlaceholder"
         @send="send"
+        @queue="queue"
         @stop="agentStore.stopStreaming(props.conversationId)"
         @engine-change="changeCreativeEngine"
       />
@@ -190,6 +200,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AgentComposer from '@/components/agent/AgentComposer.vue'
+import ComposerQueue from '@/components/agent/ComposerQueue.vue'
 import CreativeEngineSwitch from '@/components/agent/CreativeEngineSwitch.vue'
 import AgentMessage from '@/components/agent/AgentMessage.vue'
 import { useAgentStore } from '@/stores/agentStore'
@@ -265,6 +276,8 @@ const engineLabel = computed(() =>
 )
 /** 只跟随本项目的会话：其他项目在后台并行，不影响这里的输入与状态。 */
 const conversationBusy = computed(() => agentStore.isConversationBusy(props.conversationId))
+const waitingMessages = computed(() => agentStore.queuedMessagesFor(props.conversationId))
+const waitingPaused = computed(() => agentStore.isMessageQueuePaused(props.conversationId))
 const conversationStatus = computed(() => {
   if (agentStore.isConversationStreaming(props.conversationId)) return '正在生成'
   if (agentStore.isConversationQueued(props.conversationId)) {
@@ -558,6 +571,54 @@ function send(payload: ComposerSubmit, acknowledge: ComposerSendAck) {
     if (queued) emit('consume-pending')
     else if (directNote) emit('clear-note')
   })
+}
+
+/** 任务执行中：把这次输入连同选中的片段一起排队，任务结束后按顺序发。 */
+function queue(payload: ComposerSubmit, acknowledge: ComposerSendAck) {
+  const text = payload.content.trim()
+  const access = checkSendAccess({
+    content: text,
+    attachments: payload.attachments,
+    creativeEngine: activeCreativeEngine.value,
+  })
+  if (access !== 'ok') {
+    send(payload, acknowledge)
+    return
+  }
+  // 任务刚好结束：退回正常发送，别让用户白等。
+  if (!agentStore.isConversationBusy(props.conversationId)) {
+    send(payload, acknowledge)
+    return
+  }
+  const { clips: pickedClips, queued, directNote } = resolveSendClips()
+  const detected = pickedClips.length ? [] : detectTargetsFromText(text)
+  const clips = pickedClips.length ? pickedClips : detected
+  if (!text && !payload.attachments.length && !payload.templates?.length && !clips.length) {
+    acknowledge(false)
+    return
+  }
+  const fallback = clips.length && !clips.some((clip) => clip.note)
+    ? '请先看看选中的片段，并给出具体修改建议。'
+    : ''
+  void (async () => {
+    const enriched = await withMotionSourceHints(clips)
+    const accepted = agentStore.enqueueMessage(text || fallback, {
+      conversationId: props.conversationId,
+      mode: 'create',
+      automation: chatMode.automation,
+      creativeEngine: activeCreativeEngine.value,
+      projectId: props.projectId,
+      attachments: payload.attachments,
+      templates: payload.templates,
+      clips: enriched?.length ? enriched : undefined,
+    })
+    acknowledge(accepted)
+    if (!accepted) return
+    previewOpen.value = false
+    if (clips.length) emit('sent')
+    if (queued) emit('consume-pending')
+    else if (directNote) emit('clear-note')
+  })()
 }
 
 function sendChip(content: string) {
