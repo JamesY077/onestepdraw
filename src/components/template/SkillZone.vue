@@ -89,7 +89,7 @@
       <p v-if="distillNotice" class="sz-notice">{{ distillNotice }}</p>
 
       <div class="sz-distill-actions">
-        <span class="sz-distill-hint">蒸馏方法：cangjie-skill · RIA-TV++</span>
+        <span class="sz-distill-hint">蒸馏方法：RIA-TV++</span>
         <button
           type="button"
           class="sz-primary"
@@ -173,15 +173,8 @@
       </div>
 
       <p class="sz-credit">
-        蒸馏方法改编自
-        <a href="https://github.com/kangarooking/cangjie-skill" target="_blank" rel="noreferrer">cangjie-skill</a>
-        的 RIA-TV++；脚本规范参考
-        <a href="https://github.com/win4r/video-director" target="_blank" rel="noreferrer">video-director</a>
-        与
-        <a href="https://github.com/mattpocock/skills" target="_blank" rel="noreferrer">grill-me</a>
-        （均为 MIT）。动态创作流程来自
-        <a href="https://github.com/WoYun520/gif-factory" target="_blank" rel="noreferrer">GIF 工厂</a>
-        （原创说明 MIT；角色、字体、音乐与外部 Skill 按各自许可，不自动调用外部依赖）。
+        内置 Skill 都按步帧的平台事实重写：单镜 4–15 秒、多镜多次生成、先确认再付费生成、速度来自真实运动。
+        外部素材与字体按各自许可使用，不自动调用未安装的依赖。
       </p>
     </template>
   </div>

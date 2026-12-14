@@ -1,11 +1,11 @@
 ---
 name: Stepframe-剪辑字幕
-description: 创作流程第 8 环。按动作节点、视线和情绪切，不平均分配时长；写清入出点、转场、字幕与响度，保证镜头顺序、连续性和节奏都成立。
+description: 按动作、视线与情绪切，控制入出点、字幕、响度与平台导出。
 license: MIT
-source: https://github.com/win4r/video-director + https://github.com/zenstory-ai/drama-skills
+source: https://github.com/win4r/video-director + https://github.com/zenstory-ai/drama-skills + https://github.com/kajisho5/ffmpeg-skill
 ---
 
-# 第 8 环 · 剪辑节奏与字幕
+# 第 8 环 · 剪辑、字幕与导出
 
 剪辑不是把镜头接起来，是决定观众什么时候看到什么。
 
@@ -16,6 +16,7 @@ source: https://github.com/win4r/video-director + https://github.com/zenstory-ai
 - 按声音切：一句话说完、一个音效落下。
 - 按情绪切：情绪到位就切，不等动作做完。
 - 不按平均时长切；不为卡点牺牲动作完整性。
+- 有旁白时，切点落在换气处，不切在词中间。
 
 ## 入出点
 
@@ -32,8 +33,23 @@ source: https://github.com/win4r/video-director + https://github.com/zenstory-ai
 ## 字幕与声音
 
 - 字幕逐字取自剧本/旁白，不改写；一行 16–18 字，按句切。
+- 字幕时间来自逐词时间戳，不按字数估算。
 - 字幕不压脸、不压关键道具，固定在安全区。
 - 统一响度；音乐结尾淡出，最后一个声音要明确。
+
+## 按需调用的平台 Skill
+
+- **逐词时间戳（WhisperX）**：字幕与切点的时间来源；有逐句真实开口时间时以它为准。
+- **Remotion 工程**：字幕动画、片头、UI 镜头按最终时长渲染后入轨，不在旧成片上叠。
+- **本地转码与质检（FFmpeg）**：切拼、改画幅、字幕烧录、响度归一与平台导出走带契约的本地脚本。
+- **音乐卡点（librosa）**：有 BGM 时切点跟真实拍点走，人声优先。
+- **动效语言**：需要统一的文字入场与转场时，复用同一套缓动与 stagger。
+
+## 导出规格
+
+- 成片、竖版与平台版本从同一条时间轴导出，不各剪一遍。
+- 分辨率、比例、帧率、编码与封面在导出前确认；音频统一响度。
+- 字幕优先用可编辑字幕轨；平台要求硬字幕时再烧录，并保留原字幕文件。
 
 ## 交付
 
@@ -41,8 +57,9 @@ source: https://github.com/win4r/video-director + https://github.com/zenstory-ai
 时间轴：镜号 / 入点 / 出点 / 时长
 切点理由：
 转场：
-字幕：
+字幕：来源（逐词时间戳）/ 是否烧录
 响度：
+导出：分辨率 / 比例 / 帧率 / 编码
 与分镜的差异：
 ```
 

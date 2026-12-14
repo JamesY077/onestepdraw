@@ -1,6 +1,6 @@
 ---
 name: Stepframe-需求澄清
-description: 创作流程第 1 环。把用户的一句话问成可执行的创作简报：一次只问一个会改变成片的问题，每个问题给 3 个具体选项和推荐项，最后输出用途、受众、时长、画幅、主体、动作、风格与交付范围。
+description: 把一句话问成可开机的创作简报：用途、受众、时长、画幅、主体、动作、风格与交付范围。
 license: MIT
 source: https://github.com/mattpocock/skills/tree/main/grill-me + https://github.com/zenstory-ai/drama-skills
 ---
@@ -46,6 +46,18 @@ source: https://github.com/mattpocock/skills/tree/main/grill-me + https://github
 ```
 
 简报是后续导演构思、剧本、分镜、生成和审查的共同事实来源。任何一镜与简报冲突，先改镜头，不改简报。
+
+## 顺手盘点路线（决定后面调哪些 Skill）
+
+问完就判断这支片靠什么做出来，写进简报底部，后面每一环按它取工具：
+
+- 实拍 / AIGC 素材为主 → 第 5 环关键帧 + 第 6 环单镜生成。
+- 图形、文字、UI 为主 → 第 2 环先定动效语言与风格配方，第 6 环走动效合成。
+- 需要 3D、公式、粒子或合成 → 标记 Blender 3D 资产、公式动画（Manim）、Three.js 粒子与后期或合成器分镜。
+- 用户给了参考动效（网站、录屏、MP4、GIF、Lottie）→ 标记参考动画复刻，第 2 环先拆规格。
+- 要口播或旁白 → 第 7 环配音，再做逐词时间戳与音乐卡点。
+
+这一环只盘点，不写提示词，不出分镜。
 
 ## 合规与边界
 

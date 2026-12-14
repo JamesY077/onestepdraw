@@ -1,6 +1,6 @@
 ---
 name: Stepframe-关键帧
-description: 创作流程第 5 环。先把最难、最关键的镜头做成静帧：首帧必须是故事状态而不是空画面，构图、光线、角色锚点与分镜一致，确认后再进入视频生成。
+description: 先做钩子首帧、转折帧与最终帧，构图对齐后再进入动态生成。
 license: MIT
 source: https://github.com/smixs/visual-skills + https://github.com/AustinZ21/cinematic-skills
 ---
@@ -29,6 +29,15 @@ source: https://github.com/smixs/visual-skills + https://github.com/AustinZ21/ci
 - 只写这一帧看得见的东西；不写“然后 / 接着 / 慢慢”等时间过程。
 - 排除项具体：不要文字、水印、多余人物、畸形手、品牌 Logo。
 
+## 按需调用的平台 Skill
+
+不是所有首帧都要生成。按分镜标注的生成方式取素材：
+
+- **Blender 3D 资产**：3D 镜头的首帧直接渲染，模型与灯光一改就重渲，不重画。
+- **公式动画（Manim）**：公式与几何镜头按坐标系定稿首帧，保证后面动画能接上。
+- **合成器分镜（EffectCraft）**：多层合成镜头先建图层与首帧关键帧。
+- **参考动画复刻**：参考动效的首帧按目标布局重建，不直接截用参考画面。
+
 ## 构图检查
 
 - 主体在画面里的位置是否符合分镜的调度与视线方向。
@@ -40,6 +49,7 @@ source: https://github.com/smixs/visual-skills + https://github.com/AustinZ21/ci
 
 ```text
 S01 首帧：已确认 / 待修
+来源：生成 / Blender 渲染 / Manim / EffectCraft / 参考复刻
 构图：主体位置 / 视线 / 景别 / 留白
 与分镜差异：
 下一镜承接点：

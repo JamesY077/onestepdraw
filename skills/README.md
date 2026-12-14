@@ -3,7 +3,7 @@
 这里存放会被应用直接加载的 Skill 文件。两类：
 
 - `grill-me/SKILL.md`、`video-script/SKILL.md`：对话 Agent 的创作流程规范，构建时以 `?raw` 注入系统提示词。
-- `library/*.md`：模板库「Skill 专区」里的内置蒸馏 Skill，由 `src/features/skill/library/builtin.ts` 读取。
+- `library/*.md`：Skill 专区里的内置 Skill，由 `src/features/skill/library/builtin.ts` 读取。
 
 ## 来源与许可
 
@@ -12,8 +12,6 @@
 | `grill-me` | [mattpocock/skills](https://github.com/mattpocock/skills/tree/main/grill-me)（视频版由本项目改写） | MIT |
 | `animation-pipeline` | 五阶段成片流水线（动效引擎 → 语音转写 → video-use → Remotion → video-shotcraft）；运行代码在 `pipeline/` 与 `server/local/pipeline.mjs` | MIT |
 | `video-script` | 参考 [win4r/video-director](https://github.com/win4r/video-director) 的结构与时间观、`grill-me` 的提问协议，结合步帧单镜生成能力重写 | MIT |
-| `library/cangjie-distill` | 改编自 [cangjie-skill](https://github.com/kangarooking/cangjie-skill) 的 RIA-TV++ 方法 | MIT |
-| `library/system-prompt-design` | 参考 cangjie-skill 的 system-prompt-skills 蒸馏成果 | MIT |
 | `library/reference-reanimate` | [NiazMorshed2007/reanimate](https://github.com/NiazMorshed2007/reanimate) | MIT |
 | `library/motion-language` | [LottieFiles/motion-design-skill](https://github.com/LottieFiles/motion-design-skill) | MIT |
 | `library/style-recipes` | [mg-styles-15](https://github.com/Vincentwei1021/mg-styles-15)、[huashu-art-motion](https://github.com/alchaincyf/huashu-art-motion)、[anidoodle](https://github.com/alexgreensh/anidoodle) | MIT（素材与字体按各自许可） |

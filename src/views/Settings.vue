@@ -348,8 +348,6 @@
                     </button>
                   </div>
 
-                  <p class="pipeline-card__desc">{{ stage.description }}</p>
-
                   <div class="pipeline-select-row">
                     <label class="pipeline-label" :for="`pipeline-skill-${stage.id}`">环节 Skill</label>
                     <div class="pipeline-select-wrap">
@@ -399,7 +397,6 @@
                     {{ pipelineStore.stageSkill(stage.id)?.name }}
                     <span v-if="pipelineStore.stageSkill(stage.id)?.isDefault" class="pipeline-current__tag">平台官方</span>
                     <span v-else class="pipeline-current__tag is-custom">已替换</span>
-                    <span class="pipeline-current__summary">{{ pipelineStore.stageSkill(stage.id)?.summary }}</span>
                   </p>
                 </div>
               </li>
@@ -640,7 +637,7 @@ const localAgentStore = useLocalAgentStore()
 const defaultQualitySkills = DEFAULT_QUALITY_SKILLS
 const pipelineStages = PIPELINE_STAGES
 
-/** 下拉框按来源分组：平台内置 / Skill 库 / 我上传的。 */
+/** 下拉框按来源分组：平台官方 / Skill 专区 / 已启用 Skill。 */
 function pipelineGroups(stageId: string) {
   const groups = new Map<string, { label: string; choices: ReturnType<typeof pipelineStore.choicesForStage> }>()
   for (const choice of pipelineStore.choicesForStage(stageId)) {
@@ -2401,13 +2398,6 @@ label {
   background: var(--sf-terra-wash, #fbf1ed);
 }
 
-.pipeline-card__desc {
-  margin: 6px 0 12px;
-  color: var(--sf-ink-3);
-  font-size: 11.5px;
-  line-height: 1.65;
-}
-
 .pipeline-select-row {
   display: flex;
   align-items: center;
@@ -2529,11 +2519,6 @@ label {
 .pipeline-current__tag.is-custom {
   background: var(--sf-terra-wash, #fbf1ed);
   color: var(--sf-terra-strong);
-}
-
-.pipeline-current__summary {
-  flex-basis: 100%;
-  color: var(--sf-ink-3);
 }
 
 @media (max-width: 720px) {

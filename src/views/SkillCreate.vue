@@ -170,7 +170,7 @@ async function runTest() {
       :title="pageTab === 'zone' ? 'Skill 专区' : '创作 Skill'"
       :subtitle="
         pageTab === 'zone'
-          ? '平台内置、你蒸馏或上传的 Skill 都在这里；可带入创作对话，也可在设置 · 创作流程里按环节选用'
+          ? ''
           : '一句话生成标准化 Skill 文档，可编辑、可应用到生成、可下载复用'
       "
       :accent="'var(--sf-ink)'"

@@ -1041,13 +1041,13 @@ try {
   const { BUILTIN_DISTILLED_SKILLS } = await server.ssrLoadModule('/src/features/skill/library/builtin.ts')
   const { MAX_ACTIVE_SKILLS } = await server.ssrLoadModule('/src/stores/skillStore.ts')
   const gifSkills = BUILTIN_DISTILLED_SKILLS.filter((skill) => skill.id.startsWith('gif-'))
-  assert.equal(gifSkills.length, 6)
+  assert.equal(gifSkills.length, 4)
   assert.equal(MAX_ACTIVE_SKILLS, 3)
   for (const skill of gifSkills) {
-    assert.match(skill.content, /# Stepframe 接入说明/)
-    assert.match(skill.content, /不自动调用|不得声称自动调用/)
+    assert.doesNotMatch(skill.content, /Stepframe 接入说明|Lemo-Opuscar|Punk-Posters/, `${skill.id} 正文不能残留外部接入说明或第三方品牌`)
+    assert.match(skill.content, /镜头|关键帧|旁白|单页|字稿/, `${skill.id} 正文要保留可执行做法`)
     assert.match(skill.origin, /WoYun520\/gif-factory/)
-    assert.match(skill.license, /素材|字体|外部/)
+    assert.match(skill.license, /素材|字体|案例/)
   }
 
   // 本机 Agent 没有宿主工具：改稿提示必须换成 /local/motion 接口，入轨用 onestep-motion-clip 块。

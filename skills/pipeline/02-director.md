@@ -1,6 +1,6 @@
 ---
 name: Stepframe-导演构思
-description: 创作流程第 2 环。像导演一样先想清楚再写提示词：锁定一句话命题、五个锚点、情绪曲线、参考片与视觉规则，并输出导演阐述。没有五个锚点不进入剧本与分镜。
+description: 锁定一句话命题、五个锚点、情绪曲线与视觉规则，先像导演一样想清楚。
 license: MIT
 source: https://github.com/smixs/visual-skills + https://github.com/wuwangzhang1216/DirectorSKILL + https://github.com/zenstory-ai/drama-skills
 ---
@@ -31,6 +31,15 @@ source: https://github.com/smixs/visual-skills + https://github.com/wuwangzhang1
 - 定 5 条全片视觉规则：主光方向、色温、镜头焦段、机位高度、运动方式；后续每镜都遵守。
 - 定 3 条禁止项：不出现的元素、不用的运镜、不做的风格混搭。
 
+## 按需调用的平台 Skill
+
+工具只给方法，不替你决定命题；五个锚点仍然要自己写。
+
+- **风格配方与手绘引擎**：要在 MG 风格库、艺术绘画解说、确定性手绘里选一条路线时，先出风格卡再进分镜。
+- **参考动画复刻**：用户给参考动效时，先拆成时间、缓动与布局规格，再决定复刻多少、哪些改成自己的。
+- **动效语言**：图形/文字片先定意图、层级、物理感、时长、缓动与 stagger，全片复用同一套规则。
+- **发布片导演**：发布片、预告、品牌短片用它的节拍与“一个世界”结构，不套叙事片的慢建立。
+
 ## 输出：导演阐述
 
 ```text
@@ -41,6 +50,7 @@ source: https://github.com/smixs/visual-skills + https://github.com/wuwangzhang1
 视觉规则（5 条）：
 声音规则：
 参考片：
+路线：AIGC 实拍感 / 动效图形 / 3D 与公式 / 混合
 最难的一个镜头及原因：
 ```
 
