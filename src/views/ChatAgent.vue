@@ -177,6 +177,12 @@
 
       <div class="composer-area">
         <div class="composer-inner">
+          <ComposerQueue
+            :items="queuedMessages"
+            :limit="store.messageQueueLimit"
+            :paused="queuePaused"
+            @remove="store.removeQueuedMessage(store.activeId, $event)"
+          />
           <p v-if="templatesNotice" class="composer-templates-note" role="status">
             <i class="note-dot" aria-hidden="true" />
             {{ templatesNotice }}
@@ -191,7 +197,11 @@
             :draft-key="draftKey"
             :disabled="store.isConversationBusy(store.activeId)"
             :queued="store.isConversationQueued(store.activeId)"
+            :queueable="true"
+            :queue-count="queuedMessages.length"
+            :queue-limit="store.messageQueueLimit"
             @send="handleSend"
+            @queue="handleQueue"
             @stop="store.stopStreaming(store.activeId)"
             @engine-change="handleEngineChange"
           />
@@ -208,6 +218,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { confirmDialog } from '@/features/ui/dialog'
 import AgentSidebar from '@/components/agent/AgentSidebar.vue'
 import AgentComposer from '@/components/agent/AgentComposer.vue'
+import ComposerQueue from '@/components/agent/ComposerQueue.vue'
 import AgentMessage from '@/components/agent/AgentMessage.vue'
 import BrandMark from '@/components/agent/BrandMark.vue'
 import AppTopNav from '@/components/AppTopNav.vue'
@@ -322,6 +333,8 @@ const createSuggestions = [
 ]
 
 const messages = computed(() => store.activeConversation?.messages || [])
+const queuedMessages = computed(() => store.queuedMessagesFor(store.activeId))
+const queuePaused = computed(() => store.isMessageQueuePaused(store.activeId))
 const headerTitle = computed(() => store.activeConversation?.title || '新对话')
 const headerEngine = computed(() =>
   localAgentStore.isLocalEngine ? localAgentStore.selectedLabel : modelStore.selectedId,
@@ -461,6 +474,49 @@ async function handleSend(payload: ComposerSubmit, acknowledge: ComposerSendAck)
 function projectTitle(content: string): string {
   const clean = content.replace(/\s+/g, ' ').trim()
   return clean.slice(0, 18) || '未命名项目'
+}
+
+/**
+ * 任务执行中按 Shift + Enter：把这一轮放进等待队列。
+ * 如果任务刚好结束（按钮状态还没刷新），退回普通发送，不丢消息。
+ */
+function handleQueue(payload: ComposerSubmit, acknowledge: ComposerSendAck) {
+  const conversation = store.activeConversation
+  if (!conversation) {
+    acknowledge(false)
+    return
+  }
+  if (!store.isConversationBusy(conversation.id)) {
+    void handleSend(payload, acknowledge)
+    return
+  }
+  const access = checkSendAccess({
+    content: payload.content,
+    attachments: payload.attachments,
+    creativeEngine: chatMode.creativeEngine,
+  })
+  if (access !== 'ok') {
+    acknowledge(false)
+    return
+  }
+  let projectId = conversation.projectId
+  if (chatMode.isCreate && !projectId) {
+    const project =
+      projectStore.findProjectByConversation(conversation.id) ||
+      projectStore.createProject(projectTitle(payload.content), conversation.id)
+    store.attachProject(conversation.id, project.id)
+    projectId = project.id
+  }
+  const accepted = store.enqueueMessage(payload.content, {
+    conversationId: conversation.id,
+    mode: chatMode.isCreate ? 'create' : 'chat',
+    automation: chatMode.automation,
+    creativeEngine: chatMode.creativeEngine,
+    projectId,
+    attachments: payload.attachments,
+    templates: payload.templates,
+  })
+  acknowledge(accepted)
 }
 
 async function handleRetry() {

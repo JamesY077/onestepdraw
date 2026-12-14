@@ -504,7 +504,7 @@
     </div>
 
     <p class="composer-hint">
-      <span>⌘ / Ctrl + Enter 发送 · Enter 换行</span>
+      <span>{{ sendHint }}</span>
       <span class="hint-sep">·</span>
       <span>内容由 AI 生成，请核对重要信息</span>
     </p>
@@ -550,6 +550,12 @@ const props = withDefaults(
     canSendExtra?: boolean
     /** 会话/项目级草稿作用域；路由往返和会话切换不串文字与附件。 */
     draftKey?: string
+    /** 任务执行中是否允许 Shift + Enter 加入等待队列。 */
+    queueable?: boolean
+    /** 当前会话已在等待队列里的条数。 */
+    queueCount?: number
+    /** 等待队列上限，默认 3 条。 */
+    queueLimit?: number
   }>(),
   {
     disabled: false,
@@ -558,10 +564,14 @@ const props = withDefaults(
     tone: 'auto',
     canSendExtra: false,
     draftKey: 'chat:new',
+    queueable: false,
+    queueCount: 0,
+    queueLimit: 3,
   },
 )
 const emit = defineEmits<{
   (event: 'send', payload: ComposerSubmit, acknowledge: ComposerSendAck): void
+  (event: 'queue', payload: ComposerSubmit, acknowledge: ComposerSendAck): void
   (event: 'stop'): void
   (event: 'engine-change', value: CreativeEngineMode): void
 }>()
@@ -730,6 +740,15 @@ const canSend = computed(
       templateStore.applied.length > 0 ||
       props.canSendExtra),
 )
+
+/** 执行中把发送方式换成等待队列提示，避免用户以为只能等。 */
+const sendHint = computed(() => {
+  if (!props.queueable || !props.disabled) return '⌘ / Ctrl + Enter 发送 · Enter 换行'
+  if (props.queueCount >= props.queueLimit) {
+    return `等待队列已满（${props.queueLimit} 条）· 当前任务结束后按顺序发送`
+  }
+  return `Shift + Enter 加入等待队列（${props.queueCount}/${props.queueLimit}）· Enter 换行`
+})
 
 function changeCreativeEngine(engine: CreativeEngineMode) {
   chatMode.setCreativeEngine(engine)
@@ -1095,41 +1114,85 @@ function handleDrop(event: DragEvent) {
   void addFiles(files)
 }
 
-function submit() {
-  const content = text.value.trim()
-  if (!canSend.value) return
-  const payload: ComposerSubmit = {
-    content,
+function buildPayload(): ComposerSubmit {
+  return {
+    content: text.value.trim(),
     attachments: [...attachments.value],
     templates: [...templateStore.applied],
   }
+}
+
+/** 受理后只清理这次发出去的内容；用户已经开始写的新草稿保持不动。 */
+function consumePayload(payload: ComposerSubmit) {
+  if (text.value.trim() === payload.content) text.value = ''
+  const sentAttachmentIds = new Set(payload.attachments.map((item) => item.id))
+  attachments.value = attachments.value.filter((item) => !sentAttachmentIds.has(item.id))
+  for (const template of payload.templates || []) templateStore.removeApplied(template.id)
+  attachNotice.value = ''
+  mention.close()
+  nextTick(() => {
+    resize()
+    mentionInputRef.value?.focus()
+  })
+}
+
+function makeAcknowledge(payload: ComposerSubmit): ComposerSendAck {
   let acknowledged = false
-  const acknowledge: ComposerSendAck = (accepted) => {
+  return (accepted) => {
     if (acknowledged) return
     acknowledged = true
-    // 未受理（例如另一轮仍在流式执行）必须原样保留文字、附件和模板。
+    // 未受理（任务还在执行、队列已满等）必须原样保留文字、附件和模板。
     if (!accepted) return
-    // 受理回调可能晚于用户开始写下一条，只清理这次已经发送的内容。
-    if (text.value.trim() === payload.content) text.value = ''
-    const sentAttachmentIds = new Set(payload.attachments.map((item) => item.id))
-    attachments.value = attachments.value.filter((item) => !sentAttachmentIds.has(item.id))
-    for (const template of payload.templates || []) templateStore.removeApplied(template.id)
-    attachNotice.value = ''
-    mention.close()
-    nextTick(() => {
-      resize()
-      mentionInputRef.value?.focus()
-    })
+    consumePayload(payload)
   }
-  emit('send', payload, acknowledge)
+}
+
+function submit() {
+  if (!canSend.value) return
+  const payload = buildPayload()
+  emit('send', payload, makeAcknowledge(payload))
+}
+
+/** 任务执行中，把当前输入放进等待队列；当前任务结束后按顺序自动发送。 */
+function enqueue() {
+  if (!props.queueable || !props.disabled || pendingCount.value > 0) return
+  const payload = buildPayload()
+  if (!payload.content && !payload.attachments.length && !payload.templates?.length) return
+  if (props.queueCount >= props.queueLimit) {
+    notify(`等待队列已满（最多 ${props.queueLimit} 条），等当前任务结束、队列腾出位置后再加。`)
+    return
+  }
+  const position = props.queueCount + 1
+  const acknowledge = makeAcknowledge(payload)
+  emit('queue', payload, (accepted) => {
+    acknowledge(accepted)
+    notify(
+      accepted
+        ? `已加入等待队列（第 ${position} 条），当前任务结束后自动发送。`
+        : '没能加入等待队列，请稍后再试。',
+    )
+  })
 }
 
 function handleKeydown(event: KeyboardEvent) {
+  const isQueueShortcut = event.key === 'Enter' && event.shiftKey && !event.isComposing
+  // 任务执行中：Shift + Enter 进等待队列（只对支持排队的面板生效）。
+  if (isQueueShortcut && props.queueable && props.disabled && !mention.open.value) {
+    event.preventDefault()
+    mention.close()
+    enqueue()
+    return
+  }
+
   const isSendShortcut = event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing
   // ⌘/Ctrl + Enter 是全站统一的发送方式；单独按 Enter 永远是换行。
   if (isSendShortcut) {
     event.preventDefault()
     mention.close()
+    if (props.disabled) {
+      if (props.queueable) notify('任务执行中：按 Shift + Enter 加入等待队列。')
+      return
+    }
     submit()
     return
   }

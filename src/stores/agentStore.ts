@@ -301,7 +301,25 @@ export interface AgentSendOptions {
   clips?: AgentClipRef[]
   /** 消息已入队、开始请求模型时立刻回调；界面可以马上清空输入框。 */
   onAccepted?: () => void
+  /** 后台续发等待队列时使用：不把当前会话抢到前台。 */
+  background?: boolean
 }
+
+/** 等待队列：当前任务执行完后按顺序自动发送，每个会话最多 3 条。 */
+export interface AgentQueuedMessage {
+  id: string
+  content: string
+  attachments: AgentAttachment[]
+  templates?: AgentTemplateRef[]
+  clips?: AgentClipRef[]
+  mode?: ConversationMode
+  automation?: AutomationMode
+  creativeEngine?: CreativeEngineMode
+  projectId?: string
+  createdAt: number
+}
+
+export const AGENT_MESSAGE_QUEUE_LIMIT = 3
 
 export const useAgentStore = defineStore('agent', () => {
   const conversations = ref<AgentConversation[]>(loadConversations())
@@ -312,6 +330,9 @@ export const useAgentStore = defineStore('agent', () => {
   const runningRuns = reactive(new Map<string, ConversationRun>())
   /** 已受理但还没拿到名额的会话，按进入顺序先进先出。 */
   const queuedRuns = reactive<ConversationRun[]>([])
+  /** 用户在当前任务执行时追加的等待队列，按会话分开，任务结束后逐条发送。 */
+  const queuedMessages = reactive<Record<string, AgentQueuedMessage[]>>({})
+  const drainingQueues = new Set<string>()
   let queuePumpTimer: number | null = null
   let saveTimer: number | null = null
   const activeProductionRuns = new Set<string>()
@@ -346,6 +367,122 @@ export const useAgentStore = defineStore('agent', () => {
   function conversationQueuePosition(id?: string | null): number {
     if (!id) return 0
     return queuedRuns.findIndex((run) => run.conversationId === id) + 1
+  }
+
+  function messageQueueOf(id?: string | null): AgentQueuedMessage[] {
+    if (!id) return []
+    return queuedMessages[id] || []
+  }
+
+  /** 等待队列里的消息；返回响应式数组，界面增删会立刻反映。 */
+  function queuedMessagesFor(id?: string | null): AgentQueuedMessage[] {
+    return messageQueueOf(id)
+  }
+
+  function isMessageQueueFull(id?: string | null): boolean {
+    return messageQueueOf(id).length >= AGENT_MESSAGE_QUEUE_LIMIT
+  }
+
+  /**
+   * 当前任务还在跑时，把这一轮放进等待队列。
+   * 队列满或当前没有任务时返回 false，由界面决定提示还是直接发送。
+   */
+  function enqueueMessage(rawContent: string, options: AgentSendOptions = {}): boolean {
+    const content = rawContent.trim()
+    const attachments = (options.attachments || []).slice(0, MAX_ATTACHMENTS)
+    const templates = options.templates?.length ? options.templates : undefined
+    const clips = options.clips?.length ? options.clips : undefined
+    if (!content && !attachments.length && !templates?.length && !clips?.length) return false
+    const conversation = options.conversationId
+      ? findConversation(options.conversationId)
+      : activeConversation.value
+    if (!conversation || !isConversationBusy(conversation.id)) return false
+    if (!queuedMessages[conversation.id]) queuedMessages[conversation.id] = []
+    const queue = queuedMessages[conversation.id]
+    if (queue.length >= AGENT_MESSAGE_QUEUE_LIMIT) return false
+    queue.push({
+      id: createId(),
+      content,
+      attachments,
+      templates,
+      clips,
+      mode: options.mode,
+      automation: options.automation,
+      creativeEngine: options.creativeEngine,
+      projectId: options.projectId ?? conversation.projectId,
+      createdAt: Date.now(),
+    })
+    return true
+  }
+
+  function removeQueuedMessage(conversationId: string | null | undefined, queuedId: string) {
+    const queue = queuedMessages[conversationId || '']
+    if (!queue) return
+    const next = queue.filter((item) => item.id !== queuedId)
+    if (next.length) queuedMessages[conversationId || ''] = next
+    else delete queuedMessages[conversationId || '']
+  }
+
+  function clearQueuedMessages(conversationId?: string | null) {
+    if (!conversationId) return
+    delete queuedMessages[conversationId]
+  }
+
+  /** 最后一条回复在等用户回答/确认时不自动续发，避免把队列当成答案。 */
+  function conversationWaitsForUser(conversation: AgentConversation): boolean {
+    for (let index = conversation.messages.length - 1; index >= 0; index -= 1) {
+      const message = conversation.messages[index]
+      if (message.role !== 'assistant') continue
+      if (message.ask && !message.ask.answerId) return true
+      if (message.creativeHandoff?.status === 'pending') return true
+      return false
+    }
+    return false
+  }
+
+  function isMessageQueuePaused(id?: string | null): boolean {
+    const conversation = id ? findConversation(id) : null
+    return !!conversation && conversationWaitsForUser(conversation)
+  }
+
+  /**
+   * 当前任务结束后，按先进先出把等待队列逐条发出去。
+   * 每条消息都要等上一轮真正跑完（sendMessage 的 promise）才会处理下一条。
+   */
+  async function drainMessageQueue(conversationId: string) {
+    if (drainingQueues.has(conversationId)) return
+    while (messageQueueOf(conversationId).length) {
+      if (isConversationBusy(conversationId)) return
+      const conversation = findConversation(conversationId)
+      if (!conversation) {
+        clearQueuedMessages(conversationId)
+        return
+      }
+      if (conversationWaitsForUser(conversation)) return
+      const item = messageQueueOf(conversationId)[0]
+      drainingQueues.add(conversationId)
+      try {
+        const accepted = await sendMessage(item.content, {
+          conversationId,
+          mode: item.mode,
+          automation: item.automation,
+          creativeEngine: item.creativeEngine,
+          projectId: item.projectId,
+          attachments: item.attachments,
+          templates: item.templates,
+          clips: item.clips,
+          background: true,
+          // 受理后立刻从队列里移除，界面不会把正在执行的这条继续显示成等待中。
+          onAccepted: () => removeQueuedMessage(conversationId, item.id),
+        })
+        if (!accepted) {
+          // 例如刚好被用户停止或又来了新任务：这一条留在队首，等下一次结束再试。
+          return
+        }
+      } finally {
+        drainingQueues.delete(conversationId)
+      }
+    }
   }
 
   function persistNow() {
@@ -803,6 +940,8 @@ export const useAgentStore = defineStore('agent', () => {
         }
         schedulePersist()
         pumpConversationQueue()
+        // 当前这一轮真正结束（不是被上游 429 重新排队）后，才继续等待队列。
+        if (assistant.status !== 'streaming') void drainMessageQueue(run.conversationId)
       }
     })()
   }
@@ -861,6 +1000,8 @@ export const useAgentStore = defineStore('agent', () => {
     // 默认只停前台会话；后台会话在跑时不会被误伤。
     const target = conversationId ?? activeId.value
     if (!target) return
+    // 停止代表这一轮不要继续了：等待队列一并清空，避免刚停就自动发下一条。
+    clearQueuedMessages(target)
     const queuedIndex = queuedRuns.findIndex((run) => run.conversationId === target)
     if (queuedIndex >= 0) {
       const [run] = queuedRuns.splice(queuedIndex, 1)
@@ -888,6 +1029,7 @@ export const useAgentStore = defineStore('agent', () => {
 
   /** 退出登录/清空会话时停止所有并行任务。 */
   function stopAllStreaming() {
+    for (const id of Object.keys(queuedMessages)) delete queuedMessages[id]
     for (const run of [...queuedRuns]) {
       const { assistant } = runTarget(run)
       if (assistant) {
@@ -1048,6 +1190,9 @@ export const useAgentStore = defineStore('agent', () => {
     if (message?.creativeHandoff?.status !== 'pending') return
     message.creativeHandoff.status = 'dismissed'
     persistNow()
+    // 原来因为待确认而暂停的等待队列，现在可以继续。
+    const conversation = conversations.value.find((item) => item.messages.some((msg) => msg.id === messageId))
+    if (conversation) void drainMessageQueue(conversation.id)
   }
 
   /** 用户确认后才切换同一对话、创建/关联项目，并带着交接任务继续。 */
@@ -3597,7 +3742,7 @@ export const useAgentStore = defineStore('agent', () => {
     if (!conversation) conversation = createConversation(true)
     // 只拦同一会话的重复发送；其他会话正在运行不影响这里排队或立即启动。
     if (isConversationBusy(conversation.id)) return false
-    activeId.value = conversation.id
+    if (!options.background) activeId.value = conversation.id
     if (options.mode) conversation.mode = options.mode
     if (options.automation) conversation.automation = options.automation
     if (options.creativeEngine) conversation.creativeEngine = options.creativeEngine
@@ -3706,6 +3851,13 @@ export const useAgentStore = defineStore('agent', () => {
     isConversationQueued,
     isConversationBusy,
     conversationQueuePosition,
+    messageQueueLimit: AGENT_MESSAGE_QUEUE_LIMIT,
+    queuedMessagesFor,
+    isMessageQueueFull,
+    isMessageQueuePaused,
+    enqueueMessage,
+    removeQueuedMessage,
+    clearQueuedMessages,
     authExpired,
     createConversation,
     attachProject,

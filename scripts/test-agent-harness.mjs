@@ -2126,7 +2126,51 @@ try {
   assert.equal(accountGenerationConcurrency(), 2)
   setAccountGenerationLimit(4)
 
-  console.log('✓ Agent Harness：SSE、多步回注、普通/创作切换、双引擎确认与持久化、取消、CLI 门禁、刷新恢复、六镜全片、三会话并行与排队、429 自动排队、按引擎分配并发（AIGC 4 / 动画 2）、失败重试、定位入轨、改稿原位替换、轮询幂等、续跑跳镜、计划续跑与完全模式自动确认全部通过（全部为本地 mock）')
+  // 对话等待队列：当前任务执行中追加的消息最多 3 条，按顺序续发；停止即清空。
+  const queueConversation = store.createConversation('chat')
+  const queueGate = deferred()
+  queuedResponses.push({ gate: queueGate.promise, content: '首条任务完成。' })
+  const queueFirstSend = store.sendMessage('首条长任务', {
+    conversationId: queueConversation.id,
+    mode: 'chat',
+  })
+  await waitFor(() => store.isConversationStreaming(queueConversation.id))
+  assert.equal(store.enqueueMessage('队列 A', { conversationId: queueConversation.id, mode: 'chat' }), true)
+  assert.equal(store.enqueueMessage('队列 B', { conversationId: queueConversation.id, mode: 'chat' }), true)
+  assert.equal(store.enqueueMessage('队列 C', { conversationId: queueConversation.id, mode: 'chat' }), true)
+  assert.equal(store.enqueueMessage('队列 D', { conversationId: queueConversation.id, mode: 'chat' }), false, '等待队列最多 3 条')
+  assert.equal(store.queuedMessagesFor(queueConversation.id).length, 3)
+  const queueRemoved = store.queuedMessagesFor(queueConversation.id)[1]
+  store.removeQueuedMessage(queueConversation.id, queueRemoved.id)
+  assert.deepEqual(store.queuedMessagesFor(queueConversation.id).map((item) => item.content), ['队列 A', '队列 C'])
+  const queueRequestsBefore = modelRequests.length
+  queuedResponses.push({ content: '队列 A 完成。' }, { content: '队列 C 完成。' })
+  queueGate.release()
+  await queueFirstSend
+  await waitFor(() => !store.isStreaming && store.queuedMessagesFor(queueConversation.id).length === 0)
+  assert.equal(modelRequests.length, queueRequestsBefore + 2, '队列里的 A、C 应按顺序各发一次，B 已被移除')
+  const queueUserTexts = queueConversation.messages
+    .filter((message) => message.role === 'user')
+    .map((message) => message.content)
+  assert.deepEqual(queueUserTexts, ['首条长任务', '队列 A', '队列 C'])
+
+  const stopQueueGate = deferred()
+  queuedResponses.push({ gate: stopQueueGate.promise, content: '停止测试完成。' })
+  const stopQueueSend = store.sendMessage('停止等待队列测试', {
+    conversationId: queueConversation.id,
+    mode: 'chat',
+  })
+  await waitFor(() => store.isConversationStreaming(queueConversation.id))
+  assert.equal(store.enqueueMessage('停止后不应发送', { conversationId: queueConversation.id, mode: 'chat' }), true)
+  const stopQueueRequests = modelRequests.length
+  store.stopStreaming(queueConversation.id)
+  assert.equal(store.queuedMessagesFor(queueConversation.id).length, 0, '停止后必须清空等待队列')
+  stopQueueGate.release()
+  await stopQueueSend
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(modelRequests.length, stopQueueRequests, '停止后不得自动发送队列里的消息')
+
+  console.log('✓ Agent Harness：SSE、多步回注、普通/创作切换、双引擎确认与持久化、取消、CLI 门禁、刷新恢复、六镜全片、三会话并行与排队、429 自动排队、按引擎分配并发（AIGC 4 / 动画 2）、失败重试、定位入轨、改稿原位替换、轮询幂等、续跑跳镜、计划续跑与完全模式自动确认、对话等待队列全部通过（全部为本地 mock）')
 } finally {
   globalThis.fetch = originalFetch
   await server.close()
