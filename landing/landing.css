@@ -1,5 +1,5 @@
-@import url("./tokens.css?v=3");
-@import url("./base.css?v=3");
+@import url("./tokens.css?v=4");
+@import url("./base.css?v=4");
 
 /* —— 顶部导航：一条 44px 的纯黑细条 —— */
 
@@ -101,7 +101,6 @@
 .btn--on-dark:hover { background: rgba(255, 255, 255, 0.22); }
 
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-sm); }
-
 .text-link { color: var(--blue); }
 .text-link:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 .text-link--on-dark { color: var(--blue-on-dark); }
@@ -365,7 +364,8 @@
 
 /* —— 收尾 —— */
 
-.close .actions { margin-top: var(--space-xl); }
+.close .actions,
+.actions.close { margin-top: var(--space-xl); }
 
 .close__note {
   margin-top: var(--space-md);
