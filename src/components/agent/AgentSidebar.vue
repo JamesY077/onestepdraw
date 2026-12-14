@@ -1,11 +1,7 @@
 <template>
   <aside class="agent-sidebar">
     <header class="sidebar-head">
-      <div class="sidebar-brand">
-        <BrandMark :size="24" />
-        <span class="brand-text">{{ BRAND_NAME_EN }}</span>
-        <BetaBadge />
-      </div>
+      <BrandLockup class="sidebar-brand" :size="24" beta />
       <button type="button" class="icon-button close-button" aria-label="收起侧栏" @click="$emit('close')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
           <path d="M14 6l-6 6 6 6" />
@@ -112,9 +108,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import BrandMark from './BrandMark.vue'
-import BetaBadge from '@/components/common/BetaBadge.vue'
-import { BRAND_NAME_EN } from '@/features/brand'
+import BrandLockup from '@/components/common/BrandLockup.vue'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { AGENT_CONVERSATION_CONCURRENCY, useAgentStore } from '@/stores/agentStore'
 import type { AgentConversation } from '@/types/agent'
@@ -235,35 +229,27 @@ async function handleDelete(conversation: AgentConversation) {
 }
 
 .sidebar-head {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   /*
-   * 左边距与新对话、搜索框同为 14px：
-   * 品牌图标与下方卡片的左边缘在同一条线上，这是视觉上「左对齐」的基准。
-   * 顶部 44px 让品牌区离开窗口标题栏。
+   * 品牌区在侧栏里居中：图标、字标与 BETA 作为一个整体对齐到栏宽中轴。
+   * 关闭按钮绝对定位在右侧，不参与居中，移动端也不用把字标挤偏。
    */
-  padding: 44px 14px 14px 14px;
+  padding: 44px 14px 16px;
 }
 
 .sidebar-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  line-height: 1;
-}
-
-.brand-text {
-  color: var(--sf-ink);
-  font-family: var(--sf-font-brand);
-  font-size: 21px;
-  font-weight: 400;
-  letter-spacing: -0.012em;
-  line-height: 1;
+  justify-content: center;
 }
 
 .close-button {
+  position: absolute;
+  top: 50%;
+  right: 12px;
   display: none;
+  transform: translateY(-50%);
 }
 
 .new-chat-button {

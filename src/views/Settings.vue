@@ -289,6 +289,101 @@
             </ul>
           </section>
 
+          <!-- 创作流程 -->
+          <section id="pipeline" class="panel pipeline-panel">
+            <div class="panel-head">
+              <h2>创作流程</h2>
+              <p>
+                从一句话到成片，固定走 9 个环节。每一环都先打包了一份平台 Skill；
+                你可以逐环换成 Skill 库或自己上传的 Skill，创作对话会按这里的选择执行。
+              </p>
+            </div>
+
+            <div class="pipeline-overview">
+              <div class="pipeline-overview__copy">
+                <strong>本次流程已定制 {{ pipelineStore.customizedCount }} 环</strong>
+                <p>未替换的环节使用平台默认 Skill。替换只影响创作对话，不会改动已有工程。</p>
+              </div>
+              <button
+                v-if="pipelineStore.customizedCount"
+                class="btn ghost"
+                type="button"
+                @click="pipelineStore.resetAll()"
+              >
+                全部恢复默认
+              </button>
+            </div>
+
+            <ol class="pipeline-timeline">
+              <li
+                v-for="stage in pipelineStages"
+                :key="stage.id"
+                class="pipeline-step"
+                :class="{ 'is-customized': !pipelineStore.isStageDefault(stage.id) }"
+              >
+                <div class="pipeline-marker" aria-hidden="true">
+                  <span>{{ String(stage.order).padStart(2, '0') }}</span>
+                </div>
+
+                <div class="pipeline-card">
+                  <div class="pipeline-card__head">
+                    <div class="pipeline-card__title">
+                      <h3>{{ stage.name }}</h3>
+                      <span class="pipeline-deliverable">{{ stage.deliverable }}</span>
+                    </div>
+                    <button
+                      v-if="!pipelineStore.isStageDefault(stage.id)"
+                      class="pipeline-reset"
+                      type="button"
+                      @click="pipelineStore.resetStage(stage.id)"
+                    >
+                      恢复默认
+                    </button>
+                  </div>
+
+                  <p class="pipeline-card__desc">{{ stage.description }}</p>
+
+                  <div class="pipeline-select-row">
+                    <label class="pipeline-label" :for="`pipeline-skill-${stage.id}`">环节 Skill</label>
+                    <div class="pipeline-select-wrap">
+                      <select
+                        :id="`pipeline-skill-${stage.id}`"
+                        class="pipeline-select"
+                        :value="pipelineStore.selectionFor(stage.id)"
+                        @change="handlePipelineSkillChange(stage.id, $event)"
+                      >
+                        <optgroup
+                          v-for="group in pipelineGroups(stage.id)"
+                          :key="group.label"
+                          :label="group.label"
+                        >
+                          <option
+                            v-for="choice in group.choices"
+                            :key="choice.value"
+                            :value="choice.value"
+                          >
+                            {{ choice.name }}
+                          </option>
+                        </optgroup>
+                      </select>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                        <path d="m7 10 5 5 5-5" />
+                      </svg>
+                    </div>
+                  </div>
+
+                  <p v-if="pipelineStore.stageSkill(stage.id)" class="pipeline-current">
+                    <span class="pipeline-current__dot" aria-hidden="true" />
+                    {{ pipelineStore.stageSkill(stage.id)?.name }}
+                    <span v-if="pipelineStore.stageSkill(stage.id)?.isDefault" class="pipeline-current__tag">平台默认</span>
+                    <span v-else class="pipeline-current__tag is-custom">已替换</span>
+                    <span class="pipeline-current__summary">{{ pipelineStore.stageSkill(stage.id)?.summary }}</span>
+                  </p>
+                </div>
+              </li>
+            </ol>
+          </section>
+
           <!-- 创作偏好 -->
           <section id="creation" class="panel">
             <div class="panel-head">
@@ -502,6 +597,8 @@ import {
   useSettingsStore,
 } from '@/stores/settingsStore'
 import { useSkillStore } from '@/stores/skillStore'
+import { usePipelineStore } from '@/stores/pipelineStore'
+import { PIPELINE_STAGES } from '@/features/pipeline/stages'
 import { BUILTIN_AGENT_NAME, useLocalAgentStore } from '@/stores/localAgentStore'
 import { DEFAULT_QUALITY_SKILLS } from '@/features/skill/builtin'
 import { maskApiKey } from '@/utils/format'
@@ -516,8 +613,26 @@ const apiStore = useApiStore()
 const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
 const skillStore = useSkillStore()
+const pipelineStore = usePipelineStore()
 const localAgentStore = useLocalAgentStore()
 const defaultQualitySkills = DEFAULT_QUALITY_SKILLS
+const pipelineStages = PIPELINE_STAGES
+
+/** 下拉框按来源分组：平台内置 / Skill 库 / 我上传的。 */
+function pipelineGroups(stageId: string) {
+  const groups = new Map<string, { label: string; choices: ReturnType<typeof pipelineStore.choicesForStage> }>()
+  for (const choice of pipelineStore.choicesForStage(stageId)) {
+    if (!groups.has(choice.group)) groups.set(choice.group, { label: choice.group, choices: [] })
+    groups.get(choice.group)!.choices.push(choice)
+  }
+  return [...groups.values()]
+}
+
+function handlePipelineSkillChange(stageId: string, event: Event) {
+  const target = event.target as HTMLSelectElement | null
+  if (!target) return
+  pipelineStore.setStageSkill(stageId, target.value)
+}
 
 const showEditConfig = ref(false)
 const newApiKey = ref('')
@@ -618,6 +733,7 @@ const navGroups = [
   {
     label: '图像视频创作',
     items: [
+      { id: 'pipeline', label: '创作流程' },
       { id: 'creation', label: '创作偏好' },
       { id: 'skills', label: '默认 Skill' },
     ],
@@ -678,6 +794,7 @@ async function copyText(text: string) {
 onMounted(() => {
   settingsStore.loadFromStorage()
   skillStore.loadFromStorage()
+  pipelineStore.loadFromStorage()
   localAgentStore.ensureScanned()
   setupSectionObserver()
   if (window.location.hash === '#agents') {
@@ -2071,6 +2188,290 @@ label {
   margin: 4px 0 0;
   color: var(--sf-ink-3);
   font-size: 11.5px;
+}
+
+/* ---------------------------------- 创作流程时间轴 ---------------------------------- */
+
+.pipeline-overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 12px;
+  background: var(--sf-surface-2);
+}
+
+.pipeline-overview__copy strong {
+  display: block;
+  color: var(--sf-ink);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.pipeline-overview__copy p {
+  margin: 4px 0 0;
+  color: var(--sf-ink-3);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.pipeline-timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 2px 0 0;
+  list-style: none;
+}
+
+/* 贯穿 9 个环节的竖线，落在编号圆点的中轴上。 */
+.pipeline-timeline::before {
+  content: '';
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: 19px;
+  width: 1px;
+  background: linear-gradient(
+    to bottom,
+    var(--sf-line) 0%,
+    var(--sf-line) calc(100% - 24px),
+    transparent 100%
+  );
+}
+
+.pipeline-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.pipeline-marker {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--sf-line);
+  border-radius: 50%;
+  background: var(--sf-surface);
+  color: var(--sf-ink-3);
+  font-family: var(--sf-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+}
+
+.pipeline-step.is-customized .pipeline-marker {
+  border-color: var(--sf-terra);
+  background: var(--sf-terra-wash, #fbf1ed);
+  color: var(--sf-terra-strong);
+}
+
+.pipeline-card {
+  padding: 14px 16px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 13px;
+  background: var(--sf-surface);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.pipeline-card:hover {
+  border-color: var(--sf-line-strong);
+  box-shadow: 0 2px 10px rgba(36, 31, 25, 0.04);
+}
+
+.pipeline-step.is-customized .pipeline-card {
+  border-color: color-mix(in srgb, var(--sf-terra) 28%, var(--sf-line-soft));
+}
+
+.pipeline-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pipeline-card__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pipeline-card__title h3 {
+  margin: 0;
+  color: var(--sf-ink);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.pipeline-deliverable {
+  padding: 2px 7px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 999px;
+  color: var(--sf-ink-3);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.pipeline-reset {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sf-terra-strong);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pipeline-reset:hover {
+  border-color: var(--sf-terra);
+  background: var(--sf-terra-wash, #fbf1ed);
+}
+
+.pipeline-card__desc {
+  margin: 6px 0 12px;
+  color: var(--sf-ink-3);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.pipeline-select-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pipeline-label {
+  flex: none;
+  color: var(--sf-ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pipeline-select-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.pipeline-select {
+  width: 100%;
+  appearance: none;
+  padding: 8px 32px 8px 11px;
+  border: 1px solid var(--sf-line);
+  border-radius: 9px;
+  background: var(--sf-surface-2);
+  color: var(--sf-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.pipeline-select:hover,
+.pipeline-select:focus-visible {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-surface);
+  outline: none;
+}
+
+.pipeline-select-wrap svg {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  width: 15px;
+  height: 15px;
+  color: var(--sf-ink-3);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.pipeline-current {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 9px 0 0;
+  color: var(--sf-ink-3);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.pipeline-current__dot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sf-success);
+}
+
+.pipeline-current__tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--sf-surface-3);
+  color: var(--sf-ink-3);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.pipeline-current__tag.is-custom {
+  background: var(--sf-terra-wash, #fbf1ed);
+  color: var(--sf-terra-strong);
+}
+
+.pipeline-current__summary {
+  flex-basis: 100%;
+  color: var(--sf-ink-3);
+}
+
+@media (max-width: 720px) {
+  .pipeline-overview {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .pipeline-step {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 9px;
+  }
+
+  .pipeline-timeline::before {
+    left: 15px;
+  }
+
+  .pipeline-marker {
+    width: 30px;
+    height: 30px;
+    font-size: 9px;
+  }
+
+  .pipeline-card {
+    padding: 12px;
+  }
+
+  .pipeline-select-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
 }
 
 </style>

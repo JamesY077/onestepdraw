@@ -28,11 +28,7 @@
     <div class="login-veil" aria-hidden="true" />
 
     <header class="login-header">
-      <div class="login-brand">
-        <BrandMark :size="28" />
-        <span class="sf-brand-name">{{ BRAND_NAME_EN }}</span>
-        <BetaBadge />
-      </div>
+      <BrandLockup class="login-brand" :size="28" beta />
       <span class="local-pill">
         <i class="pill-dot" aria-hidden="true" />
         本地工程 · 按需调用账号模型
@@ -163,15 +159,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import BrandMark from '@/components/agent/BrandMark.vue'
+import BrandLockup from '@/components/common/BrandLockup.vue'
 import GradientASCII from '@/components/bits/GradientASCII.vue'
 import TextReveal from '@/components/ui/TextReveal.vue'
 import { useReducedMotion } from '@/composables/useReducedMotion'
 import { useApiStore } from '@/stores/apiStore'
 import { ACCOUNT_API_BASE_URL } from '@/api/config'
 import { normalizeApiKeyInput } from '@/features/auth/access'
-import BetaBadge from '@/components/common/BetaBadge.vue'
-import { BRAND_NAME_EN } from '@/features/brand'
 import { SESSION_SCOPE } from '@/utils/platform'
 
 const router = useRouter()
@@ -301,10 +295,8 @@ async function handleSubmit() {
 }
 
 .login-brand {
-  align-items: flex-end;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
 }
 
 .local-pill {

@@ -23,6 +23,15 @@ export interface AgentPromptSkill {
   content: string
 }
 
+export interface AgentPipelineSkill {
+  stageId: string
+  stageName: string
+  skillName: string
+  content: string
+  group?: string
+  isDefault?: boolean
+}
+
 export interface AgentPromptOptions {
   mode?: ConversationMode
   automation?: AutomationMode
@@ -35,6 +44,8 @@ export interface AgentPromptOptions {
   storyboardSummary?: string
   /** 模板库 Skill 专区里启用的 Skill，正文会注入系统提示词。 */
   skills?: AgentPromptSkill[]
+  /** 设置页「创作流程」里逐环选定的 Skill，按 1→9 的顺序执行。 */
+  pipelineSkills?: AgentPipelineSkill[]
 }
 
 function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeEngine: CreativeEngineMode): string {
@@ -81,7 +92,7 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
     lines.push(
       '- 当前是「创作对话」：用户的目标是完成一支视频或具体素材。回答要短，聚焦决策与执行，不要长篇解释。',
       '- 用户在剪辑台确认分镜后，生成的内容会自动进入剪辑项目，不需要你描述文件路径。',
-      '- 用户只给一句话时，先按「短视频脚本导演」定命题、叙事因果、结构和完整分镜，不要一上来就生成一长段提示词。',
+      '- 用户只给一句话时，先按下面的「本次创作流程 Skill」走第 1–3 环：澄清需求 → 导演构思 → 剧本分镜，不要一上来就生成一长段提示词。',
       '- 创作模式必须比普通模式想得更完整：主体与动作是否服务同一命题，相邻镜头开始/结束状态能否承接，角色/产品外观、场景、光线、色调是否一致。',
       '- 已确认的用途、受众、平台比例、总时长、风格、连续性、声音和生成范围都视为需求，写入完整制作单；不得在历史变长后只记住当前镜。',
       '- 如果用户要调整时间轴里已有的镜头，优先使用下面的「时间轴操作」，不要重新生成。',
@@ -161,6 +172,26 @@ ${summary}
 
 当用户这一轮消息带有「选中片段」清单时，只针对清单里的片段回答和修改：不要改动未选中的片段，也不要因为只拿到几段就假设需要重做整支片。清单里的 id 优先于项目摘要里的全量列表。
 清单里有「选中元素」时，每条意见只作用于它绑定的元素：按「所属镜头 + 所属模块 + selector + data-hf-id」定位，同名元素用镜头/模块区分，禁止按文案全局替换，也不要给未选中的元素加动画或改素材。`
+}
+
+function pipelineSkillsBlock(stages?: AgentPipelineSkill[]): string {
+  const list = (stages || []).filter((stage) => stage?.content?.trim())
+  if (!list.length) return ''
+  const body = [...list]
+    .sort((a, b) => a.stageId.localeCompare(b.stageId))
+    .map((stage, index) =>
+      `### ${index + 1}. ${stage.stageName} · ${stage.skillName}${stage.isDefault ? '' : '（用户替换）'}\n${stage.content.trim()}`,
+    )
+    .join('\n\n')
+  return `
+
+## 本次创作流程 Skill（设置页逐环选定，按 1→${list.length} 执行）
+下面每一环对应用户在「设置 · 创作流程」里确认的 Skill。按环节顺序推进；前一轮的输出就是下一轮的输入。用户替换过的环节，以替换后的规范为准；与通用偏好冲突时以这里的阶段 Skill 为准，与用户当轮明确要求冲突时以用户为准。
+- 不要跳过前置环节直接生成：需求澄清与导演构思没完成，不写分镜；分镜没确认，不启动付费生成。
+- 每一环只交付该环的产物（简报 / 导演阐述 / 分镜 / 设定 / 关键帧 / 单镜 / 声音方案 / 时间轴 / 审查报告），不要把后一环节的工作塞进前一环。
+- 用户说「直接做 / 按推荐 / 别问了」时，用推荐值补齐已选 Skill 要求的信息后继续，不要停在半途。
+
+${body}`
 }
 
 function skillsBlock(skills?: AgentPromptSkill[]): string {
@@ -292,7 +323,7 @@ export function buildAgentSystemPrompt(options: AgentPromptOptions = {}): string
 5. 全部阶段结束后给一次汇总：按计划逐条说明每项结果（改了什么、产物在哪、有没有遗留），不要只回一句「已完成」。
 6. 同一份文件、同一段源码只读一次：已经拿到模块/行号/原文片段就直接改；读取失败或结果被压缩时，用 query 定点补读，不要整份反复重读——那会把一轮小改动拖成几十分钟。
 
-${modeBlock(mode, automation, creativeEngine)}${skillsBlock(options.skills)}
+${modeBlock(mode, automation, creativeEngine)}${pipelineSkillsBlock(options.pipelineSkills)}${skillsBlock(options.skills)}
 
 ## 提问卡片（默认模式）
 需要用户拍板时，**一次只问一个问题**。正文最多写一句过渡，然后输出一个 ask 块，不要再用 Markdown 列表写选项：

@@ -95,6 +95,7 @@ import { CUSTOM_ENGINE_ID, useLocalAgentStore } from '@/stores/localAgentStore'
 import { useApiStore } from '@/stores/apiStore'
 import { useModelStore } from '@/stores/modelStore'
 import { useSkillStore } from '@/stores/skillStore'
+import { usePipelineStore } from '@/stores/pipelineStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { createFlowSystemPrompt } from '@/features/agent/createSkill'
 import { useEditProjectStore, motionEntryUrl } from '@/stores/editProjectStore'
@@ -449,13 +450,22 @@ export const useAgentStore = defineStore('agent', () => {
       name: skill.name,
       content: skill.content,
     }))
+    // 创作流程按环节注入：用户在设置里换掉的 Skill 会在这里生效。
+    const pipelineSkills = usePipelineStore().promptStages.map((stage) => ({
+      stageId: stage.stageId,
+      stageName: stage.stageName,
+      skillName: stage.name,
+      content: stage.content,
+      group: stage.group,
+      isDefault: stage.isDefault,
+    }))
     const projectSummary = project ? projects.projectSummary(project) : undefined
     const productionSummary = describeProduction(conversation.production) || undefined
     const storyboardSummary = describeStoryboardPlan(conversation.storyboard) || undefined
     const automation = conversation.automation || 'default'
 
-    // 创作对话固定带上「短视频脚本导演」（grill-me + video-director）：
-    // 任何一次发送都会先按协议问清创作者，再动手做片。
+    // 创作对话带上设置页「创作流程」的 9 环 Skill：
+    // 先问清需求与导演构思，再拆分镜、做关键帧、生成、配音、剪辑与审查。
     if ((conversation.mode || 'chat') === 'create') {
       return createFlowSystemPrompt({
         automation,
@@ -464,6 +474,7 @@ export const useAgentStore = defineStore('agent', () => {
         productionSummary,
         storyboardSummary,
         extraSkills: skills,
+        pipelineSkills,
       })
     }
 
@@ -3116,9 +3127,17 @@ export const useAgentStore = defineStore('agent', () => {
     const apiStore = useApiStore()
     const modelStore = useModelStore()
     const engine = localAgentStore.isLocalEngine ? localAgentStore.selectedAgent : null
-    const skillsText = useSkillStore()
+    const uploadSkillsText = useSkillStore()
       .activeSkills.map((skill, index) => `### ${index + 1}. ${skill.name}\n${skill.content}`)
       .join('\n\n')
+    const pipelineSkillsText = conversation.mode === 'create'
+      ? usePipelineStore().promptStages
+          .map((stage, index) =>
+            `### ${index + 1}. ${stage.stageName} · ${stage.name}${stage.isDefault ? '' : '（用户替换）'}\n${stage.content}`,
+          )
+          .join('\n\n')
+      : ''
+    const skillsText = [uploadSkillsText, pipelineSkillsText].filter(Boolean).join('\n\n')
 
     try {
       if (selectedRoute === 'media' && creativeEngine === 'aigc') {
