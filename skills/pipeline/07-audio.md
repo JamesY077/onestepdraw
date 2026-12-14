@@ -1,5 +1,5 @@
 ---
-name: 声音设计与旁白
+name: Stepframe-声音旁白
 description: 创作流程第 7 环。先定声音三层（环境底、动作音效、音乐/旁白），旁白文本先于配音，配音是画面时间基准；不承诺平台做不到的对白音轨。
 license: MIT
 source: https://github.com/zenstory-ai/drama-skills + https://github.com/win4r/video-director

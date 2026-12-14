@@ -1,5 +1,5 @@
 ---
-name: 需求澄清与创作简报
+name: Stepframe-需求澄清
 description: 创作流程第 1 环。把用户的一句话问成可执行的创作简报：一次只问一个会改变成片的问题，每个问题给 3 个具体选项和推荐项，最后输出用途、受众、时长、画幅、主体、动作、风格与交付范围。
 license: MIT
 source: https://github.com/mattpocock/skills/tree/main/grill-me + https://github.com/zenstory-ai/drama-skills

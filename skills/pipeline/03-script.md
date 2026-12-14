@@ -1,5 +1,5 @@
 ---
-name: 剧本与分镜脚本
+name: Stepframe-剧本分镜
 description: 创作流程第 3 环。把导演构思考成可拍的 beat sheet 与分镜卡：每场戏有目的和进出状态，每个镜头只有一个主动作，按“但是/因此”推进，一次提交完整 shot list。
 license: MIT
 source: https://github.com/win4r/video-director + https://github.com/wuwangzhang1216/DirectorSKILL + https://github.com/zenstory-ai/drama-skills

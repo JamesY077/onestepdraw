@@ -1,5 +1,5 @@
 ---
-name: 视觉设定与连戏锁
+name: Stepframe-视觉设定
 description: 创作流程第 4 环。在生成前锁定角色、场景、道具、服装、色彩、光线与镜头语言，写成可原样贴进每镜提示词的固定短语，并区分不可变与可变项，防止跨镜穿帮。
 license: MIT
 source: https://github.com/zenstory-ai/drama-skills + https://github.com/wuwangzhang1216/DirectorSKILL

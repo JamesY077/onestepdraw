@@ -101,7 +101,7 @@
         <button
           type="button"
           class="applied-skills-add"
-          title="从模板库的 Skill 专区添加"
+          title="从 Skill 专区添加"
           @click="openTemplatePage('skill')"
         >
           +
@@ -569,7 +569,11 @@ function openTemplatePage(tab: 'builtin' | 'skill') {
     openLoginPage('locked', router.currentRoute.value.fullPath)
     return
   }
-  router.push({ path: '/templates', query: { tab, from: router.currentRoute.value.fullPath } })
+  // Skill 专区在 /skill：带 from 便于「带入创作对话」后原路返回。
+  router.push({
+    path: tab === 'skill' ? '/skill' : '/templates',
+    query: { ...(tab === 'skill' ? {} : { tab }), from: router.currentRoute.value.fullPath },
+  })
 }
 const localAgentStore = useLocalAgentStore()
 const modelStore = useModelStore()

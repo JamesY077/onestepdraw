@@ -73,16 +73,6 @@
           我的模板
           <span class="tpl-count">{{ templateStore.groups.length }}</span>
         </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="templateStore.tab === 'skill'"
-          :class="{ active: templateStore.tab === 'skill' }"
-          @click="switchTab('skill')"
-        >
-          Skill 专区
-          <span class="tpl-count">{{ libraryStore.allSkills.length }}</span>
-        </button>
       </div>
     </header>
 
@@ -159,10 +149,6 @@
 
       <div v-else-if="templateStore.tab === 'motion'" class="tpl-body tpl-skill-wrap">
         <MotionTemplateZone />
-      </div>
-
-      <div v-else-if="templateStore.tab === 'skill'" class="tpl-body tpl-skill-wrap">
-        <SkillZone />
       </div>
 
       <div v-else class="tpl-body tpl-custom">
@@ -290,7 +276,7 @@
             </template>
           </div>
 
-      <footer v-if="templateStore.tab !== 'skill'" class="tpl-foot">
+      <footer class="tpl-foot">
         <div class="tpl-selection">
           <template v-if="selectedCount">
             <span class="tpl-selection-label">已选 {{ selectedCount }} 个</span>
@@ -323,14 +309,11 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { isAuthenticated, openLoginPage } from '@/features/auth/access'
 import { useRoute, useRouter } from 'vue-router'
 import AppTopNav from '@/components/AppTopNav.vue'
 import TextReveal from '@/components/ui/TextReveal.vue'
 import { useTemplateStore } from '@/stores/templateStore'
 import { useChatModeStore } from '@/stores/chatModeStore'
-import { useSkillLibraryStore } from '@/stores/skillLibraryStore'
-import SkillZone from '@/components/template/SkillZone.vue'
 import MotionTemplateZone from '@/components/template/MotionTemplateZone.vue'
 import { MOTION_TEMPLATES } from '@/features/template/motionTemplateCatalog'
 import { confirmDialog } from '@/features/ui/dialog'
@@ -354,7 +337,6 @@ import type { BuiltinTemplate, UserTemplateGroup } from '@/features/template/typ
 
 const templateStore = useTemplateStore()
 const chatMode = useChatModeStore()
-const libraryStore = useSkillLibraryStore()
 const router = useRouter()
 const route = useRoute()
 
@@ -421,11 +403,7 @@ function toggleSelected(id: string) {
     : [...selectedIds.value, id]
 }
 
-function switchTab(tab: 'builtin' | 'custom' | 'skill' | 'motion') {
-  if (tab === 'skill' && !isAuthenticated()) {
-    openLoginPage('locked', route.fullPath)
-    return
-  }
+function switchTab(tab: 'builtin' | 'custom' | 'motion') {
   templateStore.tab = tab
   selectedIds.value = []
 }
@@ -597,9 +575,12 @@ function handleKeydown(event: KeyboardEvent) {
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown)
   const tab = String(route.query.tab || '')
-  if (tab === 'skill' && !isAuthenticated()) {
-    templateStore.tab = 'builtin'
-  } else if (tab === 'custom' || tab === 'skill' || tab === 'builtin') {
+  // Skill 专区已搬到 /skill；旧链接与收藏直接跳过去。
+  if (tab === 'skill') {
+    void router.replace({ path: '/skill', query: route.query.from ? { from: String(route.query.from) } : {} })
+    return
+  }
+  if (tab === 'custom' || tab === 'builtin') {
     templateStore.tab = tab
   }
   // 记住入口，哪怕之后刷新 / 直接重开模板库也能原路返回。

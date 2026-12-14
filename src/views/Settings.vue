@@ -294,25 +294,32 @@
             <div class="panel-head">
               <h2>创作流程</h2>
               <p>
-                从一句话到成片，固定走 9 个环节。每一环都先打包了一份平台 Skill；
-                你可以逐环换成 Skill 库或自己上传的 Skill，创作对话会按这里的选择执行。
+                从一句话到成片，固定走 9 个环节。每一环默认绑定一份 Stepframe 官方 Skill；
+                可以逐环换成 Skill 专区里的 Skill 或自己上传的 Skill，创作对话会按这里的选择执行。
               </p>
             </div>
 
             <div class="pipeline-overview">
               <div class="pipeline-overview__copy">
                 <strong>本次流程已定制 {{ pipelineStore.customizedCount }} 环</strong>
-                <p>未替换的环节使用平台默认 Skill。替换只影响创作对话，不会改动已有工程。</p>
+                <p>未替换的环节使用平台官方 Skill。上传自己的 Skill 后，点环节旁的刷新即可选用；替换只影响创作对话，不会改动已有工程。</p>
               </div>
-              <button
-                v-if="pipelineStore.customizedCount"
-                class="btn ghost"
-                type="button"
-                @click="pipelineStore.resetAll()"
-              >
-                全部恢复默认
-              </button>
+              <div class="pipeline-overview__actions">
+                <button class="btn ghost" type="button" @click="goSkillZone">
+                  去 Skill 专区上传
+                </button>
+                <button
+                  v-if="pipelineStore.customizedCount"
+                  class="btn ghost"
+                  type="button"
+                  @click="pipelineStore.resetAll()"
+                >
+                  全部恢复默认
+                </button>
+              </div>
             </div>
+
+            <p v-if="pipelineRefreshNote" class="pipeline-refresh-note">{{ pipelineRefreshNote }}</p>
 
             <ol class="pipeline-timeline">
               <li
@@ -370,12 +377,27 @@
                         <path d="m7 10 5 5 5-5" />
                       </svg>
                     </div>
+                    <span class="pipeline-option-count">{{ pipelineStore.choicesForStage(stage.id).length }} 个可选</span>
+                    <button
+                      class="pipeline-refresh"
+                      type="button"
+                      :aria-label="`刷新${stage.name}的可选 Skill`"
+                      title="手动刷新 Skill 列表（上传或删除 Skill 后使用）"
+                      @click="refreshPipelineSkills(stage.id)"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M19 8.5A7.2 7.2 0 0 0 6 7.4L4.5 9" />
+                        <path d="M4.5 4.8V9H8.7" />
+                        <path d="M5 15.5A7.2 7.2 0 0 0 18 16.6L19.5 15" />
+                        <path d="M19.5 19.2V15h-4.2" />
+                      </svg>
+                    </button>
                   </div>
 
                   <p v-if="pipelineStore.stageSkill(stage.id)" class="pipeline-current">
                     <span class="pipeline-current__dot" aria-hidden="true" />
                     {{ pipelineStore.stageSkill(stage.id)?.name }}
-                    <span v-if="pipelineStore.stageSkill(stage.id)?.isDefault" class="pipeline-current__tag">平台默认</span>
+                    <span v-if="pipelineStore.stageSkill(stage.id)?.isDefault" class="pipeline-current__tag">平台官方</span>
                     <span v-else class="pipeline-current__tag is-custom">已替换</span>
                     <span class="pipeline-current__summary">{{ pipelineStore.stageSkill(stage.id)?.summary }}</span>
                   </p>
@@ -634,6 +656,25 @@ function handlePipelineSkillChange(stageId: string, event: Event) {
   pipelineStore.setStageSkill(stageId, target.value)
 }
 
+/** 去 Skill 专区上传或蒸馏自己的 Skill。 */
+function goSkillZone() {
+  void router.push({ path: '/skill' })
+}
+
+const pipelineRefreshNote = ref('')
+let pipelineRefreshTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 逐环手动刷新：重新读取 Skill 专区与已启用 Skill，下拉框立即更新。 */
+function refreshPipelineSkills(stageId: string) {
+  pipelineStore.refresh()
+  const stage = PIPELINE_STAGES.find((item) => item.id === stageId)
+  pipelineRefreshNote.value = `已刷新${stage ? `「${stage.name}」` : ''}的可选 Skill`
+  if (pipelineRefreshTimer) clearTimeout(pipelineRefreshTimer)
+  pipelineRefreshTimer = setTimeout(() => {
+    pipelineRefreshNote.value = ''
+  }, 1800)
+}
+
 const showEditConfig = ref(false)
 const newApiKey = ref('')
 const saving = ref(false)
@@ -805,6 +846,7 @@ onMounted(() => {
 onUnmounted(() => {
   observer?.disconnect()
   observer = null
+  if (pipelineRefreshTimer) clearTimeout(pipelineRefreshTimer)
 })
 
 /* ---------------------------------- 账号操作 ---------------------------------- */
@@ -2219,6 +2261,20 @@ label {
   line-height: 1.6;
 }
 
+.pipeline-overview__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.pipeline-refresh-note {
+  margin: -8px 0 14px;
+  color: var(--sf-success);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .pipeline-timeline {
   position: relative;
   display: flex;
@@ -2363,6 +2419,44 @@ label {
   color: var(--sf-ink-2);
   font-size: 11px;
   font-weight: 600;
+}
+
+.pipeline-option-count {
+  flex: none;
+  color: var(--sf-ink-3);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pipeline-refresh {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--sf-line);
+  border-radius: 8px;
+  background: var(--sf-surface-2);
+  color: var(--sf-ink-3);
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease, transform 150ms ease;
+}
+
+.pipeline-refresh svg {
+  width: 14px;
+  height: 14px;
+}
+
+.pipeline-refresh:hover {
+  border-color: var(--sf-terra);
+  background: var(--sf-surface);
+  color: var(--sf-terra-strong);
+  transform: rotate(18deg);
+}
+
+.pipeline-refresh:active {
+  transform: rotate(-12deg) scale(0.96);
 }
 
 .pipeline-select-wrap {

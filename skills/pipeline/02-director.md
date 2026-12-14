@@ -1,5 +1,5 @@
 ---
-name: 导演构思与创作意图
+name: Stepframe-导演构思
 description: 创作流程第 2 环。像导演一样先想清楚再写提示词：锁定一句话命题、五个锚点、情绪曲线、参考片与视觉规则，并输出导演阐述。没有五个锚点不进入剧本与分镜。
 license: MIT
 source: https://github.com/smixs/visual-skills + https://github.com/wuwangzhang1216/DirectorSKILL + https://github.com/zenstory-ai/drama-skills

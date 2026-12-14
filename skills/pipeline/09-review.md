@@ -1,5 +1,5 @@
 ---
-name: 成片审查与交付
+name: Stepframe-成片审查
 description: 创作流程第 9 环。按故事、连续性、技术、声音、字幕、交付六项审查成片，抽真实帧检查首帧/中段/尾帧，把问题定位到镜号并给最小修复，最后输出交付清单。
 license: MIT
 source: https://github.com/win4r/video-director + https://github.com/AustinZ21/cinematic-skills + https://github.com/zenstory-ai/drama-skills

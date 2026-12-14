@@ -36,7 +36,7 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
-    // 模板库独立页面：风格、我的模板与 Skill 专区都在这里。
+    // 模板库独立页面：精选模板、动效模板与我的模板。Skill 专区在 /skill。
     path: '/templates',
     name: 'TemplateGallery',
     component: () => import('@/views/TemplateGallery.vue'),

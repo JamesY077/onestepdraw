@@ -1,5 +1,5 @@
 ---
-name: 关键帧与首帧预演
+name: Stepframe-关键帧
 description: 创作流程第 5 环。先把最难、最关键的镜头做成静帧：首帧必须是故事状态而不是空画面，构图、光线、角色锚点与分镜一致，确认后再进入视频生成。
 license: MIT
 source: https://github.com/smixs/visual-skills + https://github.com/AustinZ21/cinematic-skills

@@ -151,7 +151,7 @@ const props = withDefaults(defineProps<{
 const router = useRouter()
 
 function openSkillZone() {
-  router.push({ path: '/templates', query: { tab: 'skill', from: router.currentRoute.value.fullPath } })
+  router.push({ path: '/skill', query: { from: router.currentRoute.value.fullPath } })
 }
 const skillStore = useSkillStore()
 const styleSkillOptions = STYLE_SKILL_OPTIONS

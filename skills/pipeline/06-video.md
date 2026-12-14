@@ -1,5 +1,5 @@
 ---
-name: 单镜视频生成
+name: Stepframe-视频生成
 description: 创作流程第 6 环。把分镜与关键帧变成单镜视频：一个镜头只承载一个主动作和一个变化，速度来自真实运动或镜头运动，不用加速伪造；写清起幅、动作过程、落幅与连续性。
 license: MIT
 source: https://github.com/smixs/visual-skills + https://github.com/zenstory-ai/drama-skills + https://github.com/win4r/video-director

@@ -1,5 +1,5 @@
 ---
-name: 剪辑节奏与字幕
+name: Stepframe-剪辑字幕
 description: 创作流程第 8 环。按动作节点、视线和情绪切，不平均分配时长；写清入出点、转场、字幕与响度，保证镜头顺序、连续性和节奏都成立。
 license: MIT
 source: https://github.com/win4r/video-director + https://github.com/zenstory-ai/drama-skills

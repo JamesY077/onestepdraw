@@ -19,7 +19,7 @@ export interface PipelineSkillChoice {
   value: string
   name: string
   summary: string
-  group: '平台内置' | 'Skill 库' | '我上传的'
+  group: '平台官方' | 'Skill 专区' | '已启用 Skill'
   content: string
   isDefault: boolean
 }
@@ -84,6 +84,19 @@ export const usePipelineStore = defineStore('pipeline', () => {
     }
   }
 
+  /** 每次手动刷新自增，配合响应式值让下拉框立即重建。 */
+  const refreshToken = ref(0)
+
+  /**
+   * 手动刷新 Skill 来源：
+   * 用户在 Skill 专区上传或删掉 Skill 后，不必退出设置就能重新读到最新列表。
+   */
+  function refresh() {
+    skillStore.loadFromStorage()
+    libraryStore.reload()
+    refreshToken.value += 1
+  }
+
   function selectionFor(stageId: string): string {
     const wanted = assignments.value[stageId]
     if (!wanted) return defaultSelection(stageId)
@@ -97,7 +110,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
     return selectionFor(stageId) === defaultSelection(stageId)
   }
 
-  /** 每个环节可选的全部 Skill，含平台内置、Skill 库和用户上传。 */
+  /** 每个环节可选的全部 Skill，含平台官方、Skill 专区与已启用 Skill。 */
   function choicesForStage(stageId: string): PipelineSkillChoice[] {
     const stage = getPipelineStage(stageId)
     const defaultSkillId = stage?.defaultSkillId || ''
@@ -108,17 +121,17 @@ export const usePipelineStore = defineStore('pipeline', () => {
         value: `platform:${skill.id}`,
         name: skill.name,
         summary: skill.description,
-        group: '平台内置' as const,
+        group: '平台官方' as const,
         content: skill.content,
         isDefault: skill.id === defaultSkillId,
       }]
-    })
+    }).sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
 
     const libraryChoices: PipelineSkillChoice[] = libraryStore.allSkills.map((skill) => ({
       value: `library:${skill.id}`,
       name: skill.name,
       summary: skill.summary,
-      group: 'Skill 库' as const,
+      group: 'Skill 专区' as const,
       content: skill.content,
       isDefault: false,
     }))
@@ -126,8 +139,8 @@ export const usePipelineStore = defineStore('pipeline', () => {
     const uploadChoices: PipelineSkillChoice[] = skillStore.activeSkills.map((skill, index) => ({
       value: `upload:${index}`,
       name: skill.name,
-      summary: '我在 Skill 专区上传的 Skill',
-      group: '我上传的' as const,
+      summary: '已加入生成、正在生效的 Skill',
+      group: '已启用 Skill' as const,
       content: skill.content,
       isDefault: false,
     }))
@@ -208,8 +221,10 @@ export const usePipelineStore = defineStore('pipeline', () => {
     assignments,
     promptStages,
     customizedCount,
+    refreshToken,
     loadFromStorage,
     saveToStorage,
+    refresh,
     selectionFor,
     isStageDefault,
     choicesForStage,
