@@ -302,10 +302,16 @@
             <div class="pipeline-overview">
               <div class="pipeline-overview__copy">
                 <strong>本次流程已定制 {{ pipelineStore.customizedCount }} 环</strong>
-                <p>未替换的环节使用平台官方 Skill。上传自己的 Skill 后，点环节旁的刷新即可选用；替换只影响创作对话，不会改动已有工程。</p>
+                <p>未替换的环节使用平台官方 Skill；上传自己的 Skill 后点刷新即可选用。替换不影响已有工程。</p>
               </div>
               <div class="pipeline-overview__actions">
-                <button class="btn ghost" type="button" @click="goSkillZone">
+                <button
+                  class="btn ghost"
+                  type="button"
+                  :disabled="!apiStore.isConnected"
+                  :title="apiStore.isConnected ? '打开 Skill 专区，上传自己的 Skill' : '登录后可用'"
+                  @click="goSkillZone"
+                >
                   去 Skill 专区上传
                 </button>
                 <button
@@ -653,8 +659,9 @@ function handlePipelineSkillChange(stageId: string, event: Event) {
   pipelineStore.setStageSkill(stageId, target.value)
 }
 
-/** 去 Skill 专区上传或蒸馏自己的 Skill。 */
+/** 去 Skill 专区上传或蒸馏自己的 Skill；未登录时不可用。 */
 function goSkillZone() {
+  if (!apiStore.isConnected) return
   void router.push({ path: '/skill' })
 }
 
@@ -1152,7 +1159,7 @@ function resetTranslationModel() {
 /* ---------------------------------- 面板 ---------------------------------- */
 
 .panel {
-  scroll-margin-top: 20px;
+  scroll-margin-top: 92px;
   padding: 24px 26px;
   border: 1px solid #eaeae3;
   border-radius: 18px;
@@ -1268,6 +1275,16 @@ function resetTranslationModel() {
 .btn.ghost:hover {
   border-color: var(--sf-line-strong);
   background: var(--sf-surface-2);
+}
+
+.btn.ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn.ghost:disabled:hover {
+  border-color: var(--sf-line-soft);
+  background: var(--sf-surface);
 }
 
 .btn.solid {
@@ -2243,6 +2260,11 @@ label {
   background: var(--sf-surface-2);
 }
 
+.pipeline-overview__copy {
+  flex: 1;
+  min-width: 0;
+}
+
 .pipeline-overview__copy strong {
   display: block;
   color: var(--sf-ink);
@@ -2254,6 +2276,7 @@ label {
 .pipeline-overview__copy p {
   margin: 4px 0 0;
   color: var(--sf-ink-3);
+  text-wrap: pretty;
   font-size: 11.5px;
   line-height: 1.6;
 }
@@ -2402,6 +2425,7 @@ label {
   display: flex;
   align-items: center;
   gap: 10px;
+  margin-top: 10px;
 }
 
 .pipeline-label {

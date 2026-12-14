@@ -101,7 +101,9 @@
         <button
           type="button"
           class="applied-skills-add"
-          title="从 Skill 专区添加"
+          :class="{ 'is-locked': !canOpenSkillZone }"
+          :disabled="!canOpenSkillZone"
+          :title="canOpenSkillZone ? '从 Skill 专区添加' : '登录后可用'"
           @click="openTemplatePage('skill')"
         >
           +
@@ -242,7 +244,15 @@
                   <small>风格模板、参考图与复刻</small>
                 </span>
               </button>
-              <button type="button" class="library-option" role="menuitem" @click="openTemplatePage('skill')">
+              <button
+                type="button"
+                class="library-option"
+                :class="{ 'is-locked': !canOpenSkillZone }"
+                role="menuitem"
+                :disabled="!canOpenSkillZone"
+                :title="canOpenSkillZone ? undefined : '登录后可用'"
+                @click="openTemplatePage('skill')"
+              >
                 <span class="library-option-icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 3.6 13.9 9l5.4 1.9-5.4 1.9L12 18.2l-1.9-5.4L4.7 10.9 10.1 9z" />
@@ -251,7 +261,7 @@
                 </span>
                 <span class="library-option-copy">
                   <strong>Skill 库</strong>
-                  <small>把方法论挂进这轮对话</small>
+                  <small>{{ canOpenSkillZone ? '把方法论挂进这轮对话' : '登录后可用' }}</small>
                 </span>
               </button>
             </div>
@@ -515,7 +525,7 @@ import { useModelStore } from '@/stores/modelStore'
 import { useChatModeStore, type CreativeEngineMode } from '@/stores/chatModeStore'
 import { useTemplateStore } from '@/stores/templateStore'
 import { useSkillStore } from '@/stores/skillStore'
-import { isAuthenticated, openLoginPage } from '@/features/auth/access'
+import { useApiStore } from '@/stores/apiStore'
 import {
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
@@ -565,10 +575,7 @@ const libraryMenuStyle = ref<Record<string, string>>({})
 
 function openTemplatePage(tab: 'builtin' | 'skill') {
   libraryMenuOpen.value = false
-  if (tab === 'skill' && !isAuthenticated()) {
-    openLoginPage('locked', router.currentRoute.value.fullPath)
-    return
-  }
+  if (tab === 'skill' && !canOpenSkillZone.value) return
   // Skill 专区在 /skill：带 from 便于「带入创作对话」后原路返回。
   router.push({
     path: tab === 'skill' ? '/skill' : '/templates',
@@ -580,6 +587,10 @@ const modelStore = useModelStore()
 const chatMode = useChatModeStore()
 const templateStore = useTemplateStore()
 const skillStore = useSkillStore()
+
+const apiStore = useApiStore()
+/** Skill 专区需要登录；未登录时入口灰掉，不可点击。 */
+const canOpenSkillZone = computed(() => apiStore.isConnected)
 const composerDrafts = useComposerDraftStore()
 /** tone=auto 跟随模式开关；剪辑台里固定为创作色。 */
 const isCreateTone = computed(() =>
@@ -1521,6 +1532,18 @@ defineExpose({ focus })
   color: var(--sf-terra);
 }
 
+.applied-skills-add.is-locked,
+.applied-skills-add:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.applied-skills-add.is-locked:hover,
+.applied-skills-add:disabled:hover {
+  border-color: var(--sf-line-strong);
+  color: var(--sf-ink-3);
+}
+
 .attach-tray {
   display: flex;
   /* 附件同样只占固定高度的一行，横向滚动，避免添加素材时对话区上下跳动。 */
@@ -1745,6 +1768,17 @@ defineExpose({ focus })
 
 .library-option:hover {
   background: #f7f7f3;
+}
+
+.library-option.is-locked,
+.library-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.library-option.is-locked:hover,
+.library-option:disabled:hover {
+  background: transparent;
 }
 
 .library-option-icon {

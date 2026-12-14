@@ -13,32 +13,50 @@
       :refraction="false"
     >
       <nav class="app-top-nav__inner" aria-label="创作分区切换">
-        <button
-          v-for="item in items"
-          :key="item.path"
-          type="button"
-          class="nav-tab"
-          :class="{ active: isActive(item), locked: isLocked(item) }"
-          :style="{ '--tab-accent': item.color }"
-          :aria-current="isActive(item) ? 'page' : undefined"
-          :title="isLocked(item) ? '登录后可用' : item.label"
-          @click="go(item)"
-        >
-          <span class="nav-tab__icon" aria-hidden="true" v-html="item.icon" />
-          <span class="nav-tab__label">{{ item.label }}</span>
-          <svg
-            v-if="isLocked(item)"
-            class="nav-tab__lock"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            aria-hidden="true"
+        <div class="nav-tabs">
+          <button
+            v-for="item in items"
+            :key="item.path"
+            type="button"
+            class="nav-tab"
+            :class="{ active: isActive(item), locked: isLocked(item) }"
+            :style="{ '--tab-accent': item.color }"
+            :aria-current="isActive(item) ? 'page' : undefined"
+            :aria-disabled="isLocked(item) ? 'true' : undefined"
+            :disabled="isLocked(item)"
+            :title="isLocked(item) ? '登录后可用' : item.label"
+            @click="go(item)"
           >
-            <rect x="5" y="10.5" width="14" height="9.5" rx="2.4" />
-            <path d="M8.4 10.5V7.8a3.6 3.6 0 0 1 7.2 0v2.7" />
+            <span class="nav-tab__icon" aria-hidden="true" v-html="item.icon" />
+            <span class="nav-tab__label">{{ item.label }}</span>
+            <svg
+              v-if="isLocked(item)"
+              class="nav-tab__lock"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <rect x="5" y="10.5" width="14" height="9.5" rx="2.4" />
+              <path d="M8.4 10.5V7.8a3.6 3.6 0 0 1 7.2 0v2.7" />
+            </svg>
+          </button>
+        </div>
+
+        <button
+          v-if="!apiStore.isConnected"
+          type="button"
+          class="nav-login"
+          title="登录后使用 Skill、图片、视频等服务"
+          @click="goLogin"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14.5 8.2A4.2 4.2 0 1 1 10.3 4a4.2 4.2 0 0 1 4.2 4.2z" />
+            <path d="M4.8 20a5.7 5.7 0 0 1 11.4 0" />
           </svg>
+          <span>登录</span>
         </button>
       </nav>
     </GlassSurface>
@@ -50,7 +68,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GlassSurface from '@/components/bits/GlassSurface.vue'
 import { useApiStore } from '@/stores/apiStore'
-import { isLockedArea } from '@/features/auth/access'
+import { isLockedArea, openLoginPage } from '@/features/auth/access'
 
 const router = useRouter()
 const route = useRoute()
@@ -137,8 +155,12 @@ function isActive(item: NavItem): boolean {
 }
 
 function go(item: NavItem) {
-  if (isActive(item)) return
+  if (isActive(item) || isLocked(item)) return
   void router.push(item.path)
+}
+
+function goLogin() {
+  openLoginPage('locked', route.fullPath)
 }
 </script>
 
@@ -177,13 +199,67 @@ function go(item: NavItem) {
 }
 
 .app-top-nav__inner {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   width: 100%;
   height: 100%;
   align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+}
+
+.nav-tabs {
+  display: flex;
+  grid-column: 2;
+  min-width: 0;
+  align-items: center;
   justify-content: center;
   gap: 2px;
-  padding: 0 8px;
+}
+
+.nav-login {
+  display: inline-flex;
+  grid-column: 3;
+  justify-self: end;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px 0 10px;
+  border: 1px solid color-mix(in srgb, var(--sf-terra) 34%, var(--sf-line));
+  border-radius: 999px;
+  background: var(--sf-surface);
+  color: var(--sf-terra-strong);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(36, 31, 25, 0.06);
+  transition:
+    border-color var(--sf-dur-2) var(--sf-ease-out),
+    background var(--sf-dur-2) var(--sf-ease-out),
+    transform var(--sf-dur-2) var(--sf-ease-out);
+}
+
+.nav-login svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.nav-login:hover {
+  border-color: var(--sf-terra);
+  background: var(--sf-terra-wash, #fbf1ed);
+}
+
+.nav-login:active {
+  transform: scale(0.97);
+}
+
+.nav-login:focus-visible {
+  outline: 2px solid var(--sf-terra);
+  outline-offset: 1px;
 }
 
 .nav-tab {
@@ -228,6 +304,32 @@ function go(item: NavItem) {
   color: var(--sf-ink);
 }
 
+/* 未登录时锁定分区：灰掉、不可点击，锁标提示原因。 */
+.nav-tab.locked,
+.nav-tab:disabled {
+  color: var(--sf-ink-4);
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.nav-tab.locked:hover,
+.nav-tab:disabled:hover {
+  background: transparent;
+  color: var(--sf-ink-4);
+}
+
+.nav-tab.locked .nav-tab__icon,
+.nav-tab:disabled .nav-tab__icon {
+  opacity: 0.55;
+}
+
+.nav-tab__lock {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  opacity: 0.75;
+}
+
 /* 当前分区：用该分区自己的颜色做底色与文字，便于一眼定位 */
 .nav-tab.active {
   background: color-mix(in srgb, var(--tab-accent) 12%, transparent);
@@ -265,9 +367,19 @@ function go(item: NavItem) {
 
 @media (max-width: 900px) {
   .app-top-nav__inner {
+    display: flex;
     justify-content: flex-start;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+
+  .nav-tabs {
+    flex: 0 0 auto;
+  }
+
+  .nav-login {
+    margin-left: 10px;
+    flex: none;
   }
 
   .app-top-nav__inner::-webkit-scrollbar {
