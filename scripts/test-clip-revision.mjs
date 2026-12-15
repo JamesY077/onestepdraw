@@ -619,7 +619,8 @@ try {
   assert.match(motionContext, /本轮要求：主标题改成「全天候持续评测」/)
   assert.match(motionContext, /本轮要求：Logo 放大 10%，保持原色/)
   assert.match(motionContext, /禁止全局替换/)
-  assert.match(motionContext, /若用户明确要求 AIGC 生成，应走 AIGC 视频模型链路并在原时间点原位替换/)
+  assert.match(motionContext, /当前在动画模式下只能修改动效工程源码/)
+  assert.match(motionContext, /提醒其切换到「AIGC 模式」/)
   assert.ok(
     motionContext.indexOf('本轮要求：主标题改成') < motionContext.indexOf('本轮要求：Logo 放大 10%'),
     '元素意见必须按各自元素顺序绑定，不能串到另一个元素上',

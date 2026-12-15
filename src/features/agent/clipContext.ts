@@ -141,7 +141,7 @@ export function describeClipContext(clips?: AgentClipRef[]): string {
       : motionOnly
         ? '动效工程优先按上下文给出的源码行号 / 原文片段，用 write_motion_project 的 mode=patch 直接改那一段；'
           + '缺少上下文时才用 read_motion_project 的 query 或 offset/limit 定点补读，禁止整份反复重读。'
-          + '用户本轮没有明确要求改用 AIGC/视频模型时，禁止改用文生视频重做；若用户明确要求 AIGC 生成，应走 AIGC 视频模型链路并在原时间点原位替换，不得只改工程源码或回答没有通道。'
+          + '当前在动画模式下只能修改动效工程源码，不得自行改用 AIGC/视频模型重新生成；若用户明确要求改用 AIGC，提醒其切换到「AIGC 模式」后再发送。'
           + '同一工程可以同时包含多条元素级修改：逐条在最新源码上叠加，保留此前已经改过的所有元素，'
           + '禁止只保留最后一条意见，也禁止把工程恢复到初始版本。'
           + '带「选中元素」时，必须按「所属镜头 + 所属模块 + selector + data-hf-id」逐个定位；'

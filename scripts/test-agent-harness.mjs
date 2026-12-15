@@ -2105,6 +2105,20 @@ try {
   const selectedMotionPhraseIntent = engineIntentForMessage('是这段直接使用AIGC模式生成。')
   assert.equal(selectedMotionPhraseIntent.explicit, true, '选中片段修改意见里的 AIGC 明确指令也必须识别')
   assert.equal(selectedMotionPhraseIntent.globalEngine, 'aigc')
+  // MiniMax-M4/M3 是文本改稿模型，不是 AIGC 视频/图片生成引擎；不能因此把动画改稿误判成跨模式。
+  for (const phrase of [
+    '全部的动画部分都不要放大了，并且全部用minimaxm4模型重新过一遍动画需求。',
+    '用 MiniMax-M4 模型重新过一遍这段动画',
+    '全部用 minimax m3 模型改动画',
+  ]) {
+    const modelIntent = engineIntentForMessage(phrase)
+    assert.equal(modelIntent.explicit, false, `文本模型名不得触发 AIGC 引擎判断：${phrase}`)
+    assert.equal(modelIntent.globalEngine, undefined)
+    assert.deepEqual(modelIntent.shotEngines, {})
+  }
+  const videoModelIntent = engineIntentForMessage('这段用 MiniMax H3 重新生成')
+  assert.equal(videoModelIntent.explicit, true, '真正的视频模型仍必须识别为 AIGC')
+  assert.equal(videoModelIntent.globalEngine, 'aigc')
 
   const waitForConversationProduction = async (conversation, statuses = ['done']) => {
     for (let index = 0; index < 3000; index += 1) {
@@ -2608,6 +2622,66 @@ try {
     .flatMap((track) => track.clips)
     .find((clip) => clip.id === animationModeMediaClip.id)
   assert.equal(animationModeMediaAfter?.url, 'https://mock.local/uploads/s06-animation-mode.mp4')
+
+  // 动画模式下选中动效片段，消息里提到用 MiniMax-M4 模型改稿：属于动画改稿，不得被误判成 AIGC 跨模式。
+  const animationM4ProjectId = projects.createProject('动画模式 M4 改稿').id
+  const animationM4MotionId = 'motion_animation_m4_01'
+  const animationM4Clip = projects.appendAsset(
+    animationM4ProjectId,
+    {
+      kind: 'motion',
+      name: 'S05 · 四段流水线',
+      url: `/local/motion/view/${animationM4MotionId}/index.html`,
+      motionId: animationM4MotionId,
+      source: 'chat',
+    },
+    { at: 8, duration: 5 },
+  )
+  assert.ok(animationM4Clip)
+  const animationM4Conversation = store.createConversation(false)
+  animationM4Conversation.mode = 'create'
+  animationM4Conversation.creativeEngine = 'animation'
+  animationM4Conversation.projectId = animationM4ProjectId
+  const animationM4ModelsBefore = modelRequests.length
+  const animationM4VideosBefore = videoCreateRequests.length
+  queuedResponses.push({ content: '已按动画模式修改选中的动效工程。', toolCalls: [] })
+  await store.sendMessage('全部的动画部分都不要放大了，并且全部用minimaxm4模型重新过一遍动画需求。', {
+    conversationId: animationM4Conversation.id,
+    mode: 'create',
+    automation: 'default',
+    creativeEngine: 'animation',
+    projectId: animationM4ProjectId,
+    clips: [{
+      id: animationM4Clip.id,
+      name: animationM4Clip.name,
+      kind: 'motion',
+      trackId: 'trk_animation_m4',
+      trackName: '轨道 1',
+      trackKind: 'video',
+      start: 8,
+      duration: 5,
+      url: animationM4Clip.url,
+      motionId: animationM4MotionId,
+      scope: 'clip',
+      note: '不要放大',
+    }],
+  })
+  const animationM4Assistant = animationM4Conversation.messages.at(-1)
+  assert.equal(animationM4Assistant.status, 'done', animationM4Assistant.error || '')
+  assert.equal(animationM4Assistant.error, undefined)
+  assert.equal(modelRequests.length, animationM4ModelsBefore + 1, '动画模式改稿必须正常进入模型')
+  const animationM4Request = modelRequests.at(-1)
+  const animationM4UserText = animationM4Request.messages
+    .filter((message) => message.role === 'user')
+    .at(-1)?.content || ''
+  assert.match(String(animationM4UserText), /当前在动画模式下只能修改动效工程源码/, '应进入动效工程改稿上下文与规则')
+  assert.match(String(animationM4UserText), /minimaxm4/i)
+  assert.equal(videoCreateRequests.length, animationM4VideosBefore, '不得调用 AIGC 视频生成')
+  const animationM4After = projects.getProject(animationM4ProjectId)?.tracks
+    .flatMap((track) => track.clips)
+    .find((clip) => clip.id === animationM4Clip.id)
+  assert.equal(animationM4After?.kind, 'motion')
+  assert.equal(animationM4After?.motionId, animationM4MotionId)
 
   // 两类片段混选：两种模式下都直接拒绝并提示分开选择、切换对应模式，不能混在同一轮修改。
   const mixedGuardProjectId = projects.createProject('混选模式边界').id

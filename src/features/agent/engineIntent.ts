@@ -87,14 +87,17 @@ function shotIdsInClause(clause: string): string[] {
 
 function engineMentions(clause: string): Array<{ engine: CreativeEngineMode; index: number }> {
   const mentions: Array<{ engine: CreativeEngineMode; index: number }> = []
+  // MiniMax-M3 / MiniMax-M4 等是文本/改稿模型（动画改稿也用它），不是 AIGC 图片/视频生成引擎；
+  // 先把这类模型名遮掉，避免「用 minimaxm4 模型重新过一遍动画」被误判成跨模式改走 AIGC。
+  const searchable = clause.replace(/minimax[\s-]*m\d+/gi, (match) => ' '.repeat(match.length))
   for (const [engine, pattern] of [
     ['animation', ANIMATION_ENGINE] as const,
     ['aigc', AIGC_ENGINE] as const,
   ]) {
     const regex = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`)
     let match: RegExpExecArray | null
-    while ((match = regex.exec(clause))) {
-      const before = clause.slice(Math.max(0, match.index - 8), match.index)
+    while ((match = regex.exec(searchable))) {
+      const before = searchable.slice(Math.max(0, match.index - 8), match.index)
       if (!NEGATED_ENGINE.test(before)) mentions.push({ engine, index: match.index })
       if (!match[0].length) regex.lastIndex += 1
     }
