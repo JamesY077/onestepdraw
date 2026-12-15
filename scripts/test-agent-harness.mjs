@@ -2329,6 +2329,101 @@ try {
   assert.ok(crossS06.motionId)
   assert.equal(crossS06.generationId, undefined)
 
+  // 真实场景复现：AIGC 模式下用户在时间轴选中一段动效工程，修改意见写「是这段直接使用AIGC模式生成。」。
+  // 宿主必须直接走视频模型（MiniMax H3）重新生成并原位替换，不能被选中片段的动效改稿协议接管。
+  const selectedAigcProjectId = projects.createProject('选中动效片段改 AIGC').id
+  const selectedAigcMotionId = 'motion_dd8c6e7e87974c09'
+  const selectedAigcClip = projects.appendAsset(
+    selectedAigcProjectId,
+    {
+      kind: 'motion',
+      name: 'S06 · 后厨比喻',
+      url: `/local/motion/view/${selectedAigcMotionId}/index.html`,
+      motionId: selectedAigcMotionId,
+      source: 'chat',
+    },
+    { at: 33, duration: 6 },
+  )
+  assert.ok(selectedAigcClip)
+  const selectedAigcConversation = store.createConversation(false)
+  selectedAigcConversation.mode = 'create'
+  selectedAigcConversation.creativeEngine = 'aigc'
+  selectedAigcConversation.projectId = selectedAigcProjectId
+  selectedAigcConversation.storyboard = {
+    id: 'sb_selected_aigc',
+    engine: 'animation',
+    title: '选中片段改 AIGC',
+    brief: '验证选中动效片段走视频模型',
+    continuity: '同一场景',
+    aspectRatio: '16:9',
+    resolution: '1080P',
+    delivery: 'full',
+    shots: [
+      { id: 'S06', prompt: 'S06 后厨蒸汽与锅气升腾，暖色灯光，电影感特写', duration: 6, engine: 'animation', referenceStatus: 'ready' },
+    ],
+    status: 'confirmed',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }
+  const selectedModelsBefore = modelRequests.length
+  const selectedVideoBefore = videoCreateRequests.length
+  const selectedMotionCreatesBefore = motionCreateRequests.length
+  await store.sendMessage('', {
+    conversationId: selectedAigcConversation.id,
+    mode: 'create',
+    automation: 'default',
+    creativeEngine: 'aigc',
+    projectId: selectedAigcProjectId,
+    clips: [{
+      id: selectedAigcClip.id,
+      name: selectedAigcClip.name,
+      kind: 'motion',
+      trackId: 'trk_selected_aigc',
+      trackName: '轨道 1',
+      trackKind: 'video',
+      start: selectedAigcClip.start,
+      duration: selectedAigcClip.duration,
+      url: selectedAigcClip.url,
+      motionId: selectedAigcMotionId,
+      scope: 'clip',
+      note: '是这段直接使用AIGC模式生成。',
+    }],
+  })
+  for (let index = 0; index < 3000; index += 1) {
+    const current = projects.getProject(selectedAigcProjectId)?.tracks
+      .flatMap((track) => track.clips)
+      .find((clip) => clip.id === selectedAigcClip.id)
+    if (current?.kind === 'video' && current.url.includes('mock.local')) break
+    await sleepFor(4)
+  }
+  const replacedSelectedClip = projects.getProject(selectedAigcProjectId)?.tracks
+    .flatMap((track) => track.clips)
+    .find((clip) => clip.id === selectedAigcClip.id)
+  assert.equal(modelRequests.length, selectedModelsBefore, '选中动效片段指定 AIGC 时不应再交给聊天模型走动画改稿')
+  assert.equal(motionCreateRequests.length, selectedMotionCreatesBefore, '点名的 AIGC 片段不得新建或改写动画工程')
+  assert.equal(videoCreateRequests.length, selectedVideoBefore + 1, '必须走 MiniMax H3 视频生成链路')
+  const selectedVideoCreate = videoCreateRequests.at(-1)
+  assert.equal(selectedVideoCreate.shot, 'S06')
+  assert.equal(selectedVideoCreate.body.model, 'MiniMax-H3')
+  const selectedVideoBody = JSON.stringify(selectedVideoCreate.body.content || selectedVideoCreate.body.prompt || '')
+  assert.match(selectedVideoBody, /后厨蒸汽与锅气升腾/, '视频提示词应带出原镜头画面描述')
+  assert.match(selectedVideoBody, /AIGC/, '视频提示词应保留用户本轮要求')
+  assert.equal(selectedAigcConversation.messages.at(-1).model, 'MiniMax H3')
+  assert.match(selectedAigcConversation.messages.at(-1).content, /MiniMax H3/)
+  assert.ok(replacedSelectedClip, '目标片段不能丢失')
+  assert.equal(replacedSelectedClip.kind, 'video', '动效工程片段必须原位替换为 AIGC 视频片段')
+  assert.equal(replacedSelectedClip.motionId, undefined, '替换后不得继续挂旧动效工程')
+  assert.equal(replacedSelectedClip.start, 33, '原位替换必须保留原时间点')
+  assert.equal(replacedSelectedClip.duration, 6, '原位替换必须保留原时长')
+  assert.match(replacedSelectedClip.url, /mock\.local\/generated\/mock_task_/)
+  const replacedAsset = projects.getProject(selectedAigcProjectId)?.assets
+    .find((asset) => asset.id === replacedSelectedClip.assetId)
+  assert.equal(replacedAsset?.kind, 'video')
+  const selectedGeneration = selectedAigcConversation.messages.at(-1).generations?.[0]
+  assert.equal(selectedGeneration?.status, 'succeeded')
+  assert.equal(selectedGeneration?.replacementStatus, 'replaced')
+  assert.equal(selectedGeneration?.targetSourceKind, 'motion')
+
   // @ 引用：多个引用同句共存；@模板10 不能被 @模板1 前缀截断。
   const mentionSegments = splitMentionSegments(
     '用 @模板10 做开场，再用 @模板1 收尾。',

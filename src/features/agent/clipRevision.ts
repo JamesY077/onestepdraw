@@ -77,6 +77,9 @@ export function createMediaRevisionGeneration(
     targetClipId: clip.id,
     targetClipName: clip.name,
     targetSourceUrl: clip.url,
+    targetSourceKind: clip.kind === 'image' || clip.kind === 'video' || clip.kind === 'motion' || clip.kind === 'animation'
+      ? clip.kind
+      : undefined,
     targetRevision: target.expectedRevision,
     createdAt: Date.now(),
   }

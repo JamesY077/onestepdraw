@@ -901,6 +901,8 @@ export const useEditProjectStore = defineStore('editProject', () => {
       name?: string
     }
     expectedUrl: string
+    /** 允许动效工程/代码动画片段原位改成视频/图片，校验时按原片段类型比对。 */
+    expectedKind?: TimelineClip['kind']
   }
 
   /**
@@ -925,7 +927,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
     if (targets.some((target) => !target.found)) return { status: 'missing', appliedClipIds: [] }
     if (targets.some((target) =>
       target.found?.clip.url !== target.replacement.expectedUrl ||
-      target.found?.clip.kind !== target.replacement.input.kind
+      target.found?.clip.kind !== (target.replacement.expectedKind || target.replacement.input.kind)
     )) return { status: 'stale', appliedClipIds: [] }
 
     recordHistory(project)
@@ -943,9 +945,20 @@ export const useEditProjectStore = defineStore('editProject', () => {
         createdAt: Date.now(),
       }
       project.assets.unshift(asset)
+      // 动效工程/代码动画被 AIGC 成片原位替换后，必须脱离原工程来源，避免导出和预览继续走旧动画。
+      if (found.clip.kind !== input.kind) {
+        found.clip.kind = input.kind
+        found.clip.code = undefined
+        found.clip.codeLanguage = undefined
+        found.clip.motionId = undefined
+        found.clip.trimStart = 0
+      }
       found.clip.assetId = asset.id
       found.clip.url = input.url
       found.clip.thumbnail = input.thumbnail
+      if (input.duration && input.duration > 0) {
+        found.clip.duration = Math.max(MIN_CLIP_SECONDS, Math.min(MAX_PROJECT_SECONDS, input.duration))
+      }
     }
     touch(project)
     return { status: 'applied', appliedClipIds: replacements.map((item) => item.clipId) }
@@ -1010,11 +1023,11 @@ export const useEditProjectStore = defineStore('editProject', () => {
     projectId: string,
     clipId: string,
     input: ClipAssetReplacement['input'],
-    expected: { url: string; revision?: number },
+    expected: { url: string; revision?: number; kind?: TimelineClip['kind'] },
   ): { status: 'applied' | 'stale' | 'missing' } {
     const result = replaceClipAssets(
       projectId,
-      [{ clipId, input, expectedUrl: expected.url }],
+      [{ clipId, input, expectedUrl: expected.url, expectedKind: expected.kind }],
       expected.revision,
     )
     return { status: result.status }

@@ -204,7 +204,8 @@ export interface AgentGeneration {
   targetClipName?: string
   /** 发起时固定的原素材地址；固定片段编辑同时用它防止误覆盖。 */
   targetSourceUrl?: string
-  targetSourceKind?: 'image' | 'video'
+  /** 目标片段原类型；motion/animation 改走 AIGC 时不再把 HTML 工程地址当图片/视频参考。 */
+  targetSourceKind?: 'image' | 'video' | 'motion' | 'animation'
   targetRevision?: number
   replacementStatus?: 'replaced' | 'stale'
   replacementError?: string
