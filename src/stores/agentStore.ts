@@ -55,6 +55,7 @@ import {
   buildMotionEditSystemPrompt,
   createMediaRevisionGeneration,
   mediaReferenceForClip,
+  requestsWholeAnimationEdit,
   routeSelectedClips,
   selectedClipPrompt,
   validateSelectedClipMode,
@@ -640,6 +641,7 @@ export const useAgentStore = defineStore('agent', () => {
       : ''
     return `${message.content}${note}${askContext(message)}${creativeHandoffContext(message)}${describeClipContext(
       message.clips,
+      { wholeAnimationScope: message.role === 'user' && requestsWholeAnimationEdit(message.content) },
     )}${describeAttachments(message.attachments, {
       includePaths,
       mentionable: /@素材\d+/.test(message.content),
@@ -802,10 +804,11 @@ export const useAgentStore = defineStore('agent', () => {
     })
 
     const selectedRoute = routeSelectedClips(latestUser?.clips)
+    const wholeAnimationScope = !!latestUser && requestsWholeAnimationEdit(latestUser.content)
     const systemPrompt = selectedRoute === 'animation' && latestUser?.clips
       ? buildAnimationEditSystemPrompt(latestUser.clips)
       : selectedRoute === 'motion' && latestUser?.clips
-        ? buildMotionEditSystemPrompt(latestUser.clips)
+        ? buildMotionEditSystemPrompt(latestUser.clips, 'builtin', { wholeAnimationScope })
         : systemPromptFor(conversation)
     const digest = historyDigest(older)
     const digestMessage: AgentChatMessage[] = digest
@@ -875,7 +878,9 @@ export const useAgentStore = defineStore('agent', () => {
         protocols.push(`[本轮执行协议]\n${buildAnimationEditSystemPrompt(message.clips || [])}`)
       } else if (clipRoute === 'motion') {
         // 本机 CLI 没有宿主动效工具，改稿规则要换成 /local/motion/* 的说法。
-        protocols.push(`[本轮执行协议]\n${buildMotionEditSystemPrompt(message.clips || [], 'local')}`)
+        protocols.push(`[本轮执行协议]\n${buildMotionEditSystemPrompt(message.clips || [], 'local', {
+          wholeAnimationScope: requestsWholeAnimationEdit(message.content),
+        })}`)
       }
       if (animationMode && !selectedMotionToAigc) {
         // 成片规范覆盖模板、自建工程和改稿：本机 Agent 也必须先看真实帧再交付。
@@ -3738,9 +3743,23 @@ export const useAgentStore = defineStore('agent', () => {
       templates: targetUser?.templates,
       creativeEngine: conversation.mode === 'create' ? creativeEngine : undefined,
     })
-    const allowedClipIds = selectedClips.length ? new Set(selectedClips.map((clip) => clip.id)) : undefined
+    const wholeAnimationEdit = requestsWholeAnimationEdit(targetUser?.content || '')
+    const projectAnimationClips = wholeAnimationEdit && conversation.projectId
+      ? (useEditProjectStore().getProject(conversation.projectId)?.tracks || [])
+          .flatMap((track) => track.clips || [])
+          .filter((clip) => clip.kind === 'motion' || clip.kind === 'animation')
+      : []
+    const allowedClipIds = selectedClips.length
+      ? new Set([
+          ...selectedClips.map((clip) => clip.id),
+          ...projectAnimationClips.map((clip) => clip.id),
+        ])
+      : undefined
     const allowedMotionIds = selectedClips.length
-      ? new Set(selectedClips.map((clip) => clip.motionId).filter((id): id is string => !!id))
+      ? new Set([
+          ...selectedClips.map((clip) => clip.motionId).filter((id): id is string => !!id),
+          ...projectAnimationClips.map((clip) => clip.motionId).filter((id): id is string => !!id),
+        ])
       : undefined
     // 记下发起时的项目版本：模型回复期间若有人手动改时间轴，落盘前会发现并放弃覆盖。
     const startRevision =

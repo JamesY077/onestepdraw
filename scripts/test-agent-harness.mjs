@@ -1367,6 +1367,63 @@ try {
   assert.equal(motionSources.get(selectedMotionId), targetedSource)
   assert.ok(motionStore.stateOf(selectedMotionId).sourceVersion > sourceVersionBefore)
   assert.equal(generationRequests.length, 0)
+
+  // 用户选中 S08/S14，但消息同时提出“整个动画删散点 / 动画中换 Logo”的全局要求：
+  // 宿主必须放开当前工程内全部动效工程访问，不能只允许被选中的两段。
+  const globalTargetClip = animationClips[1]
+  const globalTargetTrack = animationProject.tracks.find((track) => track.clips.includes(globalTargetClip))
+  const globalTargetMotionId = globalTargetClip.motionId
+  const globalOriginalSource = motionSources.get(globalTargetMotionId)
+  const globalConversation = store.createConversation(false)
+  globalConversation.mode = 'create'
+  globalConversation.creativeEngine = 'animation'
+  globalConversation.projectId = animationProject.id
+  const globalImportsBefore = motionImportRequests.length
+  queuedResponses.push(
+    { name: 'import_motion_asset', args: { motionId: globalTargetMotionId, source: 'generated/uploads/AI Ping_logo.svg', fileName: 'AI_Ping_logo.svg' } },
+    { name: 'read_motion_project', args: { motionId: globalTargetMotionId, query: 'S02' } },
+    { name: 'write_motion_project', args: { motionId: globalTargetMotionId, mode: 'patch', edits: [{ find: '<h1>S02</h1>', replace: '<h1>S02 全局 Logo 已换</h1>' }] } },
+    { content: '已把全局动画要求应用到全部动效工程。', toolCalls: [] },
+  )
+  await store.sendMessage('1.整个动画右上角的那些散点全部删除。\n2.动画中左上角的AIPING换成@素材1', {
+    conversationId: globalConversation.id,
+    mode: 'create',
+    automation: 'default',
+    creativeEngine: 'animation',
+    projectId: animationProject.id,
+    clips: [
+      {
+        id: selectedMotionClip.id, name: selectedMotionClip.name, kind: 'motion',
+        trackId: selectedMotionTrack.id, trackName: selectedMotionTrack.name, trackKind: selectedMotionTrack.kind,
+        start: selectedMotionClip.start, duration: selectedMotionClip.duration, url: selectedMotionClip.url,
+        motionId: selectedMotionId, scope: 'clip', note: '这里居中',
+      },
+      {
+        id: globalTargetClip.id, name: globalTargetClip.name, kind: 'motion',
+        trackId: globalTargetTrack.id, trackName: globalTargetTrack.name, trackKind: globalTargetTrack.kind,
+        start: globalTargetClip.start, duration: globalTargetClip.duration, url: globalTargetClip.url,
+        motionId: globalTargetMotionId, scope: 'clip', note: '表格间距大一点',
+      },
+    ],
+  })
+  const globalActivities = globalConversation.messages.at(-1).run.activities
+  assert.equal(
+    globalActivities.filter((activity) => activity.summary === '已阻止访问未选中的动效工程。').length,
+    0,
+    '全局动画要求下不得拦截当前工程内的动效工程',
+  )
+  assert.equal(motionImportRequests.length, globalImportsBefore + 1)
+  assert.equal(motionImportRequests.at(-1).id, globalTargetMotionId, '应允许向未选中的动效工程导入 Logo')
+  assert.match(motionSources.get(globalTargetMotionId), /S02 全局 Logo 已换/, '应允许写回未选中的动效工程')
+  assert.notEqual(motionSources.get(globalTargetMotionId), globalOriginalSource)
+  const globalRequest = modelRequests.at(-1)
+  const globalUserText = globalRequest.messages.filter((message) => message.role === 'user').at(-1).content
+  assert.match(globalUserText, /含整个动画范围要求/)
+  assert.match(globalUserText, /全部动效工程/)
+  assert.match(globalUserText, /覆盖整个动画/)
+  assert.equal(globalConversation.messages.at(-1).status, 'done')
+  store.selectConversation(textConversationId)
+
   store.setCreativeEngine(textConversationId, 'aigc')
 
   // 新一轮实际生成才开放工具，但这里只返回本地后台任务，不发真实图片/视频请求。

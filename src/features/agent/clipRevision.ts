@@ -46,6 +46,17 @@ export function isAnimationSideClip(clip: Pick<AgentClipRef, 'kind'>): boolean {
   return clip.kind === 'motion' || clip.kind === 'animation'
 }
 
+/**
+ * 用户消息是否明确把修改范围指向“整个动画 / 全部动画 / 动画中……”。
+ * 选中片段仍可携带逐条修改意见，但这类全局要求必须允许访问当前工程内全部动画片段，
+ * 不能因为只选中了其中两段就把其余动画工程的读取/导入/写回全部拦掉。
+ */
+export function requestsWholeAnimationEdit(content: string | undefined): boolean {
+  const text = String(content || '')
+  if (!text.trim()) return false
+  return /(?:整个|全部|所有|每个|各|全片|整支片)(?:的)?\s*(?:动画|动效)|(?<![这该此本个])动画(?:中|里)|(?<![这该此本个])动效(?:中|里)/i.test(text)
+}
+
 export interface SelectedClipModeFailure {
   code: 'mixed' | 'mode-mismatch' | 'cross-mode-instruction'
   message: string
@@ -246,8 +257,13 @@ export function animationEditsForSelection(
 export function buildMotionEditSystemPrompt(
   clips: AgentClipRef[],
   runtime: 'builtin' | 'local' = 'builtin',
+  options: { wholeAnimationScope?: boolean } = {},
 ): string {
   const ids = clips.map((clip) => `${clip.name}（工程 ${clip.motionId || '未知'}）`).join('、')
+  const wholeAnimationScope = options.wholeAnimationScope === true
+  const scopeLine = wholeAnimationScope
+    ? `本轮用户提出了覆盖整个动画的修改要求，允许读取、导入素材并修改当前剪辑项目里的全部动效工程（不只是下列选中工程：${ids}）；用户消息里的全局动画要求要应用到全部动效工程，下列片段修改意见只绑定对应工程。`
+    : `本轮只允许修改这些选中工程：${ids}。`
   const readWriteRules = runtime === 'local'
     ? [
         '- 你没有 write_motion_project 这类工具：用本地 /local/motion/read 读取、/local/motion/write 写回（端点见本机运行环境），只改目标元素，其余内容原样保留。',
@@ -259,7 +275,7 @@ export function buildMotionEditSystemPrompt(
         '- 小改动写回时优先用 write_motion_project 的 mode=patch（find/replace）；只有新建或大改才写完整源码，且不要输出 diff 说明代替真正的写回。',
         '- 写回后用 review_motion_project 复查字体、安全区、重叠/过近、对比度与运行时错误；有 error 时只修对应元素再复查。',
       ]
-  return `你是 Stepframe 剪辑台的动效工程编辑器。本轮只允许修改这些选中工程：${ids}。
+  return `你是 Stepframe 剪辑台的动效工程编辑器。${scopeLine}
 
 动效工程是 动效工程原生 HTML（data-composition-id / data-start / data-duration / data-track-index / window.__timelines 的 GSAP 时间轴），在浏览器里由动效播放器预览、由 本机渲染工具 渲染 MP4。
 
@@ -275,7 +291,7 @@ ${readWriteRules.join('\n')}
 - 同一工程收到多条元素意见时逐条绑定：意见 A 只改元素 A，意见 B 只改元素 B；写回前逐个核对每个目标元素都命中自己的修改，未列出的元素零改动。
 - 选中元素是 Logo / 品牌素材时，必须继续引用原文件（路径或 data URL），不得重绘、改色、加滤镜或换成近似图形。
 - 不得用另一个相似选择器替代选中目标；找不到目标时明确报错，不要重写整份工程。
-- 当前处于动画模式，只修改动效工程源码，不调用 generate_video / generate_image 替代动效工程，也不改动未选中的片段；若用户要求改用 AIGC/视频模型生成，提醒用户切换到「AIGC 模式」后再发送，不得自行改为生成视频。
+- 当前处于动画模式，只修改动效工程源码，不调用 generate_video / generate_image 替代动效工程；${wholeAnimationScope ? '除本轮全局动画要求覆盖的全部动效工程外，不改动其他片段' : '也不改动未选中的片段'}；若用户要求改用 AIGC/视频模型生成，提醒用户切换到「AIGC 模式」后再发送，不得自行改为生成视频。
 - 完成后用一两句中文说明改了什么、还差什么。
 
 ${MOTION_EDIT_RULES}`

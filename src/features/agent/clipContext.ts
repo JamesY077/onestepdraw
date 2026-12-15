@@ -118,23 +118,40 @@ function motionElementLines(clip: AgentClipRef): string {
   return [bound, unbound].filter(Boolean).join('\n')
 }
 
+export interface ClipContextOptions {
+  /** 用户本轮消息是否明确要求修改整个动画（此时允许触达当前工程内全部动画/动效工程）。 */
+  wholeAnimationScope?: boolean
+}
+
 /** 追加到用户消息后面的选中片段清单；没有选中片段时返回空字符串。 */
-export function describeClipContext(clips?: AgentClipRef[]): string {
+export function describeClipContext(clips?: AgentClipRef[], options: ClipContextOptions = {}): string {
   if (!clips?.length) return ''
+  const wholeAnimationScope = options.wholeAnimationScope === true
   const animationOnly = clips.every((clip) => clip.kind === 'animation')
   const motionOnly = clips.every((clip) => clip.kind === 'motion')
   const trackScoped = clips.every((clip) => clip.scope === 'track')
   const elementScoped = clips.some((clip) => clip.scope === 'element')
-  const scopeRule = trackScoped
-    ? '本轮是轨道级修改：用户点选的是整条轨道，可以统一调整这条轨道上的全部片段；不要改动其他轨道。'
-    : elementScoped
-      ? '本轮是元素级修改：只允许改动点选的元素本身及其直接动画，禁止改动同片段里未选中的元素，也禁止整段重做；'
-        + '如果用户没有写具体意见，先针对这些元素给出小范围建议。'
-      : '本轮是片段级修改：可以调整所选片段的整体内容与参数，但不要改动未选中的片段。'
+  const scopeRule = wholeAnimationScope
+    ? '本轮用户消息还包含覆盖整个动画的要求：该全局要求适用于当前剪辑项目内全部动画/动效工程，可读取全部动效工程源码并导入素材、写回修改；不得改动视频/图片等非动画片段。'
+    : trackScoped
+      ? '本轮是轨道级修改：用户点选的是整条轨道，可以统一调整这条轨道上的全部片段；不要改动其他轨道。'
+      : elementScoped
+        ? '本轮是元素级修改：只允许改动点选的元素本身及其直接动画，禁止改动同片段里未选中的元素，也禁止整段重做；'
+          + '如果用户没有写具体意见，先针对这些元素给出小范围建议。'
+        : '本轮是片段级修改：可以调整所选片段的整体内容与参数，但不要改动未选中的片段。'
+  const opening = wholeAnimationScope
+    ? [
+        `[选中片段 · 含整个动画范围要求] 用户在本轮选中了 ${clips.length} 个片段（逐条意见只绑定对应片段），同时用户消息包含覆盖整个动画的修改要求；`,
+        '请把用户消息里的全局动画要求应用到当前工程内全部动效工程，不要只改选中的这几段；',
+        '下面每段的「修改意见」只作用于它所属的片段，不要串到其他片段。',
+      ]
+    : [
+        `[选中片段 · 只改这些] 用户在本轮选中了 ${clips.length} 个片段，请只针对下面的片段回答和修改；`,
+        '不要改动未选中的片段，也不需要重做整支片。带「修改意见」的片段优先按那条意见处理，',
+        '每条修改意见只作用于它所属的片段。',
+      ]
   const lines = [
-    `[选中片段 · 只改这些] 用户在本轮选中了 ${clips.length} 个片段，请只针对下面的片段回答和修改；`,
-    '不要改动未选中的片段，也不需要重做整支片。带「修改意见」的片段优先按那条意见处理，',
-    '每条修改意见只作用于它所属的片段。',
+    ...opening,
     scopeRule,
     animationOnly
       ? '代码动画必须返回 onestep-animation 完整源码补丁，clipId 必须使用下面的 id；禁止生成图片或视频。'

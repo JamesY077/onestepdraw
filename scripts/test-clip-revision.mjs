@@ -89,6 +89,13 @@ try {
   assert.equal(revision.routeSelectedClips([]), 'none')
 
   const motion = { ...animation, id: 'motion-1', name: '动效工程', kind: 'motion', motionId: 'motion_1' }
+  assert.equal(revision.requestsWholeAnimationEdit('1.整个动画右上角的那些散点全部删除。\n2.动画中左上角的AIPING换成@素材1'), true)
+  assert.equal(revision.requestsWholeAnimationEdit('全部的动画部分都不要放大了'), true)
+  assert.equal(revision.requestsWholeAnimationEdit('只改选中的 S08，把这里居中'), false)
+  assert.equal(revision.requestsWholeAnimationEdit('这个动画中左上角换成 Logo'), false, '“这个动画中”是单片段指代，不应升级成全局')
+  const globalMotionPrompt = revision.buildMotionEditSystemPrompt([motion], 'builtin', { wholeAnimationScope: true })
+  assert.match(globalMotionPrompt, /覆盖整个动画的修改要求/)
+  assert.match(globalMotionPrompt, /全部动效工程/)
   assert.equal(revision.validateSelectedClipMode([image, video, audio], 'aigc'), null)
   assert.equal(revision.validateSelectedClipMode([motion, animation], 'animation'), null)
   const aigcModeMismatch = revision.validateSelectedClipMode([motion], 'aigc')
@@ -619,6 +626,10 @@ try {
   assert.match(motionContext, /本轮要求：主标题改成「全天候持续评测」/)
   assert.match(motionContext, /本轮要求：Logo 放大 10%，保持原色/)
   assert.match(motionContext, /禁止全局替换/)
+  const globalClipContext = describeClipContext([{ ...motion, id: 'motion-clip', name: 'S08 · 定角色', trackName: '轨道 1', start: 49, duration: 11, scope: 'clip', note: '居中' }], { wholeAnimationScope: true })
+  assert.match(globalClipContext, /含整个动画范围要求/)
+  assert.match(globalClipContext, /全部动效工程/)
+  assert.doesNotMatch(globalClipContext, /只改这些/)
   assert.match(motionContext, /当前在动画模式下只能修改动效工程源码/)
   assert.match(motionContext, /提醒其切换到「AIGC 模式」/)
   assert.ok(

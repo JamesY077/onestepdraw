@@ -210,6 +210,7 @@ import { useChatModeStore, type CreativeEngineMode } from '@/stores/chatModeStor
 import { useModelStore } from '@/stores/modelStore'
 import { useLocalAgentStore } from '@/stores/localAgentStore'
 import { describeClipContext } from '@/features/agent/clipContext'
+import { requestsWholeAnimationEdit } from '@/features/agent/clipRevision'
 import { withMotionSourceHints } from '@/features/agent/clipSourceHints'
 import { motionElementKey } from '@/features/edit/motionElements'
 import type { AgentClipRef, AgentMotionElementEdit, AgentMotionElementRef, ComposerSendAck, ComposerSubmit } from '@/types/agent'
@@ -422,7 +423,7 @@ const previewScopeUnit = computed(() => {
 const previewText = computed(() => {
   const { clips } = resolveSendClips()
   const parts = [draft.value.trim()]
-  const clipBlock = describeClipContext(clips)
+  const clipBlock = describeClipContext(clips, { wholeAnimationScope: requestsWholeAnimationEdit(draft.value) })
   if (clipBlock) parts.push(clipBlock)
   return parts.filter(Boolean).join('\n\n')
 })
