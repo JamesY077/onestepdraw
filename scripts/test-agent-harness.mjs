@@ -2561,6 +2561,31 @@ try {
     createdAt: Date.now(),
     updatedAt: Date.now(),
   }
+  selectedVideoConversation.production = {
+    id: 'prod_selected_video_aigc',
+    engine: 'aigc',
+    title: '后厨剪影',
+    brief: '验证选中视频先图后视频并原位替换',
+    continuity: '暖黄暗调后厨、四个厨师黑色剪影',
+    aspectRatio: '16:9',
+    resolution: '1080P',
+    delivery: 'full',
+    batchSize: 1,
+    status: 'succeeded',
+    shots: [{
+      id: 'S06',
+      prompt: '暖黄暗调后厨，一盏钨丝灯照亮蒸汽，四个黑色剪影厨师在长操作台后忙碌',
+      duration: 9,
+      timelineStart: 33,
+      engine: 'aigc',
+      clipId: selectedVideoClip.id,
+      clipUrl: selectedVideoClip.url,
+      generationId: 'gen_original_s06',
+      status: 'succeeded',
+    }],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }
   const rawVideoRequest = 'AIGC：请你重新先生成图片，然后生成对应的视频。时长9秒钟。暖黄暗调后厨、近纯黑底，上方一盏暖黄钨丝灯作主光。'
   const analyzedImagePrompt = '暖黄暗调后厨主光参考画面：近纯黑背景，上方一盏暖黄钨丝灯，长操作台与四位厨师黑色剪影。'
   const analyzedVideoPrompt = '9 秒暖黄暗调后厨镜头：钨丝灯侧逆光把蒸汽与浮尘照成金色，四位剪影厨师依次整理蔬菜、切菜、颠锅并回头递菜。'
@@ -2661,6 +2686,9 @@ try {
   assert.equal(finalVideo?.replacementStatus, 'replaced')
   assert.equal(finalVideo?.referenceGenerationId, intermediateImage?.id)
   assert.equal(finalVideo?.referenceImageUrl, 'https://mock.local/generated/cup.png')
+  const syncedProductionShot = selectedVideoConversation.production.shots.find((shot) => shot.id === 'S06')
+  assert.equal(syncedProductionShot?.clipUrl, finalVideo?.videoUrl, '原位替换后制作单镜头地址必须同步为新视频')
+  assert.equal(syncedProductionShot?.generationId, finalVideo?.id, '原位替换后制作单镜头结果必须指向最新生成')
 
   // 选中 AIGC 视频直接重做：模型分析后直接调用 generate_video（不先生成图片），
   // 宿主用原视频作参考生成新视频并原位替换。

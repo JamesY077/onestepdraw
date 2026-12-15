@@ -1581,18 +1581,20 @@ export const useAgentStore = defineStore('agent', () => {
       generation.replacementStatus = 'replaced'
       generation.attachedToProject = true
       const originalKind = generation.targetSourceKind
-      if (originalKind === 'motion' || originalKind === 'animation') {
-        const shotId = conversation.production?.shots.find((shot) =>
-          shot.clipId === generation.targetClipId)?.id ||
-          shotIdFromClipName(generation.targetClipName || '')
-        const productionShot = conversation.production?.shots.find((shot) =>
-          shot.clipId === generation.targetClipId || (shotId && shot.id === shotId))
-        if (productionShot) {
+      const convertedToAigc = originalKind === 'motion' || originalKind === 'animation'
+      const shotId = conversation.production?.shots.find((shot) =>
+        shot.clipId === generation.targetClipId)?.id ||
+        shotIdFromClipName(generation.targetClipName || '')
+      const productionShot = conversation.production?.shots.find((shot) =>
+        shot.clipId === generation.targetClipId || (shotId && shot.id === shotId))
+      if (productionShot) {
+        productionShot.status = 'succeeded'
+        productionShot.error = undefined
+        productionShot.generationId = generation.id
+        productionShot.clipUrl = url
+        if (convertedToAigc) {
           productionShot.engine = 'aigc'
-          productionShot.status = 'succeeded'
           productionShot.attempt = generation.attempt
-          productionShot.error = undefined
-          productionShot.generationId = generation.id
           productionShot.motionId = undefined
           productionShot.motionWidth = undefined
           productionShot.motionHeight = undefined
@@ -1600,17 +1602,16 @@ export const useAgentStore = defineStore('agent', () => {
           productionShot.requiredAssetPaths = undefined
           productionShot.creationSignature = undefined
           productionShot.review = undefined
-          productionShot.clipUrl = generation.videoUrl || productionShot.clipUrl
         }
-        if (shotId) {
-          const storyboardShot = conversation.storyboard?.shots.find((shot) => shot.id === shotId)
-          if (storyboardShot) storyboardShot.engine = 'aigc'
-          if (conversation.production) {
-            const productionAssistant = conversation.messages.find((item) =>
-              item.id === conversation.production?.messageId)
-            if (productionAssistant && conversation.production) {
-              syncProductionPlan(productionAssistant, conversation.production)
-            }
+      }
+      if (shotId) {
+        const storyboardShot = conversation.storyboard?.shots.find((shot) => shot.id === shotId)
+        if (storyboardShot && convertedToAigc) storyboardShot.engine = 'aigc'
+        if (conversation.production) {
+          const productionAssistant = conversation.messages.find((item) =>
+            item.id === conversation.production?.messageId)
+          if (productionAssistant && conversation.production) {
+            syncProductionPlan(productionAssistant, conversation.production)
           }
         }
       }
