@@ -2993,15 +2993,6 @@ export const useAgentStore = defineStore('agent', () => {
     return match ? normalizeShotId(match[1]) : ''
   }
 
-  function shotForClip(conversation: AgentConversation, clip: AgentClipRef) {
-    const productionShot = conversation.production?.shots.find((shot) => shot.clipId === clip.id)
-    if (productionShot) return productionShot
-    const id = shotIdFromClipName(clip.name)
-    if (!id) return undefined
-    return conversation.production?.shots.find((shot) => shot.id === id) ||
-      conversation.storyboard?.shots.find((shot) => shot.id === id)
-  }
-
   /** 用户本轮要求可能写在消息正文，也可能写在选中片段的修改意见里。 */
   function selectedClipInstructionText(clips: AgentClipRef[], content: string): string {
     const parts = [
@@ -3014,26 +3005,6 @@ export const useAgentStore = defineStore('agent', () => {
       .map((item) => String(item || '').replace(/\s+/g, ' ').trim())
       .filter(Boolean)
     return [...new Set(parts)].join('\n')
-  }
-
-  /** 动效工程/代码动画片段改成 AIGC 时，带出原镜头画面描述，避免只把「用 AIGC 生成」当视频提示词。 */
-  function motionClipAigcPrompt(
-    conversation: AgentConversation,
-    clip: AgentClipRef,
-    content: string,
-  ): string {
-    const shot = shotForClip(conversation, clip)
-    const shotText = String((shot as any)?.prompt || '').trim()
-    const label = clip.name.trim()
-    const lines: string[] = []
-    if (shotText) {
-      lines.push(`按镜头${shot?.id ? ` ${shot.id} ` : label ? `「${label}」` : ''}的画面重新生成视频：${shotText}`)
-    } else if (label) {
-      lines.push(`按镜头「${label}」的画面重新生成视频。`)
-    }
-    const instruction = content.replace(/\s+/g, ' ').trim()
-    if (instruction) lines.push(`用户要求：${instruction}`)
-    return lines.join('\n')
   }
 
   /** 选中动效工程/代码动画时，判断用户本轮明确要求改走 AIGC（或 AIGC 模式下要求重新生成）。 */
