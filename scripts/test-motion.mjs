@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { createServer } from 'vite'
-import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveRenderWorkers, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, localizeRemoteScripts, motionSourceReady, validateMotionCompositionSource, frameCoverage, frameDiff, frameChangedRatio } from '../server/local/motion.mjs'
+import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveMotionEsbuild, resolveRenderWorkers, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, localizeRemoteScripts, motionSourceReady, validateMotionCompositionSource, frameCoverage, frameDiff, frameChangedRatio } from '../server/local/motion.mjs'
 import { analyzeFrameAesthetic, reviewAesthetic } from '../pipeline/core/aesthetic.mjs'
 
 const values = new Map()
@@ -98,6 +98,8 @@ try {
   const {
     motionFrameFixPrompt,
     motionRenderBlockMessage,
+    isMotionRuntimeUnavailableMessage,
+    isMotionRuntimeUnavailableFinding,
     MOTION_FRAME_BLOCK_CODES,
     MOTION_STANDARD_ID,
   } = await vite.ssrLoadModule('/src/features/agent/motionCraft.ts')
@@ -251,7 +253,30 @@ try {
   assert.equal(bundledFfmpegEnv.HYPERFRAMES_FFPROBE_PATH, path.join(ffmpegRuntime, ffprobeName))
   const missingRuntime = motionRenderRuntime({ rootDir: runtimeRoot, resourcesPath: path.join(runtimeRoot, 'missing') })
   assert.equal(missingRuntime.cliReady, false)
+  assert.equal(missingRuntime.esbuildReady, false)
   assert.equal(missingRuntime.ready, false)
+  // 安装版 esbuild 回归：hyperframes 运行时动态 import esbuild，必须能解析 JS 入口与平台二进制。
+  const esbuildRuntime = resolveMotionEsbuild({ rootDir })
+  assert.equal(esbuildRuntime.ready, true, `esbuild 运行时不可用：${esbuildRuntime.reason}`)
+  assert.ok(fs.existsSync(esbuildRuntime.entry) && fs.existsSync(esbuildRuntime.binary))
+  const devRuntimeCheck = motionRenderRuntime({ rootDir, resourcesPath: path.join(rootDir, 'missing') })
+  assert.equal(devRuntimeCheck.esbuildReady, true)
+  // 只有 hyperframes、没有 esbuild 的目录必须明确报不可用（模拟旧安装包）。
+  const missingEsbuildRoot = path.join(runtimeRoot, 'missing-esbuild')
+  fs.mkdirSync(path.join(missingEsbuildRoot, 'node_modules', 'hyperframes'), { recursive: true })
+  fs.writeFileSync(path.join(missingEsbuildRoot, 'node_modules', 'hyperframes', 'package.json'), '{"name":"hyperframes","version":"0.9.7"}')
+  const missingEsbuild = resolveMotionEsbuild({ rootDir: missingEsbuildRoot })
+  assert.equal(missingEsbuild.ready, false)
+  assert.match(missingEsbuild.reason, /esbuild|Cannot find/i)
+  // 打包配置不得再排除 esbuild / @esbuild，否则安装包能建工程却无法复查和出片。
+  const packageJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'))
+  assert.ok(!packageJson.build.files.some((pattern) => /esbuild/i.test(pattern) && pattern.startsWith('!')), 'package.json build.files 不得排除 esbuild')
+  // 检测环境故障与内容问题的分类回归。
+  assert.equal(isMotionRuntimeUnavailableMessage("Cannot find package 'esbuild' imported from /Applications/Stepframe.app/Contents/Resources/app/node_modules/hyperframes/dist/chunk.js"), true)
+  assert.equal(isMotionRuntimeUnavailableMessage('动效运行组件缺失（esbuild）：安装包不完整'), true)
+  assert.equal(isMotionRuntimeUnavailableMessage('首帧几乎是空背景（有效像素 0.4%）'), false)
+  assert.equal(isMotionRuntimeUnavailableFinding({ code: 'runtime_error', message: "Cannot find package 'esbuild'" }), true)
+  assert.equal(isMotionRuntimeUnavailableFinding({ code: 'blank_opening', message: '首帧几乎是空背景' }), false)
   fs.rmSync(runtimeRoot, { recursive: true, force: true })
 
   // 导出慢的根因回归：auto worker 会关掉 drawElement 快速捕获，短片必须固定 1 个 worker。
@@ -694,6 +719,65 @@ try {
     const externalWrite = await motionStore.refreshFromDisk('motion_probe')
     assert.equal(externalWrite.sourceVersion, 2, '外部写入后必须升版，预览才会换成最新画面')
     assert.equal(externalWrite.source, '<html>B</html>')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+
+  // 动效复查工具：检测环境缺 esbuild 时必须明确告知不要改稿，而不是伪装成源码错误。
+  globalThis.fetch = async (url, init = {}) => {
+    const href = String(url)
+    if (href.includes('/local/motion/check')) {
+      return new Response(JSON.stringify({
+        ok: true, passed: false, motionId: 'motion_runtime', checkedAt: Date.now(), durationMs: 1,
+        browserSkipped: true, summary: { errorCount: 1, warningCount: 0, infoCount: 0, findings: 1 },
+        findings: [{
+          stage: 'runtime', severity: 'error', code: 'runtime_error',
+          message: "Cannot find package 'esbuild' imported from /Applications/Stepframe.app/Contents/Resources/app/node_modules/hyperframes/dist/chunk.js",
+          selector: '', sourceFile: 'index.html', time: 0,
+        }],
+        log: '',
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (href.includes('/local/motion/frames')) {
+      return new Response(JSON.stringify({
+        ok: true, motionId: 'motion_runtime', frames: [], findings: [],
+        summary: { errorCount: 0, warningCount: 0, motionRange: 0 },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    throw new Error(`未拦截的请求：${href}`)
+  }
+  try {
+    const unavailableReview = await executeMotionTool(
+      { name: 'review_motion_project', args: { motionId: 'motion_runtime' } },
+      {},
+      {},
+    )
+    assert.equal(unavailableReview.ok, true, '环境故障不能作为工具失败逼模型返工')
+    assert.equal(unavailableReview.reviewUnavailable, true)
+    assert.equal(unavailableReview.passed, false, '环境不可用时不能声称复查通过')
+    assert.equal(unavailableReview.summary.errorCount, 0)
+    assert.equal(unavailableReview.findings.length, 0, 'esbuild 等环境 finding 不得混入源码问题')
+    assert.match(unavailableReview.message, /不要因此修改源码/)
+    assert.match(unavailableReview.message, /esbuild/)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+  // 渲染门禁抓帧遇环境故障同样直接说明环境问题，不引导模型改源码。
+  globalThis.fetch = async (url, init = {}) => {
+    const href = String(url)
+    if (href.includes('/local/motion/frames')) {
+      return new Response(JSON.stringify({
+        ok: false,
+        error: "动效运行组件缺失（esbuild）：安装包不完整，请重新安装 Stepframe。（Cannot find package 'esbuild'）",
+      }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+    }
+    throw new Error(`未拦截的请求：${href}`)
+  }
+  try {
+    await assert.rejects(
+      () => executeMotionTool({ name: 'render_motion_project', args: { motionId: 'motion_runtime' } }, {}, {}),
+      /不要修改源码/,
+    )
   } finally {
     globalThis.fetch = originalFetch
   }

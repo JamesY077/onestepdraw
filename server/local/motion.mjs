@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { isZip, readZipEntries, findMotionDocument } from './zip.mjs'
 import { AESTHETIC_SPEC, analyzeFrameAesthetic, reviewAesthetic } from '../../pipeline/core/aesthetic.mjs'
@@ -169,7 +170,39 @@ export function motionRenderEnvironment(baseEnv = process.env, options = {}) {
   return env
 }
 
-/** 渲染链路自检：CLI、内置 Chromium、ffmpeg 是否齐全，用于打包验收和失败提示。 */
+/**
+ * 动效引擎 CLI 在运行时动态 import esbuild（check / snapshot / render 都会用到）。
+ * 安装包曾因 build.files 排除 esbuild 导致「能建工程但无法复查/出片」，这里
+ * 统一探测 JS 入口与当前平台二进制，既给打包验收，也给失败时明确提示。
+ */
+export function resolveMotionEsbuild({
+  rootDir = MODULE_ROOT,
+  platform = process.platform,
+  arch = process.arch,
+} = {}) {
+  const hyperframesPkg = path.join(rootDir, 'node_modules', 'hyperframes', 'package.json')
+  if (!fs.existsSync(hyperframesPkg)) {
+    return { ready: false, entry: '', binary: '', reason: '缺少 node_modules/hyperframes' }
+  }
+  try {
+    const entry = createRequire(hyperframesPkg).resolve('esbuild')
+    if (!entry || !fs.existsSync(entry)) {
+      return { ready: false, entry: entry || '', binary: '', reason: '找不到 esbuild 入口' }
+    }
+    const packageName = `@esbuild/${platform}-${arch}`
+    const platformPkg = createRequire(entry).resolve(`${packageName}/package.json`)
+    const binaryName = platform === 'win32' ? 'esbuild.exe' : 'esbuild'
+    const binary = path.join(path.dirname(platformPkg), 'bin', binaryName)
+    if (!fs.existsSync(binary)) {
+      return { ready: false, entry, binary, reason: `缺少平台二进制 ${packageName}` }
+    }
+    return { ready: true, entry, binary, reason: '' }
+  } catch (error) {
+    return { ready: false, entry: '', binary: '', reason: String(error?.message || error) }
+  }
+}
+
+/** 渲染链路自检：CLI、esbuild、内置 Chromium、ffmpeg 是否齐全，用于打包验收和失败提示。 */
 export function motionRenderRuntime({
   rootDir = MODULE_ROOT,
   resourcesPath = process.resourcesPath,
@@ -179,17 +212,22 @@ export function motionRenderRuntime({
   const ffmpeg = env.HYPERFRAMES_FFMPEG_PATH || 'ffmpeg'
   const ffprobe = env.HYPERFRAMES_FFPROBE_PATH || 'ffprobe'
   const cliReady = fs.existsSync(cli)
+  const esbuild = resolveMotionEsbuild({ rootDir })
   const browserReady = !!env.HYPERFRAMES_BROWSER_PATH && fs.existsSync(env.HYPERFRAMES_BROWSER_PATH)
   const ffmpegReady = commandAvailable(ffmpeg)
   return {
     cliReady,
     cli,
+    esbuildReady: esbuild.ready,
+    esbuild: esbuild.entry,
+    esbuildBinary: esbuild.binary,
+    esbuildError: esbuild.reason,
     browserReady,
     browser: env.HYPERFRAMES_BROWSER_PATH || '',
     ffmpegReady,
     ffmpeg,
     ffprobe,
-    ready: cliReady && browserReady && ffmpegReady,
+    ready: cliReady && esbuild.ready && browserReady && ffmpegReady,
   }
 }
 
@@ -834,6 +872,14 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
   function runMotionCli(args, { timeoutMs = 120_000 } = {}) {
     const cli = path.join(rootDir, 'node_modules', 'hyperframes', 'bin', 'hyperframes.mjs')
     if (!fs.existsSync(cli)) throw new Error('渲染组件缺失，请先在项目目录执行 npm install。')
+    const esbuild = resolveMotionEsbuild({ rootDir })
+    if (!esbuild.ready) {
+      const error = new Error(
+        `动效运行组件缺失（esbuild）：安装包不完整，请重新安装 Stepframe。${esbuild.reason ? `（${esbuild.reason}）` : ''}`,
+      )
+      error.code = 'MOTION_RUNTIME_UNAVAILABLE'
+      throw error
+    }
     return new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [cli, ...args], {
         cwd: rootDir,
@@ -1261,6 +1307,14 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       throw new Error('渲染组件缺失：安装包里没有渲染工具。请重新安装 Stepframe。')
     }
     const runtime = motionRenderRuntime({ rootDir })
+    if (!runtime.esbuildReady) {
+      throw new Error(
+        `导出 MP4 需要 esbuild 运行时组件：当前安装包不完整，请重新安装 Stepframe。${runtime.esbuildError ? `（${runtime.esbuildError}）` : ''}`,
+      )
+    }
+    if (!runtime.browserReady) {
+      throw new Error('导出 MP4 需要内置 Chromium：当前安装包缺少渲染浏览器，请重新安装 Stepframe。')
+    }
     if (!runtime.ffmpegReady) {
       throw new Error(
         '导出 MP4 需要 FFmpeg：当前设备没有可用的 ffmpeg。macOS 可执行 brew install ffmpeg，或把 ffmpeg/ffprobe 放进安装包的 Resources/ffmpeg。',

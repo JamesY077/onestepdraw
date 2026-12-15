@@ -95,6 +95,33 @@ const FRAME_FIX_HINT: Record<string, string> = {
 /** 帧级问题码：这些代码代表「观众一眼能看出不对」，必须修到达标才算过规范。 */
 export const MOTION_FRAME_BLOCK_CODES = new Set(Object.keys(FRAME_FIX_HINT))
 
+/**
+ * 检测链路本身坏了（安装包缺 esbuild、缺少渲染浏览器、CLI 缺失等），不是镜头源码质量问题。
+ * 这类错误不能当 lint 报错让模型反复改稿，更不能因此没收已经写好的镜头、跳过后续镜号。
+ */
+const MOTION_RUNTIME_FAILURE_PATTERNS = [
+  /Cannot find (?:package|module) ['"]?(?:esbuild|@esbuild|hyperframes)/i,
+  /ERR_MODULE_NOT_FOUND[^\n]*(?:esbuild|hyperframes)/i,
+  /(?:esbuild|@esbuild|hyperframes)[^\n]*(?:Cannot find|MODULE_NOT_FOUND|ENOENT|EACCES|not found)/i,
+  /动效运行组件缺失/,
+  /渲染组件缺失/,
+  /缺少\s*node_modules\/(?:hyperframes|esbuild|@esbuild)/,
+  /导出 MP4 需要(?: esbuild|内置 Chromium)/,
+  /Failed to launch the browser process/i,
+  /chrome-headless-shell[^\n]*(?:not found|ENOENT)/i,
+  /Could not find (?:Chrome|Chromium)/i,
+]
+
+export function isMotionRuntimeUnavailableMessage(value: unknown): boolean {
+  const text = String(value || '')
+  if (!text) return false
+  return MOTION_RUNTIME_FAILURE_PATTERNS.some((pattern) => pattern.test(text))
+}
+
+export function isMotionRuntimeUnavailableFinding(finding: { message?: unknown; code?: unknown }): boolean {
+  return isMotionRuntimeUnavailableMessage(finding?.message) || isMotionRuntimeUnavailableMessage(finding?.code)
+}
+
 /** 自动复查拿到真实帧后，按实测问题给出改法，避免泛泛而谈。 */
 export function motionFrameFixPrompt(
   shotId: string,

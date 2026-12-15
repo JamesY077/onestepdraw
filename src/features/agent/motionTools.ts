@@ -6,7 +6,7 @@ import { motionTemplateTags, type MotionTemplate } from '@/features/template/mot
 import { fetchMotionText, motionAssetUrl, checkMotionProject, captureMotionFrames } from '@/api/motion'
 import { useMotionStore } from '@/stores/motionStore'
 import { useEditProjectStore } from '@/stores/editProjectStore'
-import { MOTION_FRAME_BLOCK_CODES, motionRenderBlockMessage } from './motionCraft'
+import { MOTION_FRAME_BLOCK_CODES, isMotionRuntimeUnavailableFinding, isMotionRuntimeUnavailableMessage, motionRenderBlockMessage } from './motionCraft'
 import type { AgentToolCall } from './tools'
 import type { AgentConversation, AgentProduction } from '@/types/agent'
 import { aspectSize } from '@/types/edit'
@@ -556,43 +556,72 @@ export async function executeMotionTool(
     if (!motionId) throw new Error('缺少 motionId。')
     // 代码层复查（lint / 字体 / 安全区 / 重叠 / 对比度）与画面层复查（真实帧）分开：
     // 只有后者能发现「开场一片空白」「整镜没动」这类观众第一眼就看见的问题。
-    const [report, frames] = await Promise.all([
-      checkMotionProject(motionId, Number(call.args.samples) || 5),
-      captureMotionFrames(motionId, Number(call.args.frames) || 5).catch((error) => ({
-        ok: false,
-        motionId,
-        frames: [],
-        findings: [],
-        summary: { errorCount: 0, warningCount: 0, motionRange: 0 },
-        error: String((error as Error)?.message || error),
-      })),
-    ])
-    const frameReport = frames as Awaited<ReturnType<typeof captureMotionFrames>>
+    const checkResult = await checkMotionProject(motionId, Number(call.args.samples) || 5)
+      .then((report) => ({ report, error: '' }))
+      .catch((error) => ({ report: null, error: String((error as Error)?.message || error) }))
+    const frameResult = await captureMotionFrames(motionId, Number(call.args.frames) || 5)
+      .then((report) => ({ report, error: '' }))
+      .catch((error) => ({ report: null, error: String((error as Error)?.message || error) }))
+    const report = checkResult.report
+    const frameReport = frameResult.report
+    const rawFindings = [
+      ...(report?.findings || []),
+      ...(frameReport?.findings || []),
+    ]
+    const runtimeMessages = [
+      ...rawFindings
+        .filter(isMotionRuntimeUnavailableFinding)
+        .map((finding) => String(finding.message || finding.code || '')),
+      ...(checkResult.error ? [checkResult.error] : []),
+      ...(isMotionRuntimeUnavailableMessage(frameResult.error) ? [frameResult.error] : []),
+    ].filter(Boolean)
+    const reviewUnavailable = !report || runtimeMessages.length > 0
     const findings = [
-      ...report.findings.filter((finding) => finding.severity !== 'info'),
-      ...frameReport.findings,
+      ...(report?.findings || []).filter((finding) => finding.severity !== 'info' && !isMotionRuntimeUnavailableFinding(finding)),
+      ...(frameReport?.findings || []).filter((finding) => !isMotionRuntimeUnavailableFinding(finding)),
     ].slice(0, 32)
     const errors = findings.filter((finding) => finding.severity === 'error')
-    const passed = report.passed && !frameReport.findings.some((finding) => finding.severity === 'error')
+    const passed = !reviewUnavailable && !!report?.passed && !errors.length
     // 审美体检分两层：源码层在 check，画面层在 frames；合并成一份给模型和界面看。
-    const aestheticChecks = [...(report.aesthetic?.checks || []), ...(frameReport.aesthetic?.checks || [])]
+    const aestheticChecks = [...(report?.aesthetic?.checks || []), ...(frameReport?.aesthetic?.checks || [])]
     const aestheticWarnings = findings.filter((finding) => finding.stage === 'aesthetic' && finding.severity === 'warning')
     const aesthetic = {
-      spec: report.aesthetic?.spec || frameReport.aesthetic?.spec,
-      score: report.aesthetic?.score ?? null,
-      status: report.aesthetic?.status || frameReport.aesthetic?.status || 'pass',
+      spec: report?.aesthetic?.spec || frameReport?.aesthetic?.spec,
+      score: report?.aesthetic?.score ?? null,
+      status: report?.aesthetic?.status || frameReport?.aesthetic?.status || 'pass',
       checks: aestheticChecks,
       warningCount: aestheticWarnings.length,
     }
+    const frameError = frameResult.error || ''
+    const baseMessage = errors.some((finding) => finding.code === 'remote_asset')
+      ? '复查发现远程资源：离线环境里字体/动效库会静默失败，先把它们本地化（import_motion_asset 或改成系统字体/本机脚本），再复查。'
+      : errors.length
+        ? errors.some((finding) => ['blank_opening', 'faint_opening', 'static_shot', 'blank_ending'].includes(finding.code))
+          ? '复查发现成片级问题（首帧空白 / 开场太晚 / 整镜静止 / 结尾空白）：按提示改画面节奏与入场时机，然后重新写回源码再复查；不要只改 lint 报错。'
+          : '复查发现 error 级问题：请只在最新源码上修正对应元素（字体、安全区、重叠、对比度、离线资源），修完再调用 review_motion_project；禁止重做整份工程或回退此前的修改。'
+        : passed
+          ? aestheticWarnings.length
+            ? `复查通过（无 error）。审美体检有 ${aestheticWarnings.length} 条 warning（${
+                aestheticWarnings[0]?.message || ''
+              }），可作为优化项，不必重写整份工程。`
+            : '复查通过：代码层、审美体检与真实画面帧都没有 error。warning 可作为优化项，不必重写整份工程。'
+          : ''
+    const message = reviewUnavailable && !errors.length
+      ? `复查环境暂不可用（${runtimeMessages.join('；') || '检测工具未就绪'}）：这不是源码内容问题，不要因此修改源码、重做工程或反复调用复查；已写回的源码与镜头可直接继续。`
+      : baseMessage
     return {
-      ok: passed,
+      // 环境故障不能伪装成源码不合格，否则模型会反复改稿；明确告知不要返工。
+      ok: true,
+      passed,
+      reviewUnavailable,
       motionId,
       summary: {
-        errorCount: report.summary.errorCount + (frameReport.summary?.errorCount || 0),
-        warningCount: report.summary.warningCount + (frameReport.summary?.warningCount || 0),
+        errorCount: errors.length,
+        warningCount:
+          findings.filter((item) => item.severity === 'warning').length,
         findings: findings.length,
       },
-      browserSkipped: report.browserSkipped,
+      browserSkipped: report?.browserSkipped ?? false,
       aesthetic,
       findings: findings.map((finding) => ({
         severity: finding.severity,
@@ -602,19 +631,10 @@ export async function executeMotionTool(
         selector: finding.selector,
         time: finding.time,
       })),
-      frames: frameReport.frames,
-      frameError: 'error' in frameReport ? String((frameReport as { error?: string }).error || '') : '',
-      message: errors.some((finding) => finding.code === 'remote_asset')
-        ? '复查发现远程资源：离线环境里字体/动效库会静默失败，先把它们本地化（import_motion_asset 或改成系统字体/本机脚本），再复查。'
-        : passed
-          ? aestheticWarnings.length
-            ? `复查通过（无 error）。审美体检有 ${aestheticWarnings.length} 条 warning（${
-                aestheticWarnings[0]?.message || ''
-              }），可作为优化项，不必重写整份工程。`
-            : '复查通过：代码层、审美体检与真实画面帧都没有 error。warning 可作为优化项，不必重写整份工程。'
-          : errors.some((finding) => ['blank_opening', 'faint_opening', 'static_shot', 'blank_ending'].includes(finding.code))
-            ? '复查发现成片级问题（首帧空白 / 开场太晚 / 整镜静止 / 结尾空白）：按提示改画面节奏与入场时机，然后重新写回源码再复查；不要只改 lint 报错。'
-            : '复查发现 error 级问题：请只在最新源码上修正对应元素（字体、安全区、重叠、对比度、离线资源），修完再调用 review_motion_project；禁止重做整份工程或回退此前的修改。',
+      frames: frameReport?.frames || [],
+      frameError,
+      reviewError: reviewUnavailable ? runtimeMessages.join('；') : '',
+      message,
     }
   }
 
@@ -623,7 +643,13 @@ export async function executeMotionTool(
     if (!motionId) throw new Error('缺少 motionId。')
     // 成片规范门禁：渲染是不可逆的交付动作，先看真实帧再决定能不能出片。
     if (call.args.force !== true) {
-      const frames = await captureMotionFrames(motionId, 5).catch(() => null)
+      const frames = await captureMotionFrames(motionId, 5).catch((error) => {
+        const message = String((error as Error)?.message || error)
+        if (isMotionRuntimeUnavailableMessage(message)) {
+          throw new Error(`动效运行环境暂不可用（${message}）：这是检测/渲染组件问题，不是源码问题；不要修改源码或重复调用，先如实告知用户。`)
+        }
+        return null
+      })
       const blocking = (frames?.findings || []).filter(
         (finding) => finding.severity === 'error' && MOTION_FRAME_BLOCK_CODES.has(finding.code),
       )

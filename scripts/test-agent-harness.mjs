@@ -827,6 +827,7 @@ try {
   const motionImportRequests = []
   const motionDiscardRequests = []
   const motionSources = new Map()
+  const motionFetchOverrides = { check: null, frames: null }
   const generationRequests = []
   const videoCreateRequests = []
   const videoStatusRequests = []
@@ -1058,10 +1059,44 @@ try {
     }
     if (href.includes('/local/motion/check')) {
       const body = JSON.parse(init.body)
+      const override = motionFetchOverrides.check
+      if (override) {
+        motionFetchOverrides.check = null
+        if (override.error) {
+          return new Response(JSON.stringify({ ok: false, error: override.error }), {
+            status: 500, headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response(JSON.stringify({
+          ok: true, passed: override.passed ?? true, motionId: body.id, checkedAt: Date.now(), durationMs: 1,
+          browserSkipped: true, summary: { errorCount: 0, warningCount: 0, infoCount: 0, findings: (override.findings || []).length },
+          findings: override.findings || [], log: '',
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
       return new Response(JSON.stringify({
         ok: true, passed: true, motionId: body.id, checkedAt: Date.now(), durationMs: 1,
         browserSkipped: true, summary: { errorCount: 0, warningCount: 0, infoCount: 0, findings: 0 },
         findings: [], log: '',
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (href.includes('/local/motion/frames')) {
+      const body = JSON.parse(init.body)
+      const override = motionFetchOverrides.frames
+      if (override) {
+        motionFetchOverrides.frames = null
+        if (override.error) {
+          return new Response(JSON.stringify({ ok: false, error: override.error }), {
+            status: 500, headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response(JSON.stringify({
+          ok: true, motionId: body.id, frames: [], findings: override.findings || [],
+          summary: { errorCount: 0, warningCount: 0, motionRange: 0, changedRatio: 0 },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({
+        ok: true, motionId: body.id, frames: [], findings: [],
+        summary: { errorCount: 0, warningCount: 0, motionRange: 0, changedRatio: 0 },
       }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     if (href.includes('/local/motion/discard')) {
@@ -1189,7 +1224,7 @@ try {
   assert.equal(generationRequests.length, 0)
   assert.match(store.activeConversation.messages.at(-1).run.activities.at(-1).summary, /分镜仍等待/)
   const motionSource = (shot, includeLogo = true) => `<html><body><div data-composition-id="main" data-start="0" data-duration="4" data-width="1280" data-height="720"><section class="clip" data-start="0" data-duration="4" data-track-index="1"><h1>${shot}</h1>${includeLogo ? '<img id="brand-logo" src="assets/uploads/Logo.svg">' : ''}</section></div><script>window.__timelines = {}</script></body></html>`
-  for (const [index, shot] of ['S01', 'S02', 'S03', 'S04'].entries()) {
+  for (const [index, shot] of ['S01', 'S02', 'S03'].entries()) {
     queuedResponses.push(
       { name: 'create_motion_project', args: { name: `确认后的品牌动画 ${shot}`, at: index * 4, duration: 4 } },
       { name: 'write_motion_project', args: { motionId: `motion_mock_${motionCreatesBeforeDraft + index + 1}`, source: motionSource(shot, shot !== 'S03') } },
@@ -1198,21 +1233,25 @@ try {
   }
   confirmStoryboardDraft('animation')
   await waitFor(() => !store.isStreaming && store.activeConversation.production?.status === 'failed')
-  assert.equal(motionCreateRequests.length, motionCreatesBeforeDraft + 4)
-  assert.deepEqual(motionCreateRequests.slice(-4).map((request) => request.name), ['S01', 'S02', 'S03', 'S04'].map((shot) => `${shot} · 确认后的品牌动画 ${shot}`))
-  assert.ok(motionCreateRequests.slice(-4).every((request) => request.width === 1280 && request.height === 720))
+  assert.equal(motionCreateRequests.length, motionCreatesBeforeDraft + 3, 'S03 失败后必须立即停下，不能继续创建 S04')
+  assert.deepEqual(motionCreateRequests.slice(-3).map((request) => request.name), ['S01', 'S02', 'S03'].map((shot) => `${shot} · 确认后的品牌动画 ${shot}`))
+  assert.ok(motionCreateRequests.slice(-3).every((request) => request.width === 1280 && request.height === 720))
   let animationProduction = store.activeConversation.production
   assert.equal(animationProduction.engine, 'animation')
   assert.equal(animationProduction.shots.length, 4)
-  assert.deepEqual(animationProduction.shots.map((shot) => shot.status), ['succeeded', 'succeeded', 'failed', 'succeeded'])
-  assert.ok(animationProduction.shots.every((shot) => shot.motionId && shot.clipId))
-  assert.equal(new Set(animationProduction.shots.map((shot) => shot.motionId)).size, 4)
+  assert.deepEqual(animationProduction.shots.map((shot) => shot.status), ['succeeded', 'succeeded', 'failed', 'pending'])
+  assert.ok(animationProduction.shots.slice(0, 3).every((shot) => shot.motionId && shot.clipId))
+  assert.equal(animationProduction.shots[3].motionId, undefined, '前一镜失败时后续镜头不得提前建工程')
+  assert.equal(animationProduction.shots[3].clipId, undefined)
+  assert.equal(new Set(animationProduction.shots.slice(0, 3).map((shot) => shot.motionId)).size, 3)
   assert.ok(animationProduction.shots.filter((shot) => shot.status === 'succeeded').every((shot) => shot.motionSourceReady))
   assert.deepEqual(animationProduction.shots.map((shot) => shot.timelineStart), [0, 4, 8, 12])
-  assert.equal(motionImportRequests.length - motionImportsBeforeDraft, 4, '每镜都应自动导入早期消息里的原始 Logo')
+  assert.equal(motionImportRequests.length - motionImportsBeforeDraft, 3, '只执行到 S03，不应提前导入 S04 素材')
   assert.ok(animationProduction.shots.every((shot) => shot.requiredAssetSources.includes('/generated/uploads/Logo.svg')))
-  assert.ok(animationProduction.shots.every((shot) => shot.requiredAssetPaths.includes('assets/uploads/Logo.svg')))
+  assert.ok(animationProduction.shots.slice(0, 3).every((shot) => shot.requiredAssetPaths.includes('assets/uploads/Logo.svg')))
   assert.ok(motionSources.get(animationProduction.shots[0].motionId).includes('src="assets/uploads/Logo.svg"'))
+  assert.ok(store.activeConversation.messages.at(-1).content.includes('停在 S03'))
+  assert.ok(store.activeConversation.messages.at(-1).content.includes('S04 尚未启动'))
   assert.equal(generationRequests.length, 0)
 
   const failedMotionId = animationProduction.shots[2].motionId
@@ -1220,13 +1259,16 @@ try {
     { name: 'read_motion_project', args: { motionId: failedMotionId } },
     { name: 'write_motion_project', args: { motionId: failedMotionId, source: motionSource('S03') } },
     { content: 'S03 已补回原始 Logo 并完成。', toolCalls: [] },
+    { name: 'create_motion_project', args: { name: '确认后的品牌动画 S04', at: 12, duration: 4 } },
+    { name: 'write_motion_project', args: { motionId: `motion_mock_${motionCreatesBeforeDraft + 4}`, source: motionSource('S04') } },
+    { content: 'S04 本轮结束。', toolCalls: [] },
   )
   const resumed = store.resumeProduction(textConversationId)
-  assert.equal(resumed.remaining, 1)
+  assert.equal(resumed.remaining, 2, '续跑只包含失败的 S03 与尚未启动的 S04')
   await waitFor(() => !store.isStreaming && store.activeConversation.production?.status === 'done')
   animationProduction = store.activeConversation.production
-  assert.equal(motionCreateRequests.length, motionCreatesBeforeDraft + 4, '续跑不得重建任何工程')
-  assert.equal(motionImportRequests.length - motionImportsBeforeDraft, 4, '续跑不得重复导入素材')
+  assert.equal(motionCreateRequests.length, motionCreatesBeforeDraft + 4, '续跑必须沿用 S03 原工程，只新建尚未启动的 S04')
+  assert.equal(motionImportRequests.length - motionImportsBeforeDraft, 4, 'S03 续跑不得重复导入素材，只补 S04')
   assert.equal(animationProduction.shots[2].motionId, failedMotionId)
   assert.equal(animationProduction.shots[2].attempt, 2)
   assert.deepEqual(animationProduction.shots.map((shot) => shot.attempt), [1, 1, 2, 1])
@@ -1950,6 +1992,101 @@ try {
   assert.equal(autoConversation.production.shots[0].status, 'succeeded')
   assert.equal(autoConversation.production.shots[0].review?.ok, true, '完全模式每镜完成后应自动复查')
   assert.ok(autoConversation.messages.at(-1).content.includes('S01 已完成'))
+
+  // 完全模式复查环境故障（缺 esbuild 等）不得让模型反复改稿或误判镜头失败：
+  // S01 带着复查环境错误照常完成，并继续顺序执行 S02。
+  const autoRuntimeConversation = store.createConversation()
+  autoRuntimeConversation.mode = 'create'
+  autoRuntimeConversation.creativeEngine = 'animation'
+  autoRuntimeConversation.projectId = projects.createProject('完全模式复查环境故障').id
+  const autoRuntimeCreatesBefore = motionCreateRequests.length
+  const autoRuntimeRequestsBefore = modelRequests.length
+  motionFetchOverrides.check = {
+    passed: false,
+    findings: [{
+      stage: 'runtime', severity: 'error', code: 'runtime_error',
+      message: "Cannot find package 'esbuild' imported from /Applications/Stepframe.app/Contents/Resources/app/node_modules/hyperframes/dist/chunk.js",
+    }],
+  }
+  queuedResponses.push(
+    {
+      name: 'prepare_storyboard',
+      args: {
+        title: '完全模式复查环境故障', brief: '检测环境缺失不能阻断初版成片。', continuity: '两镜顺序执行。',
+        storyboard_text: 'S01 第一镜\nS02 第二镜', aspect_ratio: '16:9', resolution: '768P', delivery: 'full',
+        shots: [
+          { id: 'S01', prompt: '第一镜标题进入并定格。', duration: 4 },
+          { id: 'S02', prompt: '第二镜标题落版。', duration: 4 },
+        ],
+      },
+    },
+    { content: '分镜已提交。', toolCalls: [] },
+    { name: 'create_motion_project', args: { name: '复查故障 S01', at: 0, duration: 4 } },
+    { name: 'write_motion_project', args: { motionId: `motion_mock_${autoRuntimeCreatesBefore + 1}`, source: motionSource('S01') } },
+    { content: 'S01 已完成。', toolCalls: [] },
+    { name: 'create_motion_project', args: { name: '复查故障 S02', at: 4, duration: 4 } },
+    { name: 'write_motion_project', args: { motionId: `motion_mock_${autoRuntimeCreatesBefore + 2}`, source: motionSource('S02') } },
+    { content: 'S02 已完成。', toolCalls: [] },
+  )
+  await store.sendMessage('完全模式检测环境故障也要出初版', {
+    conversationId: autoRuntimeConversation.id,
+    automation: 'auto',
+    creativeEngine: 'animation',
+    projectId: autoRuntimeConversation.projectId,
+  })
+  await waitFor(() => !store.isStreaming && autoRuntimeConversation.production?.status === 'done')
+  assert.equal(motionCreateRequests.length, autoRuntimeCreatesBefore + 2)
+  assert.deepEqual(autoRuntimeConversation.production.shots.map((shot) => shot.status), ['succeeded', 'succeeded'])
+  assert.ok(autoRuntimeConversation.production.shots[0].review?.error?.includes('esbuild'), '复查环境错误应如实记录但不影响镜头成果')
+  assert.equal(autoRuntimeConversation.production.shots[0].review?.ok, false)
+  assert.equal(modelRequests.length - autoRuntimeRequestsBefore, 8, '复查环境故障不得触发额外改稿轮次')
+
+  // 首镜失败必须停在 S01：不创建 S02，续跑从 S01 开始且复用已建工程/片段。
+  const stopOnFirstConversation = store.createConversation()
+  stopOnFirstConversation.mode = 'create'
+  stopOnFirstConversation.creativeEngine = 'animation'
+  stopOnFirstConversation.projectId = projects.createProject('首镜失败阻断回归').id
+  const stopOnFirstConversationId = stopOnFirstConversation.id
+  queuedResponses.push(
+    {
+      name: 'prepare_storyboard',
+      args: {
+        title: '首镜失败阻断', brief: 'S01 缺失不得继续 S02。', continuity: '两镜顺序执行。',
+        storyboard_text: 'S01 第一镜\nS02 第二镜', aspect_ratio: '16:9', resolution: '768P', delivery: 'full',
+        shots: [
+          { id: 'S01', prompt: '第一镜标题进入。', duration: 4 },
+          { id: 'S02', prompt: '第二镜标题落版。', duration: 4 },
+        ],
+      },
+    },
+    { content: '分镜已提交。', toolCalls: [] },
+  )
+  await store.sendMessage('制作两镜教程动画', { conversationId: stopOnFirstConversationId })
+  const createsBeforeStopOnFirst = motionCreateRequests.length
+  queuedResponses.push({ content: '本轮没有创建工程就结束了。', toolCalls: [] })
+  confirmStoryboardDraft('animation')
+  await waitFor(() => !store.isStreaming && stopOnFirstConversation.production?.status === 'failed')
+  assert.equal(motionCreateRequests.length, createsBeforeStopOnFirst, 'S01 失败时不得提前开始 S02')
+  assert.deepEqual(stopOnFirstConversation.production.shots.map((shot) => shot.status), ['failed', 'pending'])
+  assert.equal(stopOnFirstConversation.production.shots[0].motionId, undefined)
+  assert.equal(stopOnFirstConversation.production.shots[1].motionId, undefined)
+  const stopOnFirstAssistant = stopOnFirstConversation.messages.at(-1)
+  assert.ok(stopOnFirstAssistant?.content.includes('停在 S01'))
+  assert.ok(stopOnFirstAssistant?.content.includes('S02 尚未启动'))
+  queuedResponses.push(
+    { name: 'create_motion_project', args: { name: '阻断 S01', at: 0, duration: 4 } },
+    { name: 'write_motion_project', args: { motionId: `motion_mock_${createsBeforeStopOnFirst + 1}`, source: motionSource('S01') } },
+    { content: 'S01 已完成。', toolCalls: [] },
+    { name: 'create_motion_project', args: { name: '阻断 S02', at: 4, duration: 4 } },
+    { name: 'write_motion_project', args: { motionId: `motion_mock_${createsBeforeStopOnFirst + 2}`, source: motionSource('S02') } },
+    { content: 'S02 已完成。', toolCalls: [] },
+  )
+  const stopOnFirstResume = store.resumeProduction(stopOnFirstConversationId)
+  assert.equal(stopOnFirstResume.remaining, 2)
+  await waitFor(() => !store.isStreaming && stopOnFirstConversation.production?.status === 'done')
+  assert.equal(motionCreateRequests.length, createsBeforeStopOnFirst + 2)
+  assert.deepEqual(stopOnFirstConversation.production.shots.map((shot) => shot.status), ['succeeded', 'succeeded'])
+  assert.deepEqual(stopOnFirstConversation.production.shots.map((shot) => shot.attempt), [2, 1])
 
   // @ 引用：多个引用同句共存；@模板10 不能被 @模板1 前缀截断。
   const mentionSegments = splitMentionSegments(

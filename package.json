@@ -94,8 +94,6 @@
       "!node_modules/sharp/**",
       "!node_modules/@img/**",
       "!node_modules/@napi-rs/**",
-      "!node_modules/esbuild/**",
-      "!node_modules/@esbuild/**",
       "!node_modules/**/*.map",
       "!node_modules/**/*.md",
       "!node_modules/puppeteer-core/src/**"

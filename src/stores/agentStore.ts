@@ -55,7 +55,7 @@ import {
 } from '@/features/agent/clipRevision'
 import { buildTemplateStyleContract, STYLE_CONTRACT_MARK } from '@/features/template/styleContract'
 import { isRetiredImageModel } from '@/models/image'
-import { ANIMATION_PIPELINE_SOP, MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_FRAME_BLOCK_CODES, motionFrameFixPrompt } from '@/features/agent/motionCraft'
+import { ANIMATION_PIPELINE_SOP, MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_FRAME_BLOCK_CODES, isMotionRuntimeUnavailableFinding, isMotionRuntimeUnavailableMessage, motionFrameFixPrompt } from '@/features/agent/motionCraft'
 import {
   AGENT_IMAGE_MODEL,
   AGENT_IMAGE_MODEL_LABEL,
@@ -2089,18 +2089,20 @@ export const useAgentStore = defineStore('agent', () => {
       const oldClip = old?.clipId
         ? project?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === old.clipId)
         : undefined
-      const reusable = old?.status === 'succeeded' &&
-        old.creationSignature === creationSignature &&
+      // 同一分镜签名下，已成功工程直接复用；失败/暂停但已有工程和片段也沿用原工程续跑，
+      // 不再每次确认都新建同名工程，避免本地留下重复的 S02/S03 工程。
+      const matchingExisting = !!old && old.creationSignature === creationSignature &&
         !!old.motionId && !!old.clipId && oldClip?.motionId === old.motionId
+      const reusable = matchingExisting && old.status === 'succeeded'
       return {
-        ...(reusable ? old : {}),
+        ...(matchingExisting ? old : {}),
         id: draft.id,
         prompt: draft.prompt,
         duration: draft.duration,
         timelineStart: timelineStartForShot,
         requiredAssetSources,
         creationSignature,
-        ...(reusable ? {} : {
+        ...(matchingExisting ? {} : {
           motionId: undefined,
           clipId: undefined,
           requiredAssetPaths: undefined,
@@ -2108,7 +2110,7 @@ export const useAgentStore = defineStore('agent', () => {
           supersededClipId: old?.clipId,
         }),
         status: reusable ? 'succeeded' : 'pending',
-        attempt: reusable ? old.attempt : 0,
+        attempt: matchingExisting ? old.attempt : 0,
         error: undefined,
       }
     })
@@ -2174,8 +2176,9 @@ export const useAgentStore = defineStore('agent', () => {
 
   /**
    * 完全模式下每镜完成后的成片规范复查：代码层（check）+ 真实画面帧。
-   * 有 blocking 问题最多补两轮；仍然不达标就不把这一镜记为完成，
-   * 免得把「开场一片空白」的镜头当成成功交付。
+   * 只有镜头内容问题（lint / 成片规范）最多补两轮；检测环境自身故障
+   * （缺少 esbuild、CLI / 浏览器不可用等）只记录说明，不让模型反复改稿，
+   * 也不把已经写好的镜头记为失败。
    */
   async function reviewAnimationShot(
     conversation: AgentConversation,
@@ -2190,55 +2193,91 @@ export const useAgentStore = defineStore('agent', () => {
       try {
         report = await checkMotionProject(shot.motionId, 3)
       } catch (error) {
+        const message = String((error as Error)?.message || error)
         shot.review = {
           checkedAt: Date.now(),
           errorCount: 0,
           warningCount: 0,
           findings: 0,
           ok: false,
-          error: `复查未完成：${(error as Error)?.message || error}`,
+          error: `复查未完成（检测环境不可用，不影响本镜成果）：${message}`,
         }
         // 复查链路本身失败时不要阻断交付，保留错误说明交给用户判断。
         return { ok: true }
       }
       if (pauseIfCancelled()) return { ok: true }
       // 代码层复查通过也可能整段画面是空的：必须再看真实帧。
-      const frameReport = await captureMotionFrames(shot.motionId, 5).catch(() => null)
+      let frameReport: Awaited<ReturnType<typeof captureMotionFrames>> | null = null
+      let frameError = ''
+      try {
+        frameReport = await captureMotionFrames(shot.motionId, 5)
+      } catch (error) {
+        frameError = String((error as Error)?.message || error)
+      }
       if (pauseIfCancelled()) return { ok: true }
-      const frameFindings = frameReport?.findings || []
+
+      const runtimeFindings = [
+        ...report.findings.filter(isMotionRuntimeUnavailableFinding),
+        ...(frameReport?.findings || []).filter(isMotionRuntimeUnavailableFinding),
+      ]
+      const runtimeMessage = runtimeFindings.map((finding) => finding.message).filter(Boolean).join('；')
+      if (runtimeFindings.length || isMotionRuntimeUnavailableMessage(frameError)) {
+        shot.review = {
+          checkedAt: report.checkedAt,
+          errorCount: 0,
+          warningCount: 0,
+          findings: 0,
+          ok: false,
+          error: `复查未完成（检测环境不可用，不影响本镜成果）：${runtimeMessage || frameError}`,
+        }
+        // 缺 esbuild / 浏览器等属于检测环境故障，不是镜头源码不合格；
+        // 直接放行本轮，避免消耗模型轮次反复改稿并误判镜头失败。
+        return { ok: true }
+      }
+
+      const lintFindings = report.findings.filter((finding) => !isMotionRuntimeUnavailableFinding(finding))
+      const frameFindings = (frameReport?.findings || []).filter(
+        (finding) => !isMotionRuntimeUnavailableFinding(finding),
+      )
+      const lintErrors = lintFindings.filter((finding) => finding.severity === 'error')
       const craftFindings = frameFindings.filter(
         (finding) => finding.severity === 'error' && MOTION_FRAME_BLOCK_CODES.has(finding.code),
       )
+      const lintPassed = !lintErrors.length
+      const passed = lintPassed && !craftFindings.length
       shot.review = {
         checkedAt: report.checkedAt,
-        errorCount: report.summary.errorCount + (frameReport?.summary.errorCount || 0),
-        warningCount: report.summary.warningCount + (frameReport?.summary.warningCount || 0),
-        findings: report.summary.findings + frameFindings.length,
-        ok: report.passed && !craftFindings.length,
-        error: frameReport
-          ? craftFindings.length
-            ? `未通过成片规范：${craftFindings.map((finding) => finding.message).join('；')}`
-            : undefined
-          : '画面帧抓取失败，本轮只做了代码层复查。',
+        errorCount:
+          lintErrors.length +
+          frameFindings.filter((finding) => finding.severity === 'error').length,
+        warningCount:
+          lintFindings.filter((finding) => finding.severity === 'warning').length +
+          frameFindings.filter((finding) => finding.severity === 'warning').length,
+        findings: lintFindings.filter((finding) => finding.severity !== 'info').length + frameFindings.length,
+        ok: passed,
+        error: craftFindings.length
+          ? `未通过成片规范：${craftFindings.map((finding) => finding.message).join('；')}`
+          : !frameReport
+            ? `画面帧抓取失败，本轮只做了代码层复查。${frameError ? `（${frameError}）` : ''}`
+            : undefined,
       }
-      const lintErrors = report.findings
-        .filter((finding) => finding.severity === 'error')
+      const lintLines = lintErrors
         .slice(0, 10)
         .map((finding) => `- [${finding.code}] ${finding.message}${finding.selector ? `（${finding.selector}）` : ''}`)
-      if (!lintErrors.length && !craftFindings.length) return { ok: true }
+      if (!lintLines.length && !craftFindings.length) return { ok: true }
       if (round === maxRounds - 1) {
         return {
           ok: false,
           reason: craftFindings.length
             ? `未通过成片规范：${craftFindings.map((finding) => finding.message).join('；')}`
-            : `未通过代码层复查：${lintErrors.map((line) => line.replace(/^- /, '')).join('；')}`,
+            : `未通过代码层复查：${lintLines.map((line) => line.replace(/^- /, '')).join('；')}`,
         }
       }
       const blocks: string[] = []
       if (craftFindings.length) blocks.push(motionFrameFixPrompt(shot.id, craftFindings))
-      if (lintErrors.length) {
+      if (lintLines.length) {
         blocks.push(
-          `复查 ${shot.id} 时发现 error 级问题，请只修正下面这些元素，保留本轮之前的全部修改，不要重做整份工程：\n${lintErrors.join('\n')}`,
+          `复查 ${shot.id} 时发现 error 级问题，请只修正下面这些元素，保留本轮之前的全部修改，不要重做整份工程：\n${lintLines.join('\n')}`,
         )
       }
       await sendMessage(
@@ -2345,23 +2384,17 @@ export const useAgentStore = defineStore('agent', () => {
               // 修不达标就如实标记失败并写清原因，不把空白开场的镜头当成功交付。
               shot.status = 'failed'
               shot.error = review.reason || '未通过成片规范复查。'
-              if (assistant) syncProductionPlan(assistant, production)
-              syncProductionPlan(
-                conversation.messages.find((message) => message.id === production.messageId) || assistant!,
-                production,
-              )
-              persistNow()
-              continue
+            } else {
+              shot.status = 'succeeded'
+              const projects = useEditProjectStore()
+              shot.clipUrl = source && conversation.projectId
+                ? projects.getProject(conversation.projectId)?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === shot.clipId)?.url
+                : undefined
+              if (shot.supersededClipId && shot.supersededClipId !== shot.clipId && conversation.projectId) {
+                projects.removeClip(conversation.projectId, shot.supersededClipId)
+              }
+              shot.supersededClipId = undefined
             }
-            shot.status = 'succeeded'
-            const projects = useEditProjectStore()
-            shot.clipUrl = source && conversation.projectId
-              ? projects.getProject(conversation.projectId)?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === shot.clipId)?.url
-              : undefined
-            if (shot.supersededClipId && shot.supersededClipId !== shot.clipId && conversation.projectId) {
-              projects.removeClip(conversation.projectId, shot.supersededClipId)
-            }
-            shot.supersededClipId = undefined
           }
         } else {
           shot.status = 'failed'
@@ -2373,6 +2406,9 @@ export const useAgentStore = defineStore('agent', () => {
           production,
         )
         persistNow()
+        // 严格按故事顺序执行：当前镜未成功就立即停在这里，
+        // 不跳到 S02/S03，避免缺镜继续生成、产出断档成片。
+        if (shot.status !== 'succeeded') break
       }
       if (pauseIfCancelled()) return
       const failed = production.shots.filter((shot) => shot.status !== 'succeeded')
@@ -2380,10 +2416,18 @@ export const useAgentStore = defineStore('agent', () => {
       if (!failed.length) applyAnimationTransitions(conversation, production)
       const assistant = [...conversation.messages].reverse().find((message) => message.role === 'assistant')
       if (assistant) {
+        const failedShot = failed[0]
+        const notStarted = failedShot
+          ? production.shots
+              .slice(production.shots.indexOf(failedShot) + 1)
+              .filter((shot) => shot.status === 'pending')
+              .map((shot) => shot.id)
+          : []
         assistant.content = `${assistant.content.trim()}\n\n${failed.length
-          ? `动画制作单已完成 ${production.shots.length - failed.length}/${production.shots.length} 镜；${failed.map((shot) => shot.id).join('、')} 未完成，已成功镜头保留。`
+          ? `动画制作单停在 ${failedShot.id}：${failedShot.error || `${failedShot.id} 未完成`}。${notStarted.length ? `${notStarted.join('、')} 尚未启动；` : ''}已完成镜头保留，续跑会从 ${failedShot.id} 继续。`
           : `${production.shots.length} 个镜头已分别生成独立工程与片段，并按 ${production.shots.map((shot) => shot.id).join(' → ')} 顺序拼接，已添加转场。`}`.trim()
         if (!failed.length) assistant.status = 'done'
+        syncProductionPlan(assistant, production)
       }
       persistNow()
     } catch (error: any) {

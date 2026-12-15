@@ -35,6 +35,32 @@ if (!fs.existsSync(path.join(root, 'node_modules', 'gsap', 'dist', 'gsap.min.js'
   fail('缺少 node_modules/gsap，动效工程会无法离线预览，请先执行 npm install。')
 }
 
+/**
+ * 动效引擎 check / snapshot / render 运行时会动态 import esbuild 转译脚本。
+ * 它必须随安装包一起分发（package.json build.files 不得排除 esbuild / @esbuild），
+ * 否则装好的 App 能打开工程却无法复查、抓帧和出片。这里在打包前直接验证。
+ */
+function verifyEsbuildForPackaging() {
+  const hyperframesPkg = path.join(root, 'node_modules', 'hyperframes', 'package.json')
+  try {
+    const hyperframesRequire = createRequire(hyperframesPkg)
+    const entry = hyperframesRequire.resolve('esbuild')
+    if (!fs.existsSync(entry)) throw new Error(`esbuild 入口不存在：${entry}`)
+    const platformKey = `${process.platform}-${process.arch}`
+    const packageName = `@esbuild/${platformKey}`
+    const esbuildRequire = createRequire(entry)
+    const platformPkg = esbuildRequire.resolve(`${packageName}/package.json`)
+    const binaryName = process.platform === 'win32' ? 'esbuild.exe' : 'esbuild'
+    const binary = path.join(path.dirname(platformPkg), 'bin', binaryName)
+    if (!fs.existsSync(binary)) throw new Error(`缺少平台二进制 ${packageName}：${binary}`)
+    return { entry, binary }
+  } catch (error) {
+    fail(`动效引擎缺少 esbuild 运行时依赖：${error?.message || error}。请先执行 npm install，并确认打包配置没有排除 node_modules/esbuild 与 node_modules/@esbuild。`)
+  }
+}
+const esbuild = verifyEsbuildForPackaging()
+console.log(`[prepare-runtime] 动效引擎依赖已就绪：${esbuild.entry}`)
+
 /** 调官方 CLI 解析/安装浏览器，避免和 CLI 自己锁定的版本脱节。 */
 function resolveBrowser() {
   const fromEnv = String(process.env.STEPFRAME_CHROME_DIR || '').trim()
