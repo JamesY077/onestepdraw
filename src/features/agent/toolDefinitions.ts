@@ -159,7 +159,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'prepare_storyboard',
-      description: '制作完整分镜脚本并准备逐镜参考图。动画由宿主本地代码绘图，AIGC 由宿主复用用户媒体或调用图片模型；不生成正式视频，也不创建动效工程。',
+      description: '制作完整分镜脚本并准备逐镜参考图。动画由宿主本地代码绘图，AIGC 由宿主复用用户媒体或调用图片模型；不生成正式视频，也不创建动效工程。宿主会按用户本轮明确指定的引擎记录逐镜引擎（支持单镜覆盖当前模式），确认后按逐镜引擎分别执行。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -564,9 +564,11 @@ const AIGC_TOOL_NAMES = new Set(['generate_image', 'generate_video', 'generate_s
 export function agentToolsForMode(
   mode: ConversationMode,
   creativeEngine: CreativeEngineMode = 'aigc',
+  preferredEngine?: CreativeEngineMode,
 ): AgentToolDefinition[] {
   if (mode === 'chat') return AGENT_CHAT_NATIVE_TOOLS
-  const preferred = creativeEngine === 'animation'
+  const effectiveEngine = preferredEngine || creativeEngine
+  const preferred = effectiveEngine === 'animation'
     ? (name: string) => !AIGC_TOOL_NAMES.has(name) && name !== 'open_3d'
     : (name: string) => !MOTION_TOOL_NAMES.has(name)
   return [...AGENT_NATIVE_TOOLS].sort((a, b) => {

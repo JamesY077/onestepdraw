@@ -16,7 +16,7 @@
         <span>{{ shots.length }} 个镜头</span>
         <span>{{ totalDuration }} 秒</span>
         <span>{{ storyboard.aspectRatio }}</span>
-        <span>{{ storyboard.engine === 'animation' ? '代码分镜 · 动效引擎' : '图片模型分镜 · AIGC' }}</span>
+        <span>{{ engineSummary }}</span>
       </div>
 
       <div class="storyboard-shots">
@@ -24,6 +24,7 @@
           <header class="shot-head">
             <span class="shot-number">{{ String(index + 1).padStart(2, '0') }}</span>
             <strong>{{ shot.id }}</strong>
+            <span class="shot-engine-badge" :class="`is-${shotEngine(shot)}`">{{ shotEngineLabel(shot) }}</span>
             <span v-if="shot.status" class="shot-production-status" :class="`is-${shot.status}`">
               {{ shotStatusLabel(shot.status) }}
             </span>
@@ -109,7 +110,10 @@
       <footer class="storyboard-footer">
         <div>
           <strong>{{ storyboard.status === 'draft' ? '逐镜确认画面与脚本，再执行整片' : '分镜已锁定为本次执行依据' }}</strong>
-          <p v-if="storyboard.status === 'draft' && storyboard.engine === 'animation'">
+          <p v-if="storyboard.status === 'draft' && shotMix.isMixed">
+            当前是混合引擎分镜：{{ shotMix.animation }} 镜走本地代码动画，{{ shotMix.aigc }} 镜走 AIGC 视频生成；总确认后按逐镜引擎分别执行。
+          </p>
+          <p v-else-if="storyboard.status === 'draft' && shotMix.animation">
             参考图由本地代码绘制，不创建正式工程；总确认后直接逐镜生成 动效引擎 动画。
           </p>
           <p v-else-if="storyboard.status === 'draft'">
@@ -120,10 +124,10 @@
         <button
           v-if="storyboard.status === 'draft'"
           type="button"
-          :disabled="busy || storyboard.engine !== engine || !allReferencesReady"
+          :disabled="busy || !allReferencesReady"
           @click="$emit('confirm')"
         >
-          {{ storyboard.engine !== engine ? '请先切回对应引擎' : busy ? '正在准备…' : allReferencesReady ? (storyboard.engine === 'animation' ? '确认并生成动画' : '确认并生成视频') : `还有 ${shots.length - readyCount} 镜未就绪` }}
+          {{ busy ? '正在准备…' : allReferencesReady ? confirmLabel : `还有 ${shots.length - readyCount} 镜未就绪` }}
         </button>
         <button
           v-else-if="resumable"
@@ -192,6 +196,27 @@ const shots = computed<StoryboardPanelShot[]>(() => {
   return props.storyboard.shots
 })
 const totalDuration = computed(() => shots.value.reduce((sum, shot) => sum + shot.duration, 0))
+const shotEngine = (shot: AgentStoryboardDraftShot): CreativeEngineMode =>
+  shot.engine || props.storyboard?.engine || 'aigc'
+const shotEngineLabel = (shot: AgentStoryboardDraftShot) =>
+  shotEngine(shot) === 'animation' ? '动画' : 'AIGC'
+const shotMix = computed(() => {
+  const list = shots.value
+  const animation = list.filter((shot) => shotEngine(shot) === 'animation').length
+  return { animation, aigc: list.length - animation, isMixed: animation > 0 && animation < list.length }
+})
+const engineSummary = computed(() => {
+  if (shotMix.value.isMixed) {
+    return `混合引擎 · 动画 ${shotMix.value.animation} 镜 · AIGC ${shotMix.value.aigc} 镜`
+  }
+  const only = shotMix.value.animation ? '动画' : 'AIGC'
+  const source = shotMix.value.animation ? '代码分镜 · 动效引擎' : '图片模型分镜 · AIGC'
+  return `${source}（全部 ${shots.value.length} 镜走${only}）`
+})
+const confirmLabel = computed(() => {
+  if (shotMix.value.isMixed) return `确认并生成混合引擎（${shots.value.length} 镜）`
+  return shotMix.value.animation ? '确认并生成动画' : '确认并生成视频'
+})
 const readyCount = computed(() => shots.value.filter((shot) => shot.referenceStatus === 'ready' && (shot.referenceImage || shot.referenceVideo)).length)
 const allReferencesReady = computed(() => storyboardReferencesReady(props.storyboard))
 
@@ -245,6 +270,9 @@ function regenerate(shotId: string) {
 .shot-head { display: flex; align-items: center; gap: 7px; min-height: 26px; color: var(--sf-ink-3); font-size: 10px; }
 .shot-head strong { color: var(--sf-terra-strong); font-size: 11px; }
 .shot-number { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 6px; background: var(--sf-surface); color: var(--sf-ink-2); font-family: var(--sf-font-mono); }
+.shot-engine-badge { padding: 2px 5px; border-radius: 4px; font-size: 8px; }
+.shot-engine-badge.is-animation { background: #f0e7db; color: #7c5831; }
+.shot-engine-badge.is-aigc { background: #e6eef2; color: #356074; }
 .shot-reference-status, .shot-production-status { margin-left: auto; font-size: 9px; }
 .shot-reference-status.is-ready, .shot-production-status.is-succeeded { color: #337247; }
 .shot-reference-status.is-running, .shot-production-status.is-running { color: #9a5a12; }

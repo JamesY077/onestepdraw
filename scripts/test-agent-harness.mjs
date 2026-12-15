@@ -2088,6 +2088,247 @@ try {
   assert.deepEqual(stopOnFirstConversation.production.shots.map((shot) => shot.status), ['succeeded', 'succeeded'])
   assert.deepEqual(stopOnFirstConversation.production.shots.map((shot) => shot.attempt), [2, 1])
 
+  // 显式引擎指令解析：单镜指定 AIGC/动画优先于当前模式，且不误伤其他镜头。
+  const { engineIntentForMessage } = await server.ssrLoadModule('/src/features/agent/engineIntent.ts')
+  const singleAigcIntent = engineIntentForMessage('S06 现在用 AIGC 模式生成')
+  assert.equal(singleAigcIntent.explicit, true)
+  assert.equal(singleAigcIntent.shotEngines.S06, 'aigc')
+  assert.equal(singleAigcIntent.globalEngine, undefined)
+  assert.equal(singleAigcIntent.preferredEngine, 'aigc')
+  const mixedIntent = engineIntentForMessage('S06 用 AIGC 模式生成，其余镜头保持动画')
+  assert.equal(mixedIntent.shotEngines.S06, 'aigc')
+  assert.equal(mixedIntent.globalEngine, 'animation')
+  assert.equal(mixedIntent.preferredEngine, undefined)
+  const changedMindIntent = engineIntentForMessage('S06 不要用动画，改用 AIGC 生成')
+  assert.equal(changedMindIntent.shotEngines.S06, 'aigc')
+  assert.equal(changedMindIntent.globalEngine, undefined, '改口句仍应绑定到前面点名的镜号')
+
+  const waitForConversationProduction = async (conversation, statuses = ['done']) => {
+    for (let index = 0; index < 3000; index += 1) {
+      if (statuses.includes(conversation.production?.status) && !store.isStreaming) return
+      await sleepFor(4)
+    }
+    assert.fail(JSON.stringify({ production: conversation.production, messages: conversation.messages.slice(-3) }))
+  }
+
+  // 动画模式里明确点名 S06 用 AIGC：只把 S06 切到 AIGC 视频生成，S01 保留原动画工程；
+  // 模型只返回 S06 时宿主必须保留其余镜头，确认后原位把 S06 动效片段替换成 AIGC 视频。
+  const mixedConversation = store.createConversation()
+  mixedConversation.mode = 'create'
+  mixedConversation.creativeEngine = 'animation'
+  mixedConversation.projectId = projects.createProject('混合引擎单镜 AIGC').id
+  const mixedConversationId = mixedConversation.id
+  const mixedTitle = '混合引擎两镜'
+  const mixedBrief = '动画模式默认两镜，S06 被明确点名改用 AIGC。'
+  const mixedContinuity = '两镜保持同一品牌背景。'
+  queuedResponses.push(
+    {
+      name: 'prepare_storyboard',
+      args: {
+        title: mixedTitle, brief: mixedBrief, continuity: mixedContinuity,
+        storyboard_text: 'S01 动画开场\nS06 动画收尾', aspect_ratio: '16:9', resolution: '768P', delivery: 'full',
+        shots: [
+          { id: 'S01', prompt: 'S01 动画标题从中心进入。', duration: 4 },
+          { id: 'S06', prompt: 'S06 动画品牌落版。', duration: 4 },
+        ],
+      },
+    },
+    { content: '两镜动画分镜已准备。', toolCalls: [] },
+  )
+  await store.sendMessage('制作两镜动画教程', { conversationId: mixedConversationId })
+  assert.equal(mixedConversation.storyboard?.engine, 'animation')
+  assert.deepEqual(mixedConversation.storyboard.shots.map((shot) => [shot.id, shot.engine || mixedConversation.storyboard.engine]), [['S01', 'animation'], ['S06', 'animation']])
+  assert.ok(mixedConversation.storyboard.shots.every((shot) => shot.referenceSource === 'code'))
+  const mixedInitialCreates = motionCreateRequests.length
+  queuedResponses.push(
+    { name: 'create_motion_project', args: { name: '混合初始 S01', at: 0, duration: 4 } },
+    { name: 'write_motion_project', args: { motionId: `motion_mock_${mixedInitialCreates + 1}`, source: motionSource('S01', false) } },
+    { content: 'S01 动画已完成。', toolCalls: [] },
+    { name: 'create_motion_project', args: { name: '混合初始 S06', at: 4, duration: 4 } },
+    { name: 'write_motion_project', args: { motionId: `motion_mock_${mixedInitialCreates + 2}`, source: motionSource('S06', false) } },
+    { content: 'S06 动画已完成。', toolCalls: [] },
+  )
+  confirmStoryboardDraft('animation')
+  await waitForConversationProduction(mixedConversation)
+  assert.equal(mixedConversation.production.shots.length, 2)
+  const oldMixedS06 = mixedConversation.production.shots.find((shot) => shot.id === 'S06')
+  const oldMixedS06ClipId = oldMixedS06.clipId
+  const oldMixedS06MotionId = oldMixedS06.motionId
+  const oldMixedS06ClipUrl = oldMixedS06.clipUrl
+  assert.ok(oldMixedS06ClipId && oldMixedS06MotionId)
+
+  const motionCreatesBeforeSingleAigc = motionCreateRequests.length
+  const videoCreatesBeforeSingleAigc = videoCreateRequests.length
+  const requestBeforeSingleAigc = modelRequests.length
+  queuedResponses.push(
+    {
+      name: 'prepare_storyboard',
+      args: {
+        title: mixedTitle, brief: mixedBrief, continuity: mixedContinuity,
+        storyboard_text: 'S06 改用 AIGC 生成', aspect_ratio: '16:9', resolution: '768P', delivery: 'full',
+        shots: [{ id: 'S06', prompt: 'S06 用 AIGC 重新生成品牌落版特写。', duration: 4 }],
+      },
+    },
+    { content: '已把 S06 改为 AIGC 分镜。', toolCalls: [] },
+  )
+  await store.sendMessage('S06 现在用 AIGC 模式生成', { conversationId: mixedConversationId, automation: 'default' })
+  const singleAigcRequest = modelRequests[requestBeforeSingleAigc]
+  assert.ok(
+    singleAigcRequest.messages.some((message) => message.role === 'system' &&
+      String(message.content).includes('本轮明确引擎指令') && String(message.content).includes('S06=AIGC')),
+    '本轮显式引擎指令必须注入模型上下文',
+  )
+  const singleAigcTools = singleAigcRequest.tools.map((tool) => tool.function.name)
+  assert.ok(
+    singleAigcTools.indexOf('generate_video') < singleAigcTools.indexOf('create_motion_project'),
+    '明确点名 AIGC 的单轮应把 AIGC 工具排在动画工程前',
+  )
+  assert.deepEqual(
+    mixedConversation.storyboard.shots.map((shot) => [shot.id, shot.engine || mixedConversation.storyboard.engine]),
+    [['S01', 'animation'], ['S06', 'aigc']],
+    '模型只返回 S06 时也必须保留 S01，并为 S06 记录 AIGC 引擎',
+  )
+  assert.equal(mixedConversation.storyboard.engine, 'animation', '混合分镜保留原默认引擎，逐镜记录覆盖')
+  assert.equal(mixedConversation.storyboard.shots[0].referenceSource, 'code', '未点名镜头保留原动画参考图')
+  assert.notEqual(mixedConversation.storyboard.shots[1].referenceSource, 'code', '被点名 AIGC 的 S06 必须改用图片模型参考图')
+  assert.equal(videoCreateRequests.length, videoCreatesBeforeSingleAigc, '确认前不得创建视频任务')
+  confirmStoryboardDraft('animation')
+  await waitForConversationProduction(mixedConversation)
+  assert.equal(motionCreateRequests.length, motionCreatesBeforeSingleAigc, 'S06 改 AIGC 后绝不能新建动画工程')
+  assert.equal(videoCreateRequests.length, videoCreatesBeforeSingleAigc + 1, '只有 S06 进入 AIGC 视频生成')
+  assert.equal(videoCreateRequests.at(-1).shot, 'S06')
+  const mixedS01 = mixedConversation.production.shots.find((shot) => shot.id === 'S01')
+  const mixedS06 = mixedConversation.production.shots.find((shot) => shot.id === 'S06')
+  assert.equal(mixedS01.engine, 'animation')
+  assert.equal(mixedS01.status, 'succeeded')
+  assert.ok(mixedS01.motionId)
+  assert.equal(mixedS06.engine, 'aigc')
+  assert.equal(mixedS06.status, 'succeeded')
+  assert.equal(mixedS06.motionId, undefined, 'S06 最终交付必须脱离动画工程')
+  assert.ok(mixedS06.generationId)
+  assert.equal(mixedS06.clipId, oldMixedS06ClipId, 'AIGC 结果必须原位替换 S06 旧动效片段')
+  assert.notEqual(mixedS06.clipUrl, oldMixedS06ClipUrl)
+  const mixedProjectAfter = projects.getProject(mixedConversation.projectId)
+  const mixedClipsAfter = mixedProjectAfter.tracks.flatMap((track) => track.clips)
+  const replacedS06Clip = mixedClipsAfter.find((clip) => clip.id === oldMixedS06ClipId)
+  assert.equal(replacedS06Clip?.kind, 'video', '旧动效片段应原地转成 AIGC 视频片段')
+  assert.equal(replacedS06Clip?.motionId, undefined, '转成 AIGC 视频后不得继续挂旧动画工程来源')
+  assert.equal(replacedS06Clip?.url, mixedS06.clipUrl)
+  assert.equal(mixedClipsAfter.filter((clip) => clip.motionId === oldMixedS06MotionId).length, 0)
+
+  // 动画模式下直接 generate_video（模型没写 scene_id）也必须归到被点名的 S02，
+  // 并把既有动效片段原位替换为 AIGC 视频，而不是另起一段游离素材。
+  const directAigcConversation = stopOnFirstConversation
+  const directOldS02 = directAigcConversation.production.shots.find((shot) => shot.id === 'S02')
+  const directOldS02ClipId = directOldS02.clipId
+  const directOldS02MotionId = directOldS02.motionId
+  assert.ok(directOldS02ClipId && directOldS02MotionId)
+  const directMotionCreatesBefore = motionCreateRequests.length
+  const directVideoCreatesBefore = videoCreateRequests.length
+  queuedResponses.push(
+    { name: 'generate_video', args: { prompt: 'S02 改用 AIGC 生成产品特写画面', duration: 4 } },
+    { content: 'S02 已按 AIGC 生成。', toolCalls: [] },
+  )
+  await store.sendMessage('S02 现在用 AIGC 模式生成', { conversationId: directAigcConversation.id, automation: 'default' })
+  for (let index = 0; index < 3000; index += 1) {
+    const target = directAigcConversation.production?.shots.find((shot) => shot.id === 'S02')
+    if (target?.engine === 'aigc' && target.status === 'succeeded' && target.clipUrl !== directOldS02ClipId) break
+    await sleepFor(4)
+  }
+  const directS02 = directAigcConversation.production.shots.find((shot) => shot.id === 'S02')
+  const directS01 = directAigcConversation.production.shots.find((shot) => shot.id === 'S01')
+  assert.equal(directS02.engine, 'aigc')
+  assert.equal(directS02.status, 'succeeded')
+  assert.equal(directS02.motionId, undefined)
+  assert.ok(directS02.generationId)
+  assert.equal(directS02.clipId, directOldS02ClipId)
+  assert.equal(motionCreateRequests.length, directMotionCreatesBefore, '直接 AIGC 不得再建动画工程')
+  assert.equal(videoCreateRequests.length, directVideoCreatesBefore + 1)
+  assert.equal(videoCreateRequests.at(-1).shot, 'S02', '未写 scene_id 时宿主应自动归到被点名的 S02')
+  assert.equal(directS01.engine, 'animation')
+  assert.equal(directS01.motionId, directS01.motionId)
+  const directProjectAfter = projects.getProject(directAigcConversation.projectId)
+  const directS02Clip = directProjectAfter.tracks.flatMap((track) => track.clips)
+    .find((clip) => clip.id === directOldS02ClipId)
+  assert.equal(directS02Clip?.kind, 'video')
+  assert.equal(directS02Clip?.motionId, undefined)
+  assert.equal(directAigcConversation.storyboard.shots.find((shot) => shot.id === 'S02').engine, 'aigc')
+  assert.equal(directAigcConversation.storyboard.shots.find((shot) => shot.id === 'S01').engine, 'animation')
+
+  // 用户明确要求 S06 走 AIGC 时，模型若偷跑 create_motion_project 必须被宿主硬拦截。
+  const gateConversation = store.createConversation()
+  gateConversation.mode = 'create'
+  gateConversation.creativeEngine = 'animation'
+  gateConversation.projectId = projects.createProject('显式 AIGC 拦截动画工程').id
+  const gateCreatesBefore = motionCreateRequests.length
+  queuedResponses.push(
+    { name: 'create_motion_project', args: { name: 'S06 偷跑的动画工程', at: 0, duration: 4 } },
+    { content: '已停止动画工程，按要求只走 AIGC。', toolCalls: [] },
+  )
+  await store.sendMessage('S06 用 AIGC 模式生成', { conversationId: gateConversation.id, automation: 'default' })
+  assert.equal(motionCreateRequests.length, gateCreatesBefore, '显式 AIGC 镜头不得被动画工程偷换')
+  assert.match(
+    gateConversation.messages.at(-1).run.activities[0].summary,
+    /不能改用动画工程/,
+  )
+
+  // AIGC 模式里点名 S06 用动画：S06 走动画工程，S01 保持 AIGC 视频生成。
+  const crossModeConversation = store.createConversation()
+  crossModeConversation.mode = 'create'
+  crossModeConversation.creativeEngine = 'aigc'
+  crossModeConversation.projectId = projects.createProject('混合引擎单镜动画').id
+  const crossModeConversationId = crossModeConversation.id
+  const crossRequestBefore = modelRequests.length
+  const videoCreatesBeforeCross = videoCreateRequests.length
+  queuedResponses.push(
+    {
+      name: 'prepare_storyboard',
+      args: {
+        title: '跨模式混合两镜', brief: 'AIGC 默认，S06 被点名改用动画。', continuity: '同一品牌场景。',
+        storyboard_text: 'S01 AIGC 开场\nS06 动画落版', aspect_ratio: '16:9', resolution: '768P', delivery: 'full',
+        shots: [
+          { id: 'S01', prompt: 'S01 AIGC 生成品牌开场标题。', duration: 4 },
+          { id: 'S06', prompt: 'S06 动画落版标题逐字出现。', duration: 4 },
+        ],
+      },
+    },
+    { content: '跨模式分镜已准备。', toolCalls: [] },
+  )
+  await store.sendMessage('S06 用动画模式生成，其余镜头用 AIGC', { conversationId: crossModeConversationId })
+  const crossRequest = modelRequests[crossRequestBefore]
+  assert.ok(
+    crossRequest.messages.some((message) => message.role === 'system' &&
+      String(message.content).includes('S06=动画工程')),
+    '点名动画的单镜指令必须注入模型上下文',
+  )
+  assert.equal(crossModeConversation.storyboard.engine, 'aigc')
+  assert.deepEqual(
+    crossModeConversation.storyboard.shots.map((shot) => [shot.id, shot.engine]),
+    [['S01', 'aigc'], ['S06', 'animation']],
+  )
+  assert.equal(crossModeConversation.storyboard.shots[1].referenceSource, 'code', 'S06 动画镜头用本地代码分镜图')
+  assert.notEqual(crossModeConversation.storyboard.shots[0].referenceSource, 'code', 'S01 仍走 AIGC 参考图')
+  const crossCreatesBefore = motionCreateRequests.length
+  queuedResponses.push(
+    { name: 'create_motion_project', args: { name: '跨模式 S06', at: 4, duration: 4 } },
+    { name: 'write_motion_project', args: { motionId: `motion_mock_${crossCreatesBefore + 1}`, source: motionSource('S06', false) } },
+    { content: 'S06 动画已完成。', toolCalls: [] },
+  )
+  confirmStoryboardDraft('aigc')
+  await waitForConversationProduction(crossModeConversation)
+  assert.equal(videoCreateRequests.length, videoCreatesBeforeCross + 1, '只有 S01 走 AIGC 视频生成')
+  assert.equal(videoCreateRequests.at(-1).shot, 'S01')
+  assert.equal(motionCreateRequests.length, crossCreatesBefore + 1, '只有被点名的 S06 建动画工程')
+  const crossS01 = crossModeConversation.production.shots.find((shot) => shot.id === 'S01')
+  const crossS06 = crossModeConversation.production.shots.find((shot) => shot.id === 'S06')
+  assert.equal(crossS01.engine, 'aigc')
+  assert.equal(crossS01.status, 'succeeded')
+  assert.ok(crossS01.generationId)
+  assert.equal(crossS06.engine, 'animation')
+  assert.equal(crossS06.status, 'succeeded')
+  assert.ok(crossS06.motionId)
+  assert.equal(crossS06.generationId, undefined)
+
   // @ 引用：多个引用同句共存；@模板10 不能被 @模板1 前缀截断。
   const mentionSegments = splitMentionSegments(
     '用 @模板10 做开场，再用 @模板1 收尾。',

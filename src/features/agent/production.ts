@@ -33,7 +33,7 @@ export interface StoryboardToolInput {
   aspectRatio: string
   resolution: string
   delivery: AgentStoryboardDelivery
-  shots: Array<Pick<AgentStoryboardShot, 'id' | 'prompt' | 'duration'> & { referenceSvg?: string }>
+  shots: Array<Pick<AgentStoryboardShot, 'id' | 'prompt' | 'duration' | 'engine'> & { referenceSvg?: string }>
 }
 
 function requiredText(value: unknown, label: string, maxLength: number): string {
@@ -64,11 +64,15 @@ export function normalizeStoryboardToolInput(value: unknown): StoryboardToolInpu
     if (!Number.isInteger(duration) || duration < 4 || duration > 15) {
       throw new Error(`${id} 的时长必须是 4-15 秒整数。`)
     }
+    const engine = item?.engine === 'animation' || item?.engine === 'aigc'
+      ? item.engine as 'animation' | 'aigc'
+      : undefined
     return {
       id,
       prompt: requiredText(item?.prompt, `${id} 提示词`, 6000),
       referenceSvg: String(item?.reference_svg || '').trim().slice(0, 24000) || undefined,
       duration,
+      ...(engine ? { engine } : {}),
     }
   })
   const delivery = ['full', 'preview', 'batch'].includes(raw.delivery)
@@ -164,7 +168,7 @@ export function productionPendingShots(production: AgentProduction): AgentStoryb
 
 export function describeStoryboardPlan(plan?: AgentStoryboardPlan): string {
   if (!plan) return ''
-  const shots = plan.shots.map((shot) => `${shot.id} ${shot.duration}s · 参考${shot.referenceStatus === 'ready' ? '已就绪' : shot.referenceStatus === 'running' ? '生成中' : shot.referenceStatus === 'failed' ? '失败' : '待重做'}${shot.referenceName ? ` · ${shot.referenceName}` : ''}\n${shot.prompt}`).join('\n')
+  const shots = plan.shots.map((shot) => `${shot.id}${shot.engine && shot.engine !== plan.engine ? ` [${shot.engine === 'animation' ? '动画' : 'AIGC'}]` : ''} ${shot.duration}s · 参考${shot.referenceStatus === 'ready' ? '已就绪' : shot.referenceStatus === 'running' ? '生成中' : shot.referenceStatus === 'failed' ? '失败' : '待重做'}${shot.referenceName ? ` · ${shot.referenceName}` : ''}\n${shot.prompt}`).join('\n')
   return `片名：${plan.title}\n状态：${plan.status === 'draft' ? '等待用户确认，禁止生成正式视频或创建动效工程' : '用户已确认'}\n完整需求：${plan.brief}\n连续性锚点：${plan.continuity}\n原始分镜：${plan.storyboardText || '见下方逐镜内容'}\n逐镜草案：\n${shots}`
 }
 
@@ -172,7 +176,7 @@ export function describeStoryboardPlan(plan?: AgentStoryboardPlan): string {
 export function describeProduction(production?: AgentProduction): string {
   if (!production) return ''
   const shots = production.shots.map((shot) =>
-    `${shot.id} [${shot.status}] ${shot.duration}s${shot.attempt ? ` · 第${shot.attempt}次尝试` : ''}${shot.error ? ` · ${shot.error}` : ''}${shot.narration ? `\n旁白：${shot.narration}` : ''}\n${shot.prompt}`,
+    `${shot.id} [${shot.status}]${shot.engine ? ` · ${shot.engine === 'animation' ? '动画' : 'AIGC'}` : ''} ${shot.duration}s${shot.attempt ? ` · 第${shot.attempt}次尝试` : ''}${shot.error ? ` · ${shot.error}` : ''}${shot.narration ? `\n旁白：${shot.narration}` : ''}\n${shot.prompt}`,
   ).join('\n')
   return `片名：${production.title}
 状态：${production.status}；生成方式：${production.delivery}；并发上限：${accountGenerationLimit}；批次大小：${production.batchSize}

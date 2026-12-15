@@ -958,7 +958,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
   function replaceMotionClipWithVideo(
     projectId: string,
     clipId: string,
-    input: { url: string; duration?: number; name?: string },
+    input: { url: string; duration?: number; name?: string; preserveMotionId?: boolean },
   ): boolean {
     const project = getProject(projectId)
     const found = project ? findClip(project, clipId) : null
@@ -977,8 +977,9 @@ export const useEditProjectStore = defineStore('editProject', () => {
     found.clip.kind = 'video'
     found.clip.assetId = asset.id
     found.clip.url = input.url
-    // 保留来源 motionId：再次渲染时仍能找回同一片段并原位替换，不能把来源断掉。
-    found.clip.motionId = found.clip.motionId || motionIdFromRenderUrl(input.url) || undefined
+    // 默认保留来源 motionId，方便再次渲染同一片段；改成 AIGC 成片时由调用方明确断开。
+    if (input.preserveMotionId === false) found.clip.motionId = undefined
+    else found.clip.motionId = found.clip.motionId || motionIdFromRenderUrl(input.url) || undefined
     found.clip.thumbnail = undefined
     found.clip.trimStart = 0
     if (input.duration && input.duration > 0) {

@@ -151,7 +151,7 @@ export interface AgentStoryboardReference {
 }
 
 /** 草案镜头在执行前独立保存参考图/视频；确认后才转换成正式制作单。 */
-export interface AgentStoryboardDraftShot extends Pick<AgentStoryboardShot, 'id' | 'prompt' | 'duration'> {
+export interface AgentStoryboardDraftShot extends Pick<AgentStoryboardShot, 'id' | 'prompt' | 'duration' | 'engine'> {
   referenceImage?: string
   referenceVideo?: string
   referenceStatus: AgentStoryboardReferenceStatus
@@ -283,6 +283,8 @@ export interface AgentStoryboardShot {
   id: string
   prompt: string
   duration: number
+  /** 本镜采用的创作引擎；缺省跟随所在分镜/制作单。单镜显式点名可覆盖整片默认引擎。 */
+  engine?: 'animation' | 'aigc'
   /** 在时间轴上预留的固定起点（秒）；先完成的镜头不会抢占其他镜号的位置。 */
   timelineStart?: number
   /** 已入轨的片段；改稿重生成时原位替换，避免同一镜号留下两段视频。 */

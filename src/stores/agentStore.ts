@@ -26,6 +26,12 @@ import type {
 } from '@/types/agent'
 import { buildAgentSystemPrompt } from '@/features/agent/prompt'
 import {
+  describeEngineTurnDirective,
+  engineForShot,
+  engineIntentForMessage,
+  normalizeShotId,
+} from '@/features/agent/engineIntent'
+import {
   MAX_ATTACHMENTS,
   MAX_MODEL_IMAGES,
   collectAttachmentImages,
@@ -810,8 +816,18 @@ export const useAgentStore = defineStore('agent', () => {
     const planMessage: AgentChatMessage[] = planNote
       ? [{ role: 'system', content: planNote }]
       : []
+    const engineDirective = latestUser
+      ? describeEngineTurnDirective(
+          latestUser.content,
+          conversation.creativeEngine || 'aigc',
+        )
+      : ''
+    const engineDirectiveMessage: AgentChatMessage[] = engineDirective
+      ? [{ role: 'system', content: engineDirective }]
+      : []
     return [
       { role: 'system', content: systemPrompt },
+      ...engineDirectiveMessage,
       ...planMessage,
       ...digestMessage,
       ...history,
@@ -835,9 +851,15 @@ export const useAgentStore = defineStore('agent', () => {
     const latestUser = latestUserMessage(source)
     const animationMode =
       conversation.mode === 'create' && (conversation.creativeEngine || 'aigc') === 'animation'
+    const engineDirective = latestUser
+      ? describeEngineTurnDirective(latestUser.content, conversation.creativeEngine || 'aigc')
+      : ''
     return source.map<LocalAgentMessage>((message) => {
       const clipRoute = message === latestUser ? routeSelectedClips(message.clips) : 'none'
       const protocols: string[] = []
+      if (message === latestUser && engineDirective && conversation.mode === 'create') {
+        protocols.push(`[本轮引擎指令]\n${engineDirective}`)
+      }
       if (clipRoute === 'animation') {
         protocols.push(`[本轮执行协议]\n${buildAnimationEditSystemPrompt(message.clips || [])}`)
       } else if (clipRoute === 'motion') {
@@ -1073,6 +1095,28 @@ export const useAgentStore = defineStore('agent', () => {
     const shot = options.shot
     // 改稿重生成：已有片段存在时原位替换，保留它已经占好的时间轴位置。
     if (shot?.clipId && shot.clipUrl) {
+      // 单镜从动画工程改成 AIGC 成片时，把原动效片段就地转成视频片段，
+      // 避免旧工程片段与新的 AIGC 视频在同一时间点重叠。
+      const existing = projects.getProject(conversation.projectId)?.tracks
+        .flatMap((track) => track.clips)
+        .find((clip) => clip.id === shot.clipId)
+      if (generation.kind === 'video' && existing?.kind === 'motion') {
+        const converted = projects.replaceMotionClipWithVideo(conversation.projectId, shot.clipId, {
+          url,
+          duration: generation.duration,
+          name,
+          preserveMotionId: false,
+        })
+        if (converted) {
+          generation.attachedToProject = true
+          shot.clipUrl = url
+          projects.updateClip(conversation.projectId, shot.clipId, {
+            name,
+            ...(generation.duration ? { duration: generation.duration } : {}),
+          })
+          return
+        }
+      }
       const replaced = projects.replaceClipAsset(
         conversation.projectId,
         shot.clipId,
@@ -1605,7 +1649,41 @@ export const useAgentStore = defineStore('agent', () => {
       if (generation.intent === 'edit' && generation.targetClipId) {
         applyCompletedGeneration(conversation, generation)
       } else {
-        attachGenerationToProject(conversation, generation)
+        const sceneId = normalizeShotId(generation.sceneId)
+        const targetShot = generation.status === 'succeeded' && sceneId
+          ? conversation.production?.shots.find((shot) => shot.id === sceneId)
+          : undefined
+        if (targetShot) {
+          // 对既有制作单里的某一镜显式换用 AIGC：成功结果原位替换该镜片段，
+          // 不能把当年动画工程或旧片段继续当成这一镜的最终交付。
+          attachGenerationToProject(conversation, generation, {
+            at: targetShot.timelineStart,
+            shot: targetShot,
+          })
+          if (generation.attachedToProject) {
+            targetShot.engine = 'aigc'
+            targetShot.status = 'succeeded'
+            targetShot.generationId = generation.id
+            targetShot.attempt = generation.attempt
+            targetShot.error = undefined
+            targetShot.motionId = undefined
+            targetShot.motionWidth = undefined
+            targetShot.motionHeight = undefined
+            targetShot.motionSourceReady = false
+            targetShot.requiredAssetPaths = undefined
+            targetShot.creationSignature = undefined
+            targetShot.review = undefined
+            targetShot.clipUrl = generation.videoUrl || targetShot.clipUrl
+            const storyboardShot = conversation.storyboard?.shots.find((item) => item.id === sceneId)
+            if (storyboardShot) storyboardShot.engine = 'aigc'
+            const productionAssistant = conversation.messages.find((item) => item.id === conversation.production?.messageId)
+            if (productionAssistant && conversation.production) {
+              syncProductionPlan(productionAssistant, conversation.production)
+            }
+          }
+        } else {
+          attachGenerationToProject(conversation, generation)
+        }
         if (aigcBatch) syncAigcBatchOrder(conversation, message, generation.batchId || userTurnId)
       }
     }
@@ -1791,10 +1869,12 @@ export const useAgentStore = defineStore('agent', () => {
 
   function assertVideoStoryboardConfirmed(conversation: AgentConversation) {
     const plan = conversation.storyboard
-    // AIGC 模式仍要求 AIGC 分镜确认；动画模式用户点名 AIGC 补充镜头时，
-    // 已确认的动画分镜也能作为上游依据，不再因为引擎不同被硬拒。
+    // 只要分镜已经总确认即可作为上游依据；引擎不同不再硬拒，
+    // 单镜显式切换引擎时由宿主按该镜记录的引擎分别执行。
+    const planHasAigc = !!plan && (plan.engine === 'aigc' ||
+      plan.shots.some((shot) => (shot.engine || plan.engine) === 'aigc'))
     const confirmed = !!plan && plan.status === 'confirmed' &&
-      (plan.engine === 'aigc' || conversation.creativeEngine === 'animation')
+      (planHasAigc || conversation.creativeEngine === 'animation')
     // 没有草案的旧制作单仍可续跑；新视频任务必须先经过剪辑台确认。
     const legacyProduction = !plan && !!conversation.production
     if (!confirmed && !legacyProduction) {
@@ -1808,6 +1888,8 @@ export const useAgentStore = defineStore('agent', () => {
     previous: AgentStoryboardPlan | undefined,
     plan: AgentStoryboardPlan,
   ) {
+    const engineOfShot = (shot: AgentStoryboardPlan['shots'][number]): CreativeEngineMode =>
+      shot.engine || plan.engine
     const userReferences = storyboardUserReferences(latestUserMessage(conversation.messages) || undefined)
     plan.shots.forEach((shot, index) => {
       const reference = userReferences[index]
@@ -1823,16 +1905,21 @@ export const useAgentStore = defineStore('agent', () => {
       if (shot.referenceStatus !== 'pending') return
     })
 
-    if (plan.engine === 'animation') {
-      plan.shots.forEach((shot, index) => {
-        if (shot.referenceStatus !== 'pending') return
-        shot.referenceImage = createAnimationStoryboardImage(shot, index, plan.aspectRatio)
-        shot.referenceVideo = undefined
-        shot.referenceSource = 'code'
-        shot.referenceName = '本地 SVG 分镜图'
-        shot.referenceStatus = 'ready'
-        shot.referenceError = undefined
-      })
+    // 动画镜头由本地代码绘制参考图；AIGC 镜头才调用图片模型，二者可混排。
+    plan.shots.forEach((shot, index) => {
+      if (engineOfShot(shot) !== 'animation') return
+      if (shot.referenceStatus !== 'pending') return
+      shot.referenceImage = createAnimationStoryboardImage(shot, index, plan.aspectRatio)
+      shot.referenceVideo = undefined
+      shot.referenceSource = 'code'
+      shot.referenceName = '本地 SVG 分镜图'
+      shot.referenceStatus = 'ready'
+      shot.referenceError = undefined
+    })
+    const pending = plan.shots.filter((shot) =>
+      engineOfShot(shot) === 'aigc' && shot.referenceStatus === 'pending',
+    )
+    if (!pending.length) {
       plan.updatedAt = Date.now()
       persistNow()
       return
@@ -1840,12 +1927,12 @@ export const useAgentStore = defineStore('agent', () => {
 
     const sameStory = !!previous && previous.title === plan.title && previous.brief === plan.brief
     const inheritedReference = userReferences.find((reference) => reference.image)?.image ||
-      (sameStory ? previous?.shots.find((shot) => shot.referenceImage)?.referenceImage : undefined)
+      (sameStory ? previous?.shots.find((shot) =>
+        shot.referenceImage && shot.referenceSource !== 'code')?.referenceImage : undefined)
     // 逐镜参考图是后面所有镜头的风格种子，必须先把模板风格约束写进提示词。
     const styleContract = templateStyleContractFor(conversation)
-    const pending = plan.shots.filter((shot) => shot.referenceStatus === 'pending')
     const referenceConcurrency = setAccountGenerationLimit(
-      generationConcurrencyForEngine(plan.engine),
+      generationConcurrencyForEngine('aigc'),
     )
     await runGenerationQueue(pending, async (shot) => {
       shot.referenceStatus = 'running'
@@ -1869,7 +1956,10 @@ export const useAgentStore = defineStore('agent', () => {
         return
       }
       const previousReference = sameStory
-        ? previous?.shots.find((item) => item.id === shot.id)?.referenceImage
+        ? previous?.shots.find((item) =>
+            item.id === shot.id &&
+            (item.engine || previous.engine) === 'aigc' &&
+            item.referenceSource !== 'code')?.referenceImage
         : undefined
       const source = previousReference || inheritedReference
       if (source) {
@@ -1900,24 +1990,73 @@ export const useAgentStore = defineStore('agent', () => {
     if (conversation.production && activeProductionRuns.has(conversation.production.id)) {
       throw new Error('当前整片任务仍在执行，请结束后再制作新的分镜草案。')
     }
-    const engine = conversation.creativeEngine || 'aigc'
-    const previous = conversation.storyboard?.engine === engine ? conversation.storyboard : undefined
+    const latestUser = latestUserMessage(conversation.messages)
+    const intent = engineIntentForMessage(latestUser?.content || '')
+    const defaultEngine = conversation.creativeEngine || 'aigc'
+    const existingPlan = conversation.storyboard
     const revision = storyboardRevisionTargets.get(conversation.id)
-    if (revision && previous && revision.planId === previous.id) {
+    if (revision && existingPlan && revision.planId === existingPlan.id) {
       const changed = input.shots.find((shot) => shot.id === revision.shotId)
       if (!changed) throw new Error(`单镜重做必须保留并返回 ${revision.shotId}。`)
       input = {
         ...input,
-        shots: previous.shots.map((shot) => shot.id === revision.shotId
+        shots: existingPlan.shots.map((shot) => shot.id === revision.shotId
           ? changed
-          : { id: shot.id, prompt: shot.prompt, duration: shot.duration, referenceSvg: shot.referenceSvg }),
+          : {
+              id: shot.id,
+              prompt: shot.prompt,
+              duration: shot.duration,
+              referenceSvg: shot.referenceSvg,
+              ...(shot.engine ? { engine: shot.engine } : {}),
+            }),
       }
+    }
+    // 用户在现有分镜上只点名某个镜号换引擎（如 S06 用 AIGC）时，
+    // 即使模型只返回目标镜，宿主也保留其余镜头，不把整片分镜缩成一镜。
+    if (existingPlan && input.shots.length < existingPlan.shots.length && Object.keys(intent.shotEngines).length) {
+      const inputById = new Map(input.shots.map((shot) => [shot.id, shot]))
+      const merged: typeof input.shots = existingPlan.shots.map((shot) => inputById.get(shot.id) || {
+        id: shot.id,
+        prompt: shot.prompt,
+        duration: shot.duration,
+        referenceSvg: shot.referenceSvg,
+        ...(shot.engine ? { engine: shot.engine } : {}),
+      })
+      for (const shot of input.shots) {
+        if (!existingPlan.shots.some((item) => item.id === shot.id)) merged.push(shot)
+      }
+      input = { ...input, shots: merged }
     }
     storyboardRevisionTargets.delete(conversation.id)
     const now = Date.now()
+    const sameStory = existingPlan?.title === input.title && existingPlan?.brief === input.brief
+    const shots = input.shots.map((shot) => {
+      const old = existingPlan?.shots.find((item) => item.id === shot.id)
+      const fallback = (sameStory && old
+        ? old.engine || existingPlan?.engine
+        : defaultEngine) as CreativeEngineMode
+      const engine = engineForShot(intent, shot.id, fallback)
+      const oldEngine = old?.engine || existingPlan?.engine
+      if (
+        sameStory && old && oldEngine === engine &&
+        existingPlan?.aspectRatio === input.aspectRatio &&
+        old.prompt === shot.prompt &&
+        old.duration === shot.duration &&
+        old.referenceSvg === shot.referenceSvg
+      ) {
+        return { ...shot, ...old, engine, referenceStatus: old.referenceStatus || 'pending' }
+      }
+      return { ...shot, engine, referenceStatus: 'pending' as const }
+    })
+    const engines = new Set(shots.map((shot) => shot.engine || defaultEngine))
+    let planEngine: CreativeEngineMode = defaultEngine
+    if (intent.globalEngine) planEngine = intent.globalEngine
+    else if (engines.size === 1) planEngine = [...engines][0]
+    else if (engines.has(defaultEngine)) planEngine = defaultEngine
+    else if (existingPlan?.engine) planEngine = existingPlan.engine
     const plan = reactive<AgentStoryboardPlan>({
       id: createId(),
-      engine,
+      engine: planEngine,
       title: input.title,
       brief: input.brief,
       continuity: input.continuity,
@@ -1925,14 +2064,7 @@ export const useAgentStore = defineStore('agent', () => {
       aspectRatio: input.aspectRatio,
       resolution: input.resolution,
       delivery: input.delivery,
-      shots: input.shots.map((shot) => {
-        const old = previous?.shots.find((item) => item.id === shot.id)
-        const sameStory = previous?.title === input.title && previous?.brief === input.brief
-        if (sameStory && old && previous?.aspectRatio === input.aspectRatio && old.prompt === shot.prompt && old.duration === shot.duration && old.referenceSvg === shot.referenceSvg) {
-          return { ...shot, ...old, referenceStatus: old.referenceStatus || 'pending' }
-        }
-        return { ...shot, referenceStatus: 'pending' as const }
-      }),
+      shots,
       status: 'draft',
       messageId: assistant.id,
       createdAt: now,
@@ -1948,13 +2080,18 @@ export const useAgentStore = defineStore('agent', () => {
       touchRun(assistant)
     }
     persistNow()
-    await prepareStoryboardReferences(conversation, previous, plan)
+    await prepareStoryboardReferences(conversation, existingPlan, plan)
     const ready = plan.shots.filter((shot) => shot.referenceStatus === 'ready').length
+    const animationCount = plan.shots.filter((shot) => (shot.engine || plan.engine) === 'animation').length
+    const aigcCount = plan.shots.length - animationCount
     return {
       ok: true,
       status: 'confirmation_required',
       storyboardId: plan.id,
       engine: plan.engine,
+      engineSummary: aigcCount && animationCount
+        ? `混合引擎：动画 ${animationCount} 镜 · AIGC ${aigcCount} 镜`
+        : `全部 ${aigcCount ? 'AIGC' : '动画'} ${plan.shots.length} 镜`,
       totalShots: plan.shots.length,
       readyReferences: ready,
       autoConfirm: (conversation.automation || 'default') === 'auto',
@@ -2060,25 +2197,32 @@ export const useAgentStore = defineStore('agent', () => {
   /** 动画也建立宿主制作单：一镜一次 Harness、一个工程、一个时间轴片段。 */
   function startAnimationStoryboardProduction(conversation: AgentConversation, assistant: AgentMessage) {
     const plan = conversation.storyboard
-    if (!plan || plan.engine !== 'animation' || plan.status !== 'confirmed') throw new Error('动画分镜尚未确认。')
+    const hasAnimationShot = !!plan?.shots.some((shot) => (shot.engine || plan.engine) === 'animation')
+    if (!plan || plan.status !== 'confirmed' || !hasAnimationShot) throw new Error('动画分镜尚未确认。')
     if (conversation.production && activeProductionRuns.has(conversation.production.id)) {
       throw new Error('当前动画制作单仍在执行。')
     }
     const projects = useEditProjectStore()
     const project = conversation.projectId ? projects.getProject(conversation.projectId) : null
-    const previous = conversation.production?.engine === 'animation' ? conversation.production : undefined
+    const previous = conversation.production?.engine ? conversation.production : undefined
     const continuing = previous?.title === plan.title && previous.brief === plan.brief
     const timelineStart = continuing
       ? previous.timelineStart ?? projectTimelineEnd(project)
       : projectTimelineEnd(project)
     let cursor = timelineStart
     const now = Date.now()
+    const sameFormat = !!previous &&
+      previous.aspectRatio === plan.aspectRatio &&
+      previous.resolution === plan.resolution
     const shots = plan.shots.map<AgentStoryboardShot>((draft) => {
       const old = continuing ? previous.shots.find((shot) => shot.id === draft.id) : undefined
       const timelineStartForShot = old?.timelineStart ?? cursor
       cursor = Math.max(cursor, timelineStartForShot + draft.duration)
+      const shotEngine = (draft.engine || plan.engine || 'animation') as CreativeEngineMode
+      const oldEngine = (old?.engine || previous?.engine || 'animation') as CreativeEngineMode
       const requiredAssetSources = animationAssetSources(conversation, draft.id)
       const creationSignature = JSON.stringify({
+        engine: shotEngine,
         prompt: draft.prompt,
         duration: draft.duration,
         aspectRatio: plan.aspectRatio,
@@ -2089,14 +2233,22 @@ export const useAgentStore = defineStore('agent', () => {
       const oldClip = old?.clipId
         ? project?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === old.clipId)
         : undefined
+      const sameShot = !!old &&
+        sameFormat &&
+        old.prompt === draft.prompt &&
+        old.duration === draft.duration &&
+        oldEngine === shotEngine
       // 同一分镜签名下，已成功工程直接复用；失败/暂停但已有工程和片段也沿用原工程续跑，
       // 不再每次确认都新建同名工程，避免本地留下重复的 S02/S03 工程。
-      const matchingExisting = !!old && old.creationSignature === creationSignature &&
-        !!old.motionId && !!old.clipId && oldClip?.motionId === old.motionId
+      const matchingExisting = !!old && (shotEngine === 'animation'
+        ? sameShot && old.creationSignature === creationSignature &&
+          !!old.motionId && !!old.clipId && oldClip?.motionId === old.motionId
+        : sameShot && old.status === 'succeeded' && !!old.clipId && !!old.clipUrl)
       const reusable = matchingExisting && old.status === 'succeeded'
       return {
         ...(matchingExisting ? old : {}),
         id: draft.id,
+        engine: shotEngine,
         prompt: draft.prompt,
         duration: draft.duration,
         timelineStart: timelineStartForShot,
@@ -2104,12 +2256,16 @@ export const useAgentStore = defineStore('agent', () => {
         creationSignature,
         ...(matchingExisting ? {} : {
           motionId: undefined,
-          clipId: undefined,
+          motionWidth: undefined,
+          motionHeight: undefined,
           requiredAssetPaths: undefined,
           motionSourceReady: false,
-          supersededClipId: old?.clipId,
+          review: undefined,
+          generationId: undefined,
+          ...(shotEngine === 'aigc' && old?.clipId ? { clipId: old.clipId, clipUrl: old.clipUrl } : {}),
+          ...(shotEngine === 'animation' ? { clipId: undefined, supersededClipId: old?.clipId } : {}),
         }),
-        status: reusable ? 'succeeded' : 'pending',
+        status: reusable ? 'succeeded' : 'pending' as const,
         attempt: matchingExisting ? old.attempt : 0,
         error: undefined,
       }
@@ -2297,6 +2453,64 @@ export const useAgentStore = defineStore('agent', () => {
     return { ok: true }
   }
 
+  /** 混合制作单里被点名 AIGC 的镜头：走视频生成队列，不创建/写回动画工程。 */
+  async function runAigcProductionShot(
+    conversation: AgentConversation,
+    assistant: AgentMessage,
+    production: AgentProduction,
+    shot: AgentStoryboardShot,
+  ) {
+    const call: AgentToolCall = {
+      name: 'generate_video',
+      args: {
+        prompt: shot.prompt,
+        aspect_ratio: production.aspectRatio,
+        resolution: production.resolution,
+        duration: shot.duration,
+      } as Record<string, unknown>,
+    }
+    const generation = buildAgentGeneration(call)
+    if (!generation) throw new Error(`${shot.id} 缺少可执行的 AIGC 生成参数。`)
+    const reference = conversation.storyboard?.shots.find((item) => item.id === shot.id)
+    if (reference?.referenceVideo || reference?.referenceImage) {
+      generation.targetSourceUrl = reference.referenceVideo || reference.referenceImage
+      generation.targetSourceKind = reference.referenceVideo ? 'video' : 'image'
+      generation.targetClipName = reference.referenceName || `${shot.id} 分镜参考`
+      generation.intent = 'edit'
+    }
+    generation.sceneId = shot.id
+    generation.attempt = 0
+    generation.autoRetryCount = 0
+    generation.queued = true
+    shot.generationId = generation.id
+    shot.status = 'running'
+    shot.error = undefined
+    setMessageGeneration(assistant, reactive(generation))
+    persistNow()
+    try {
+      generation.queued = false
+      const result = await runGeneration(conversation, assistant, call, generation, true)
+      shot.status = result?.status === 'succeeded' ? 'succeeded' : 'failed'
+      shot.attempt = result?.attempt
+      shot.error = result?.error
+      if (shot.status === 'succeeded') {
+        shot.motionId = undefined
+        shot.motionWidth = undefined
+        shot.motionHeight = undefined
+        shot.motionSourceReady = false
+        shot.requiredAssetPaths = undefined
+        shot.creationSignature = undefined
+        shot.review = undefined
+        flushStoryboardAttachments(conversation, production)
+      }
+    } catch (error: any) {
+      shot.status = 'failed'
+      shot.error = error?.message || 'AIGC 生成失败，请稍后重试。'
+      generation.status = 'failed'
+      generation.error = shot.error
+    }
+  }
+
   async function runAnimationStoryboardProduction(conversation: AgentConversation, production: AgentProduction) {
     if (activeProductionRuns.has(production.id)) return
     activeProductionRuns.add(production.id)
@@ -2324,7 +2538,21 @@ export const useAgentStore = defineStore('agent', () => {
       const styleContract = templateStyleContractFor(conversation)
       for (const shot of production.shots) {
         if (pauseIfCancelled()) return
-        if (shot.status === 'succeeded' && shot.motionId && shot.clipId) continue
+        const shotEngine = (shot.engine || production.engine || 'animation') as CreativeEngineMode
+        const completed = shot.status === 'succeeded' && !!shot.clipId &&
+          (shotEngine === 'aigc' || !!shot.motionId)
+        if (completed) continue
+        const productionAssistant = conversation.messages.find((message) => message.id === production.messageId) ||
+          [...conversation.messages].reverse().find((message) => message.role === 'assistant')
+        if (!productionAssistant) throw new Error('找不到制作单对应的助手消息。')
+        if (shotEngine === 'aigc') {
+          setAccountGenerationLimit(generationConcurrencyForEngine('aigc'))
+          await runAigcProductionShot(conversation, productionAssistant, production, shot)
+          syncProductionPlan(productionAssistant, production)
+          persistNow()
+          if (shot.status !== 'succeeded') break
+          continue
+        }
         shot.status = 'running'
         shot.error = undefined
         shot.attempt = (shot.attempt || 0) + 1
@@ -2454,12 +2682,14 @@ export const useAgentStore = defineStore('agent', () => {
     const conversation = findConversation(conversationId)
     const plan = conversation?.storyboard
     if (!conversation || !plan || plan.status !== 'draft' || !conversation.projectId) return null
-    const engine = conversation.creativeEngine || 'aigc'
-    if (plan.engine !== engine) return null
+    // 引擎以分镜记录为准；用户显式跨模式（含单镜覆盖）已写进 shots.engine，
+    // 不再因为当前模式不同被硬拦。含动画镜头的混合分镜统一走顺序逐镜队列。
+    const engine = plan.engine
+    const hasAnimationShot = plan.shots.some((shot) => (shot.engine || engine) === 'animation')
     if (!storyboardReferencesReady(plan)) {
       return { engine, status: 'error' as const, error: '请先让每镜参考图就绪；可上传图片/视频或单镜 AI 重做。' }
     }
-    if (engine === 'aigc' && conversation.production && activeProductionRuns.has(conversation.production.id)) return null
+    if (conversation.production && activeProductionRuns.has(conversation.production.id)) return null
     const assistant = conversation.messages.find((message) => message.id === plan.messageId) ||
       [...conversation.messages].reverse().find((message) => message.role === 'assistant')
     if (!assistant) return null
@@ -2467,7 +2697,7 @@ export const useAgentStore = defineStore('agent', () => {
     plan.status = 'confirmed'
     plan.updatedAt = Date.now()
     try {
-      if (engine === 'aigc') {
+      if (engine === 'aigc' && !hasAnimationShot) {
         const result = startStoryboardProduction(conversation, assistant, {
           name: 'generate_storyboard',
           args: {
@@ -2592,19 +2822,23 @@ export const useAgentStore = defineStore('agent', () => {
       : timelineStart
     const shots: AgentStoryboardShot[] = input.shots.map((shot) => {
       const old = isContinuation ? previous!.shots.find((item) => item.id === shot.id) : undefined
-      // 只有提示词、时长、画幅和分辨率全都没变，才复用已成功的镜头。
+      const shotEngine = (shot.engine || 'aigc') as CreativeEngineMode
+      const oldEngine = (old?.engine || previous?.engine || 'aigc') as CreativeEngineMode
+      // 只有提示词、时长、画幅、分辨率与引擎全都没变，才复用已成功的镜头。
       if (
         old?.status === 'succeeded' &&
         old.prompt === shot.prompt &&
         old.duration === shot.duration &&
+        oldEngine === shotEngine &&
         formatUnchanged
       ) {
-        return { ...old, timelineStart: old.timelineStart ?? timelineStart }
+        return { ...old, engine: shotEngine, timelineStart: old.timelineStart ?? timelineStart }
       }
       const shotStart = old?.timelineStart ?? cursor
       if (old?.timelineStart == null) cursor += shot.duration
       return {
         ...shot,
+        engine: shotEngine,
         // 若该镜号之前已经入轨，保留片段引用，重生成时原位替换。
         ...(old?.clipId ? { clipId: old.clipId, clipUrl: old.clipUrl } : {}),
         timelineStart: shotStart,
@@ -3126,6 +3360,71 @@ export const useAgentStore = defineStore('agent', () => {
     if (timeline.allowedToolNames && !timeline.allowedToolNames.has(call.name)) {
       throw new Error(`本轮未开放工具 ${call.name}，已阻止越权调用。`)
     }
+    // 用户本轮明确指定引擎时，宿主硬门禁：被点名 AIGC 的镜头不能偷偷改用
+    // 动画工程/流水线，被点名动画的镜头也不能被 AIGC 生成脚本替换。
+    const turnEngineIntent = engineIntentForMessage(
+      latestUserMessage(conversation.messages)?.content || '',
+    )
+    if (turnEngineIntent.explicit) {
+      const scopedEngines = Object.values(turnEngineIntent.shotEngines)
+      const targetsAigc = turnEngineIntent.globalEngine === 'aigc' || scopedEngines.includes('aigc')
+      const targetsAnimation = turnEngineIntent.globalEngine === 'animation' || scopedEngines.includes('animation')
+      const onlyAigc = targetsAigc && !targetsAnimation
+      const onlyAnimation = targetsAnimation && !targetsAigc
+      const MOTION_MUTATION_TOOLS = [
+        'create_motion_project',
+        'import_motion_asset',
+        'write_motion_project',
+        'render_motion_project',
+        'run_animation_pipeline',
+      ]
+      const explicitAigcShotIds = Object.entries(turnEngineIntent.shotEngines)
+        .filter(([, engine]) => engine === 'aigc')
+        .map(([id]) => id)
+      const aigcShotMotionIds = explicitAigcShotIds
+        .map((id) => conversation.production?.shots.find((shot) => shot.id === id)?.motionId)
+        .filter(Boolean)
+      const motionTargetsAigcShot = MOTION_MUTATION_TOOLS.includes(call.name) && (
+        explicitAigcShotIds.some((id) => {
+          const name = String(call.args.name || call.args.title || '')
+          return new RegExp(`(^|[^A-Za-z0-9])${id}([^0-9]|$)`).test(name)
+        }) ||
+        (!!call.args.motionId && aigcShotMotionIds.includes(String(call.args.motionId)))
+      )
+      if ((onlyAigc && MOTION_MUTATION_TOOLS.includes(call.name)) || motionTargetsAigcShot) {
+        throw new Error('用户本轮明确要求用 AIGC 引擎处理目标镜头，不能改用动画工程或动画流水线；请调用 generate_video，或调用 prepare_storyboard 由宿主按 AIGC 准备参考图并进入视频队列。')
+      }
+      const callSceneId = normalizeShotId(call.args.scene_id ?? call.args.shot_id)
+      if (call.name === 'generate_image' || call.name === 'generate_video') {
+        const explicitShotEngine = callSceneId
+          ? turnEngineIntent.shotEngines[callSceneId] ||
+            (turnEngineIntent.globalEngine && !turnEngineIntent.shotEngines[callSceneId]
+              ? turnEngineIntent.globalEngine
+              : undefined)
+          : undefined
+        if (onlyAnimation || explicitShotEngine === 'animation') {
+          throw new Error(
+            callSceneId
+              ? `用户本轮明确要求 ${callSceneId} 走动画引擎，不能用 AIGC 生成替代；请使用 prepare_storyboard 或动画工程工具。`
+              : '用户本轮明确要求动画引擎，不能用 AIGC 生成替代；请使用 prepare_storyboard 或动画工程工具。',
+          )
+        }
+        // 用户只点名某镜用 AIGC、模型又没写 scene_id 时，宿主把这次生成归到该镜，
+        // 成功后就地替换原动画片段，避免另起一段游离视频。
+        const explicitAigcShots = Object.entries(turnEngineIntent.shotEngines)
+          .filter(([, engine]) => engine === 'aigc')
+          .map(([id]) => id)
+        const autoSceneId = !callSceneId && explicitAigcShots.length === 1
+          ? explicitAigcShots[0]
+          : ''
+        if (callSceneId || autoSceneId) {
+          call = {
+            ...call,
+            args: { ...call.args, scene_id: callSceneId || autoSceneId },
+          }
+        }
+      }
+    }
     if (call.name === 'suggest_create_mode') {
       if (mode !== 'chat') throw new Error('当前已经是创作对话，无需重复切换。')
       const handoff = normalizeAgentCreativeHandoff(call.args)
@@ -3291,6 +3590,10 @@ export const useAgentStore = defineStore('agent', () => {
     const selectedClips = targetUser?.clips || []
     const selectedRoute = routeSelectedClips(selectedClips)
     const creativeEngine = conversation.creativeEngine || 'aigc'
+    const turnEngineIntent = engineIntentForMessage(targetUser?.content || '')
+    const preferredEngine = turnEngineIntent.explicit
+      ? turnEngineIntent.preferredEngine
+      : undefined
     const requestRoute = routeConversationRequest({
       content: targetUser?.content || '',
       clips: targetUser?.clips,
@@ -3437,7 +3740,7 @@ export const useAgentStore = defineStore('agent', () => {
           ? selectedRoute === 'motion'
             ? motionSelectionTools()
             : []
-          : agentToolsForMode(createMode ? 'create' : 'chat', creativeEngine)
+          : agentToolsForMode(createMode ? 'create' : 'chat', creativeEngine, preferredEngine)
         // schema、原生调用和旧文本工具共用同一权限集合，不能靠模型自觉。
         timeline.allowedToolNames = new Set(nativeTools.map((tool) => tool.function.name))
         let nativeToolsSupported = true
