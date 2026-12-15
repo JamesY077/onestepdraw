@@ -857,22 +857,31 @@ export const useAgentStore = defineStore('agent', () => {
       : ''
     return source.map<LocalAgentMessage>((message) => {
       const clipRoute = message === latestUser ? routeSelectedClips(message.clips) : 'none'
+      const selectedMotionToAigc = message === latestUser &&
+        (clipRoute === 'motion' || clipRoute === 'animation') &&
+        selectedClipsShouldUseAigc(
+          conversation,
+          message.clips || [],
+          selectedClipInstructionText(message.clips || [], latestUser?.content || ''),
+        )
       const protocols: string[] = []
       if (message === latestUser && engineDirective && conversation.mode === 'create') {
         protocols.push(`[本轮引擎指令]\n${engineDirective}`)
       }
-      if (clipRoute === 'animation') {
+      if (selectedMotionToAigc) {
+        protocols.push('[本轮执行协议]\n用户已明确要求把选中的动效工程/代码动画片段改用 AIGC 生成：直接运行视频生成脚本，按原镜头画面描述与用户要求重新生成，并在原时间点原位替换该片段，不得只改动画工程源码或回复没有视频生成通道。')
+      } else if (clipRoute === 'animation') {
         protocols.push(`[本轮执行协议]\n${buildAnimationEditSystemPrompt(message.clips || [])}`)
       } else if (clipRoute === 'motion') {
         // 本机 CLI 没有宿主动效工具，改稿规则要换成 /local/motion/* 的说法。
         protocols.push(`[本轮执行协议]\n${buildMotionEditSystemPrompt(message.clips || [], 'local')}`)
       }
-      if (animationMode) {
+      if (animationMode && !selectedMotionToAigc) {
         // 成片规范覆盖模板、自建工程和改稿：本机 Agent 也必须先看真实帧再交付。
         protocols.push(`[成片规范]\n${MOTION_CRAFT_CONTRACT}\n\n${MOTION_CRAFT_SELF_CHECK}`)
         protocols.push(`[成片流水线]\n${ANIMATION_PIPELINE_SOP}`)
         if (clipRoute !== 'animation') protocols.push(`[本机运行环境]\n${buildLocalMotionRuntimePrompt()}`)
-      } else if (conversation.mode === 'create') {
+      } else if (conversation.mode === 'create' && !selectedMotionToAigc) {
         // AIGC 模式默认走生成；用户本轮明确点名动效工程时，本机 Agent 也需要端点才能动手。
         protocols.push(`[跨模式动效能力]\n用户本轮明确要求动效工程、模板复刻或代码动画时，可用以下本地接口，默认不要主动使用：\n${buildLocalMotionRuntimePrompt()}`)
       }

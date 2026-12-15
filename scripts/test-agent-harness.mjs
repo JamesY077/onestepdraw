@@ -2102,6 +2102,9 @@ try {
   const changedMindIntent = engineIntentForMessage('S06 不要用动画，改用 AIGC 生成')
   assert.equal(changedMindIntent.shotEngines.S06, 'aigc')
   assert.equal(changedMindIntent.globalEngine, undefined, '改口句仍应绑定到前面点名的镜号')
+  const selectedMotionPhraseIntent = engineIntentForMessage('是这段直接使用AIGC模式生成。')
+  assert.equal(selectedMotionPhraseIntent.explicit, true, '选中片段修改意见里的 AIGC 明确指令也必须识别')
+  assert.equal(selectedMotionPhraseIntent.globalEngine, 'aigc')
 
   const waitForConversationProduction = async (conversation, statuses = ['done']) => {
     for (let index = 0; index < 3000; index += 1) {
@@ -2423,6 +2426,87 @@ try {
   assert.equal(selectedGeneration?.status, 'succeeded')
   assert.equal(selectedGeneration?.replacementStatus, 'replaced')
   assert.equal(selectedGeneration?.targetSourceKind, 'motion')
+
+  // 动画模式下选中动效片段但本轮明确要求 AIGC：同样必须覆盖片段默认改稿协议，走视频模型并原位替换。
+  const animationAigcProjectId = projects.createProject('动画模式选中片段改 AIGC').id
+  const animationAigcMotionId = 'motion_animation_to_aigc_01'
+  const animationAigcClip = projects.appendAsset(
+    animationAigcProjectId,
+    {
+      kind: 'motion',
+      name: 'S03 · 动画转视频',
+      url: `/local/motion/view/${animationAigcMotionId}/index.html`,
+      motionId: animationAigcMotionId,
+      source: 'chat',
+    },
+    { at: 12, duration: 5 },
+  )
+  assert.ok(animationAigcClip)
+  const animationAigcConversation = store.createConversation(false)
+  animationAigcConversation.mode = 'create'
+  animationAigcConversation.creativeEngine = 'animation'
+  animationAigcConversation.projectId = animationAigcProjectId
+  animationAigcConversation.storyboard = {
+    id: 'sb_animation_to_aigc',
+    engine: 'animation',
+    title: '动画模式显式 AIGC',
+    brief: '验证动画模式下的显式 AIGC 覆盖',
+    continuity: '同一场景',
+    aspectRatio: '16:9',
+    resolution: '1080P',
+    delivery: 'full',
+    shots: [
+      { id: 'S03', prompt: 'S03 机械结构缓缓展开，冷色轮廓光，微距镜头', duration: 5, engine: 'animation', referenceStatus: 'ready' },
+    ],
+    status: 'confirmed',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }
+  const animationAigcModelsBefore = modelRequests.length
+  const animationAigcVideosBefore = videoCreateRequests.length
+  const animationAigcCreatesBefore = motionCreateRequests.length
+  await store.sendMessage('用 AIGC 模式重新生成这段', {
+    conversationId: animationAigcConversation.id,
+    mode: 'create',
+    automation: 'default',
+    creativeEngine: 'animation',
+    projectId: animationAigcProjectId,
+    clips: [{
+      id: animationAigcClip.id,
+      name: animationAigcClip.name,
+      kind: 'motion',
+      trackId: 'trk_animation_aigc',
+      trackName: '轨道 1',
+      trackKind: 'video',
+      start: animationAigcClip.start,
+      duration: animationAigcClip.duration,
+      url: animationAigcClip.url,
+      motionId: animationAigcMotionId,
+      scope: 'clip',
+    }],
+  })
+  for (let index = 0; index < 3000; index += 1) {
+    const current = projects.getProject(animationAigcProjectId)?.tracks
+      .flatMap((track) => track.clips)
+      .find((clip) => clip.id === animationAigcClip.id)
+    if (current?.kind === 'video' && current.url.includes('mock.local')) break
+    await sleepFor(4)
+  }
+  const replacedAnimationAigcClip = projects.getProject(animationAigcProjectId)?.tracks
+    .flatMap((track) => track.clips)
+    .find((clip) => clip.id === animationAigcClip.id)
+  assert.equal(modelRequests.length, animationAigcModelsBefore, '动画模式下的显式 AIGC 不得被动画改稿模型接管')
+  assert.equal(motionCreateRequests.length, animationAigcCreatesBefore, '不得新建或改写动画工程')
+  assert.equal(videoCreateRequests.length, animationAigcVideosBefore + 1, '必须走 AIGC 视频生成')
+  assert.equal(videoCreateRequests.at(-1).shot, 'S03')
+  assert.match(JSON.stringify(videoCreateRequests.at(-1).body.content || videoCreateRequests.at(-1).body.prompt || ''), /机械结构缓缓展开/)
+  assert.ok(replacedAnimationAigcClip, '目标片段不能丢失')
+  assert.equal(replacedAnimationAigcClip.kind, 'video', '动画模式下的动效片段同样要原位转为视频')
+  assert.equal(replacedAnimationAigcClip.motionId, undefined, '替换后必须清除旧工程绑定')
+  assert.equal(replacedAnimationAigcClip.start, 12)
+  assert.equal(replacedAnimationAigcClip.duration, 5)
+  assert.equal(animationAigcConversation.storyboard.shots[0].engine, 'aigc')
+  assert.equal(animationAigcConversation.messages.at(-1).model, 'MiniMax H3')
 
   // @ 引用：多个引用同句共存；@模板10 不能被 @模板1 前缀截断。
   const mentionSegments = splitMentionSegments(

@@ -596,6 +596,7 @@ try {
   assert.match(motionContext, /本轮要求：主标题改成「全天候持续评测」/)
   assert.match(motionContext, /本轮要求：Logo 放大 10%，保持原色/)
   assert.match(motionContext, /禁止全局替换/)
+  assert.match(motionContext, /若用户明确要求 AIGC 生成，应走 AIGC 视频模型链路并在原时间点原位替换/)
   assert.ok(
     motionContext.indexOf('本轮要求：主标题改成') < motionContext.indexOf('本轮要求：Logo 放大 10%'),
     '元素意见必须按各自元素顺序绑定，不能串到另一个元素上',
@@ -1017,6 +1018,9 @@ try {
   assert.match(prompt, /先真正看图再动手/)
   assert.match(prompt, /首帧已成立/)
   assert.match(prompt, /首帧状态 \/ 视觉事件 \/ 落点/)
+  assert.match(prompt, /选中时间轴上的动效工程\/代码动画片段并明确要求 AIGC/)
+  assert.match(prompt, /原位替换该片段/)
+  assert.match(prompt, /没有文生视频工具\/通道/)
   const chatPrompt = buildAgentSystemPrompt({ mode: 'chat', automation: 'default' })
   assert.match(chatPrompt, /「要不要继续」不是需要拍板的问题/)
 
@@ -1037,6 +1041,25 @@ try {
     assert.match(text, /不得把首帧改成空白/, `${label}改稿提示必须守住首帧`)
     assert.match(text, /stepframe-motion\/v1/, `${label}改稿提示必须带规范版本号`)
   }
+
+  // 引擎路由规则必须写进设置页「创作流程」官方 Skill，所有用户默认一致，不能只修这一次对话。
+  const pipelineVideoSkill = readFileSync(new URL('../skills/pipeline/06-video.md', import.meta.url), 'utf8')
+  const pipelineReadme = readFileSync(new URL('../skills/pipeline/README.md', import.meta.url), 'utf8')
+  const creationFlowDoc = readFileSync(new URL('../docs/creation-flow.md', import.meta.url), 'utf8')
+  for (const [label, text] of [
+    ['第 6 环视频生成 Skill', pipelineVideoSkill],
+    ['创作流程 README', pipelineReadme],
+    ['创作流程规范', creationFlowDoc],
+  ]) {
+    assert.match(text, /AIGC 模式优先|AIGC 模式默认/, `${label} 必须写清 AIGC 模式默认链路`)
+    assert.match(text, /动画模式优先|动画模式默认/, `${label} 必须写清动画模式默认链路`)
+    assert.match(text, /是这段直接使用AIGC模式生成/, `${label} 必须覆盖选中动效片段改 AIGC 的真实场景`)
+    assert.match(text, /原位替换/, `${label} 必须说明生成后原位替换`)
+    assert.match(text, /motionId/, `${label} 必须说明替换后清除旧工程绑定`)
+  }
+  assert.match(pipelineVideoSkill, /点名镜号只覆盖该镜/)
+  assert.match(pipelineVideoSkill, /逐镜混合引擎/)
+  assert.doesNotMatch(pipelineVideoSkill, /hyperframes|openmotion/i, '用户可见流程 Skill 不得出现第三方字样')
 
   const { BUILTIN_DISTILLED_SKILLS } = await server.ssrLoadModule('/src/features/skill/library/builtin.ts')
   const { MAX_ACTIVE_SKILLS } = await server.ssrLoadModule('/src/stores/skillStore.ts')

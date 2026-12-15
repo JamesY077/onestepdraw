@@ -385,6 +385,7 @@ export function buildRunPrompt({
           '## 当前模式：创作对话 · 动画模式',
           '- 默认使用 动效模板库 / 可编辑动效工程 可编辑工程，用代码动画完成任务。用户本轮明确点名要 AIGC 能力（如「用 AI 生成一版画面/视频」「AIGC 出图」）时，直接运行下面的图片/视频生成脚本作为补充，不要要求用户切换模式；没有明确点名时不要主动发起付费生成。',
           '- 用户只点名某个镜号改用 AIGC（如「S06 用 AIGC 模式生成」）时，只针对该镜运行 AIGC 生成脚本并在回复里明确标注镜号，其余镜头保持动画链路；禁止用动画工程/流水线替代被点名的 AIGC 镜头，也不要要求用户切模式。',
+          '- 选中动效工程/代码动画片段且用户本轮明确要求 AIGC（包括写在片段修改意见里，如「是这段直接使用AIGC模式生成。」）时，必须直接运行视频生成脚本重新生成并原位替换该片段，不得只改动画工程源码，也不得回复「没有文生视频通道」。只有用户没有显式改引擎时，选中动效片段才按动画改稿处理。',
           '- 动效模板库 模板和 Logo/截图附件属于工程复刻；把素材复制到工程 assets/ 后在 HTML 中用相对路径引用。',
           '- 保留模板参数、源码、字幕、关键帧与版本；使用 paused GSAP 时间轴并注册 window.__timelines，不自动 play()。时间轴 key 必须等于根合成的 data-composition-id（通常是 main），不要再注册镜号别名。',
           '- 只有用户确认出片时才运行本机 本机渲染工具 渲染，原工程保持可编辑。',
@@ -398,6 +399,7 @@ export function buildRunPrompt({
           '## 当前模式：创作对话 · AIGC 模式',
           '- 目标是完成一支视频，结果会自动进入剪辑项目，不要向用户描述磁盘路径。',
           '- 用户本轮明确点名某个镜号改用动画（如「S06 用动画模式生成」）时，只把该镜交给 /local/motion/* 动效工程链路，其余镜头保持 AIGC 生成；不能用 generate 脚本替代被点名的动画镜头，也不要要求用户切模式。',
+          '- 选中动效工程/代码动画片段且用户本轮明确要求 AIGC（包括写在片段修改意见里，如「是这段直接使用AIGC模式生成。」）时，必须运行视频生成脚本重新生成并原位替换该片段，不得只改动画工程源码，也不得回复「没有文生视频通道」。',
           '- 生成脚本输出的 /generated/... 链接会在回复后自动加入时间轴，直接用 Markdown 展示。',
           ...(automation === 'auto'
             ? [
@@ -448,7 +450,7 @@ export function buildRunPrompt({
   const generationBlock = mode === 'create' && creativeEngine === 'animation'
     ? [
         '动画能力：使用本机 动效工程与 CLI；旁白语音合成可用。',
-        '默认不要把 Logo 复刻或代码动画改写成 Seedream/MiniMax 生成；只有用户本轮明确要求 AIGC 出图/生成视频时，才运行下面的生成脚本，并在回复里说明这是按用户要求补的 AIGC 素材。',
+        '默认不要把 Logo 复刻或代码动画改写成 Seedream/MiniMax 生成；只有用户本轮明确要求 AIGC 出图/生成视频时（包括选中动效片段后明确说「用 AIGC 模式生成」），才运行下面的生成脚本并在回复里说明这是按用户要求生成的 AIGC 成片；生成后按原时间点原位替换该片段，不能只改动画工程。',
         '旁白已获用户同意时：node scripts/onestep-generate.mjs voice --text "旁白全文" --tone narration（可选 commercial / gentle / bright / news），输出里的 Audio Path 作为 run_animation_pipeline 的 audio；逐镜旁白用 shotNarration 传入，流水线按真实句读重排镜头。',
         '- 用户明确要求 AIGC 素材时可直接运行：node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9 或 node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --resolution 768P --duration 5；生成的 /generated 链接会进入时间轴。',
         '动效工程走本地服务；上传资产必须复制进工程 assets/ 后再引用：',
@@ -457,7 +459,7 @@ export function buildRunPrompt({
     : mode === 'create'
     ? [
         '生成能力（已注入 STEPFRAME_API_KEY 与 STEPFRAME_BASE_URL 环境变量，直接运行即可）：',
-        '默认用图片/视频生成完成任务；用户本轮明确要求动效工程、模板复刻或代码动画时，直接用本机 /local/motion/* 服务创建、读取、写入与渲染 动效模板库 / 可编辑动效工程 工程，不要声称只能切换动画模式。只点名某个镜号用动画时，只把该镜交给动画链路，其余镜头保持 AIGC 生成。',
+        '默认用图片/视频生成完成任务；用户本轮明确要求动效工程、模板复刻或代码动画时，直接用本机 /local/motion/* 服务创建、读取、写入与渲染 动效模板库 / 可编辑动效工程 工程，不要声称只能切换动画模式。只点名某个镜号用动画时，只把该镜交给动画链路，其余镜头保持 AIGC 生成。选中动效工程/代码动画片段且用户本轮明确要求 AIGC（包括写在片段修改意见里）时，直接运行视频生成脚本重新生成并原位替换，不得只改动画工程源码或回复没有视频生成通道。',
         '- 生成图片：node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9',
         '- 生成视频：node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --resolution 768P --duration 5',
         '图片可选比例：21:9 / 16:9 / 3:2 / 4:3 / 1:1 / 3:4 / 2:3 / 9:16，默认 16:9。',
