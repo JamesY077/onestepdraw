@@ -110,8 +110,8 @@ export function validateSelectedClipMode(
 }
 
 /**
- * 选中媒体时，交给多模态模型的文本只能由用户原话组成。
- * 整体输入和片段意见都是用户原文；二者同时存在时仅用换行连接，不改写、不扩写。
+ * 旧的多模态素材编辑兜底文本：直接拼接用户原话。
+ * 选中视频/图片修改已改由聊天模型先分析需求并改写提示词，新流程不再用它直接调用生成模型。
  */
 export function selectedClipPrompt(content: string, clip: AgentClipRef): string {
   const overall = content.trim()
@@ -131,14 +131,15 @@ export function createMediaRevisionGeneration(
   clip: AgentClipRef,
   prompt: string,
   target: MediaRevisionTarget,
+  requestedKind?: 'image' | 'video',
 ): AgentGeneration {
-  const image = clip.kind === 'image'
+  const image = (requestedKind || (clip.kind === 'image' ? 'image' : 'video')) === 'image'
   return {
     id: `gen_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     kind: image ? 'image' : 'video',
     intent: 'edit',
     status: 'running',
-    // prompt 原样保留；不要在发送前拼接角色、镜头或风格描述。
+    // prompt 必须是经过模型需求分析后的提示词；宿主负责绑定目标、保留时长与原位替换。
     prompt,
     model: image ? AGENT_IMAGE_MODEL : AGENT_VIDEO_MODEL,
     modelLabel: image ? AGENT_IMAGE_MODEL_LABEL : AGENT_VIDEO_MODEL_LABEL,

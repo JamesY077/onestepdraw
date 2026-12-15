@@ -14,7 +14,7 @@
       </span>
 
       <div class="generation-titles">
-        <strong>{{ generation.sceneId ? `${generation.sceneId} · ` : '' }}{{ generation.intent === 'edit' ? `${generation.targetClipId ? '修改选中' : '修改'}${generation.kind === 'image' ? '图片' : '视频'}` : generation.kind === 'image' ? '图片生成' : '视频生成' }}</strong>
+        <strong>{{ generation.sceneId ? `${generation.sceneId} · ` : '' }}{{ generation.intermediate ? '先生成参考图' : generation.intent === 'edit' ? `${generation.targetClipId ? '修改选中' : '修改'}${generation.kind === 'image' ? '图片' : '视频'}` : generation.kind === 'image' ? '图片生成' : '视频生成' }}</strong>
         <span class="generation-meta">
           <span>{{ generation.aspectRatio }}</span>
           <template v-if="generation.kind === 'video'">

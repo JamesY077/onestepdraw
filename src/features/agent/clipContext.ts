@@ -121,14 +121,18 @@ function motionElementLines(clip: AgentClipRef): string {
 export interface ClipContextOptions {
   /** 用户本轮消息是否明确要求修改整个动画（此时允许触达当前工程内全部动画/动效工程）。 */
   wholeAnimationScope?: boolean
+  /** 用户明确要求把选中的动效/代码动画片段改用 AIGC 生成（AIGC 模式下的显式转换）。 */
+  aigcConversion?: boolean
 }
 
 /** 追加到用户消息后面的选中片段清单；没有选中片段时返回空字符串。 */
 export function describeClipContext(clips?: AgentClipRef[], options: ClipContextOptions = {}): string {
   if (!clips?.length) return ''
   const wholeAnimationScope = options.wholeAnimationScope === true
+  const aigcConversion = options.aigcConversion === true
   const animationOnly = clips.every((clip) => clip.kind === 'animation')
   const motionOnly = clips.every((clip) => clip.kind === 'motion')
+  const mediaOnly = clips.every((clip) => clip.kind === 'image' || clip.kind === 'video')
   const trackScoped = clips.every((clip) => clip.scope === 'track')
   const elementScoped = clips.some((clip) => clip.scope === 'element')
   const scopeRule = wholeAnimationScope
@@ -154,16 +158,27 @@ export function describeClipContext(clips?: AgentClipRef[], options: ClipContext
     ...opening,
     scopeRule,
     animationOnly
-      ? '代码动画必须返回 onestep-animation 完整源码补丁，clipId 必须使用下面的 id；禁止生成图片或视频。'
+      ? aigcConversion
+        ? '本轮用户明确要求把选中的代码动画改用 AIGC 重新生成：先分析需求并改写提示词，再调用 generate_image / generate_video 并传 target_clip_id=下面的片段 id；需要先生成图片时先用 generate_image（中间参考图不替换原片段），再以 reference_generation_id 调用 generate_video 原位替换。'
+        : '代码动画必须返回 onestep-animation 完整源码补丁，clipId 必须使用下面的 id；禁止生成图片或视频。'
       : motionOnly
-        ? '动效工程优先按上下文给出的源码行号 / 原文片段，用 write_motion_project 的 mode=patch 直接改那一段；'
-          + '缺少上下文时才用 read_motion_project 的 query 或 offset/limit 定点补读，禁止整份反复重读。'
-          + '当前在动画模式下只能修改动效工程源码，不得自行改用 AIGC/视频模型重新生成；若用户明确要求改用 AIGC，提醒其切换到「AIGC 模式」后再发送。'
-          + '同一工程可以同时包含多条元素级修改：逐条在最新源码上叠加，保留此前已经改过的所有元素，'
-          + '禁止只保留最后一条意见，也禁止把工程恢复到初始版本。'
-          + '带「选中元素」时，必须按「所属镜头 + 所属模块 + selector + data-hf-id」逐个定位；'
-          + '不同部分里的同名元素只改意见对应的那一个，禁止按文案全局替换，也不得给未选元素加动画。'
-        : '需要移动 / 裁剪 / 删除 / 调音量时，使用 onestep-timeline 操作块，clipId 必须使用下面的 id：',
+        ? aigcConversion
+          ? '本轮用户明确要求把选中的动效工程改用 AIGC 重新生成：先分析需求并改写提示词，再调用 generate_image / generate_video 并传 target_clip_id=下面的片段 id；需要先生成图片时先用 generate_image（中间参考图不替换原片段），成功后再以 reference_generation_id 调用 generate_video 原位替换该片段，不要修改旧动效工程源码。'
+          : '动效工程优先按上下文给出的源码行号 / 原文片段，用 write_motion_project 的 mode=patch 直接改那一段；'
+            + '缺少上下文时才用 read_motion_project 的 query 或 offset/limit 定点补读，禁止整份反复重读。'
+            + '当前在动画模式下只能修改动效工程源码，不得自行改用 AIGC/视频模型重新生成；若用户明确要求改用 AIGC，提醒其切换到「AIGC 模式」后再发送。'
+            + '同一工程可以同时包含多条元素级修改：逐条在最新源码上叠加，保留此前已经改过的所有元素，'
+            + '禁止只保留最后一条意见，也禁止把工程恢复到初始版本。'
+            + '带「选中元素」时，必须按「所属镜头 + 所属模块 + selector + data-hf-id」逐个定位；'
+            + '不同部分里的同名元素只改意见对应的那一个，禁止按文案全局替换，也不得给未选元素加动画。'
+        : mediaOnly
+          ? '本轮是选中图片/视频修改：必须先分析用户需求并改写成完整提示词，绝不能用用户原话直接调用生成；'
+            + '调用 generate_image / generate_video 时必须传 target_clip_id=下面的片段 id。'
+            + '需要先生成图片再生成视频时，先调用 generate_image（中间参考图不替换原片段），'
+            + '成功后下一步调用 generate_video 并传 target_clip_id 与 reference_generation_id=上一步返回的 generationId；'
+            + '直接重做视频时调用 generate_video（不传 reference_generation_id，宿主以原视频为参考）。'
+            + '需要移动 / 裁剪 / 删除 / 调音量时，可使用 edit_timeline，clipId 必须使用下面的 id。'
+          : '需要移动 / 裁剪 / 删除 / 调音量时，使用 onestep-timeline 操作块，clipId 必须使用下面的 id：',
     ...clips.flatMap((clip, index) => {
       const hasElementEdits = !!clip.motionElements?.length
       const note = hasElementEdits ? '' : clipNoteLine(clip)

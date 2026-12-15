@@ -57,7 +57,6 @@ import {
   mediaReferenceForClip,
   requestsWholeAnimationEdit,
   routeSelectedClips,
-  selectedClipPrompt,
   validateSelectedClipMode,
   stripAgentAnimationBlocks,
 } from '@/features/agent/clipRevision'
@@ -67,7 +66,6 @@ import { ANIMATION_PIPELINE_SOP, MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK,
 import {
   AGENT_IMAGE_MODEL,
   AGENT_IMAGE_MODEL_LABEL,
-  AGENT_VIDEO_MODEL_LABEL,
   buildAgentGeneration,
   describeAgentGeneration,
   extractAgentAsk,
@@ -111,6 +109,7 @@ import { useEditProjectStore, motionEntryUrl } from '@/stores/editProjectStore'
 import { useMotionStore } from '@/stores/motionStore'
 import { useChatModeStore, type AutomationMode, type ConversationMode, type CreativeEngineMode } from '@/stores/chatModeStore'
 import type { EditProject } from '@/types/edit'
+import type { UploadedFile } from '@/types/chat'
 import { contextBudgetCharsFor, runAgentHarness, stopsWithContinueQuestion } from '@/features/agent/harness'
 import { recoverInterruptedMessage } from '@/features/agent/recovery'
 import {
@@ -133,6 +132,7 @@ import {
 } from '@/features/agent/production'
 import {
   agentToolsForMode,
+  mediaSelectionTools,
   motionSelectionTools,
   presentAgentToolCall,
 } from '@/features/agent/toolDefinitions'
@@ -633,7 +633,11 @@ export const useAgentStore = defineStore('agent', () => {
   }
 
   /** 把历史消息拼成一段文本；附件与模板会变成可读清单。 */
-  function historyText(message: AgentMessage, includePaths = false): string {
+  function historyText(
+    message: AgentMessage,
+    includePaths = false,
+    clipOptions: { wholeAnimationScope?: boolean; aigcConversion?: boolean } = {},
+  ): string {
     const note = message.role === 'assistant'
       ? messageGenerations(message).map((generation) =>
           `\n\n[系统记录] 已调用${generation.kind === 'image' ? '图片' : '视频'}生成：${describeAgentGeneration(generation)}。`,
@@ -641,7 +645,11 @@ export const useAgentStore = defineStore('agent', () => {
       : ''
     return `${message.content}${note}${askContext(message)}${creativeHandoffContext(message)}${describeClipContext(
       message.clips,
-      { wholeAnimationScope: message.role === 'user' && requestsWholeAnimationEdit(message.content) },
+      {
+        wholeAnimationScope: clipOptions.wholeAnimationScope ??
+          (message.role === 'user' && requestsWholeAnimationEdit(message.content)),
+        aigcConversion: clipOptions.aigcConversion === true,
+      },
     )}${describeAttachments(message.attachments, {
       includePaths,
       mentionable: /@素材\d+/.test(message.content),
@@ -783,9 +791,22 @@ export const useAgentStore = defineStore('agent', () => {
     })()
     const older = source.slice(0, recentStart)
     const recent = source.slice(recentStart)
+    const latestSelectedRoute = routeSelectedClips(latestUser?.clips)
+    const latestClipOptions = latestUser
+      ? {
+          wholeAnimationScope: requestsWholeAnimationEdit(latestUser.content),
+          aigcConversion: conversation.mode === 'create' &&
+            (latestSelectedRoute === 'motion' || latestSelectedRoute === 'animation') &&
+            selectedClipsShouldUseAigc(
+              conversation,
+              latestUser.clips || [],
+              selectedClipInstructionText(latestUser.clips || [], latestUser.content || ''),
+            ),
+        }
+      : {}
 
     const history = recent.map<AgentChatMessage>((message) => {
-      const text = historyText(message)
+      const text = historyText(message, false, message === latestUser ? latestClipOptions : {})
       // 只有本轮用户消息带图片，历史里保留文字清单，避免每轮都重传。
       if (message === latestUser) {
         // 本轮没重新引用模板时，把沿用的模板说明补回本轮，保证「包」在多轮改稿里不断档。
@@ -803,13 +824,15 @@ export const useAgentStore = defineStore('agent', () => {
       return { role: message.role, content: text }
     })
 
-    const selectedRoute = routeSelectedClips(latestUser?.clips)
+    const selectedRoute = latestUser?.clips ? latestSelectedRoute : 'none'
     const wholeAnimationScope = !!latestUser && requestsWholeAnimationEdit(latestUser.content)
-    const systemPrompt = selectedRoute === 'animation' && latestUser?.clips
-      ? buildAnimationEditSystemPrompt(latestUser.clips)
-      : selectedRoute === 'motion' && latestUser?.clips
-        ? buildMotionEditSystemPrompt(latestUser.clips, 'builtin', { wholeAnimationScope })
-        : systemPromptFor(conversation)
+    const systemPrompt = latestClipOptions.aigcConversion
+      ? systemPromptFor(conversation)
+      : selectedRoute === 'animation' && latestUser?.clips
+        ? buildAnimationEditSystemPrompt(latestUser.clips)
+        : selectedRoute === 'motion' && latestUser?.clips
+          ? buildMotionEditSystemPrompt(latestUser.clips, 'builtin', { wholeAnimationScope })
+          : systemPromptFor(conversation)
     const digest = historyDigest(older)
     const digestMessage: AgentChatMessage[] = digest
       ? [{
@@ -873,7 +896,7 @@ export const useAgentStore = defineStore('agent', () => {
         protocols.push(`[本轮引擎指令]\n${engineDirective}`)
       }
       if (selectedMotionToAigc) {
-        protocols.push('[本轮执行协议]\n用户已明确要求把选中的动效工程/代码动画片段改用 AIGC 生成：直接运行视频生成脚本，按原镜头画面描述与用户要求重新生成，并在原时间点原位替换该片段，不得只改动画工程源码或回复没有视频生成通道。')
+        protocols.push('[本轮执行协议]\n用户已明确要求把选中的动效工程/代码动画片段改用 AIGC 生成：先分析需求并改写成完整提示词；需要先生成图片再生成视频时，先生成参考图，再以该图作为首帧/参考生成视频，最后在原时间点原位替换该片段。不得只改动画工程源码或回复没有视频生成通道。')
       } else if (clipRoute === 'animation') {
         protocols.push(`[本轮执行协议]\n${buildAnimationEditSystemPrompt(message.clips || [])}`)
       } else if (clipRoute === 'motion') {
@@ -1383,23 +1406,41 @@ export const useAgentStore = defineStore('agent', () => {
       // 动效工程/代码动画的 url 是 HTML 工程地址，不是可送模型的图片或视频；
       // 这类片段改走 AIGC 时按文本提示重新生成，不再把工程地址误当参考素材。
       const hasMediaReference = referenceKind === 'image' || referenceKind === 'video'
-      const reference = generation.targetSourceUrl && hasMediaReference
-        ? mediaReferenceForClip({
-            id: generation.targetClipId || '',
-            name: generation.targetClipName || '选中素材',
-            kind: referenceKind,
-            trackId: '',
-            trackName: '',
-            trackKind: 'video',
-            start: 0,
-            duration: generation.duration || 5,
-            url: generation.targetSourceUrl,
-          })
-        : null
-      if (generation.intent === 'edit' && !reference && hasMediaReference) {
+      const references = [] as UploadedFile[]
+      if (generation.referenceImageUrl) {
+        // 选中视频先重生成的图片：图片生成时作参考图，视频生成时作为首帧，
+        // 保证最终视频与刚生成的图片一致。
+        references.push({
+          name: `${generation.targetClipName || '选中片段'} · 参考图`,
+          type: 'image',
+          url: generation.referenceImageUrl,
+          size: 0,
+          purpose: generation.kind === 'video' ? 'start-frame' : 'reference-image',
+          refLabel: '图片1',
+        })
+      } else if (generation.targetSourceUrl && hasMediaReference &&
+        !(generation.kind === 'image' && referenceKind === 'video')) {
+        // 选中视频重生成图片时，原视频地址不是合法图片输入；有封面/分镜参考图时
+        // 已通过 referenceImageUrl 传入，没有时按分析后的提示词生成。
+        references.push(mediaReferenceForClip({
+          id: generation.targetClipId || '',
+          name: generation.targetClipName || '选中素材',
+          kind: referenceKind,
+          trackId: '',
+          trackName: '',
+          trackKind: 'video',
+          start: 0,
+          duration: generation.duration || 5,
+          url: generation.targetSourceUrl,
+        }))
+      }
+      const requiresReference = (generation.kind === 'image' && referenceKind === 'image') ||
+        (generation.kind === 'video' && hasMediaReference)
+      if (generation.intent === 'edit' && !references.length && requiresReference) {
         throw new Error('缺少原始素材，已阻止退化为纯文本生成。')
       }
       if (generation.kind === 'image') {
+        const reference = references[0] || null
         const params = await buildImageParams(
           generation.prompt,
           generation.model,
@@ -1419,10 +1460,11 @@ export const useAgentStore = defineStore('agent', () => {
         generation.images = images
         generation.status = 'succeeded'
       } else {
+        const reference = references[0] || null
         const params = await buildVideoParams(
           generation.prompt,
           generation.model,
-          reference,
+          references.length > 1 ? references : reference,
           generation.aspectRatio,
           generation.duration || 5,
           'minimax-h3',
@@ -1512,6 +1554,7 @@ export const useAgentStore = defineStore('agent', () => {
     if (
       generation.intent !== 'edit' ||
       generation.status !== 'succeeded' ||
+      generation.intermediate ||
       !conversation.projectId ||
       !generation.targetClipId ||
       !generation.targetSourceUrl
@@ -1537,6 +1580,40 @@ export const useAgentStore = defineStore('agent', () => {
     if (result.status === 'applied') {
       generation.replacementStatus = 'replaced'
       generation.attachedToProject = true
+      const originalKind = generation.targetSourceKind
+      if (originalKind === 'motion' || originalKind === 'animation') {
+        const shotId = conversation.production?.shots.find((shot) =>
+          shot.clipId === generation.targetClipId)?.id ||
+          shotIdFromClipName(generation.targetClipName || '')
+        const productionShot = conversation.production?.shots.find((shot) =>
+          shot.clipId === generation.targetClipId || (shotId && shot.id === shotId))
+        if (productionShot) {
+          productionShot.engine = 'aigc'
+          productionShot.status = 'succeeded'
+          productionShot.attempt = generation.attempt
+          productionShot.error = undefined
+          productionShot.generationId = generation.id
+          productionShot.motionId = undefined
+          productionShot.motionWidth = undefined
+          productionShot.motionHeight = undefined
+          productionShot.motionSourceReady = false
+          productionShot.requiredAssetPaths = undefined
+          productionShot.creationSignature = undefined
+          productionShot.review = undefined
+          productionShot.clipUrl = generation.videoUrl || productionShot.clipUrl
+        }
+        if (shotId) {
+          const storyboardShot = conversation.storyboard?.shots.find((shot) => shot.id === shotId)
+          if (storyboardShot) storyboardShot.engine = 'aigc'
+          if (conversation.production) {
+            const productionAssistant = conversation.messages.find((item) =>
+              item.id === conversation.production?.messageId)
+            if (productionAssistant && conversation.production) {
+              syncProductionPlan(productionAssistant, conversation.production)
+            }
+          }
+        }
+      }
     } else {
       generation.replacementStatus = 'stale'
       generation.replacementError = result.status === 'missing'
@@ -1635,7 +1712,11 @@ export const useAgentStore = defineStore('agent', () => {
       const styleContract = templateStyleContractFor(conversation)
       if (styleContract?.prompt) built.prompt = `${styleContract.prompt}\n\n${built.prompt}`
     }
-    if (built.kind === 'video' && conversation.storyboard?.status === 'draft') {
+    if (
+      built.kind === 'video' &&
+      conversation.storyboard?.status === 'draft' &&
+      !(built.intent === 'edit' && built.targetClipId)
+    ) {
       message.status = 'error'
       message.error = '分镜仍等待确认，本次未发起视频生成。请先在剪辑台确认或修改分镜。'
       persistNow()
@@ -1671,7 +1752,7 @@ export const useAgentStore = defineStore('agent', () => {
     await executeGenerationWithRetry(generation)
     if (!deferProjectAttach) {
       if (generation.intent === 'edit' && generation.targetClipId) {
-        applyCompletedGeneration(conversation, generation)
+        if (!generation.intermediate) applyCompletedGeneration(conversation, generation)
       } else {
         const sceneId = normalizeShotId(generation.sceneId)
         const targetShot = generation.status === 'succeeded' && sceneId
@@ -2979,136 +3060,6 @@ export const useAgentStore = defineStore('agent', () => {
       /重新生成|重生成|重做|重新制作|生成(?:一)?版|改成\s*视频|换成\s*视频|用\s*视频|视频模型|文生视频|图生视频/i.test(content)
   }
 
-  /** 选中媒体跳过聊天模型：原需求 + 原素材直接进图片/多模态视频模型。 */
-  async function runSelectedMediaRevisions(
-    conversation: AgentConversation,
-    message: AgentMessage,
-    clips: AgentClipRef[],
-    expectedRevision?: number,
-  ) {
-    const project = conversation.projectId
-      ? useEditProjectStore().getProject(conversation.projectId)
-      : null
-    if (!project) {
-      message.status = 'error'
-      message.error = '找不到选中的剪辑项目，未发起生成。'
-      return
-    }
-    const user = latestUserMessage(conversation.messages)
-    const instruction = selectedClipInstructionText(clips, user?.content || '')
-    const generations = clips.map((clip) => {
-      const movingToAigc = clip.kind === 'motion' || clip.kind === 'animation'
-      const prompt = movingToAigc
-        ? motionClipAigcPrompt(conversation, clip, instruction)
-        : selectedClipPrompt(user?.content || '', clip)
-      return reactive(createMediaRevisionGeneration(
-        clip,
-        prompt,
-        {
-          aspectRatio: project.aspectRatio,
-          resolution: project.resolution,
-          expectedRevision,
-        },
-      ))
-    })
-
-    for (const generation of generations) {
-      setMessageGeneration(message, generation)
-      conversation.updatedAt = Date.now()
-      persistNow()
-      await executeGenerationWithRetry(generation)
-    }
-
-    const succeeded = generations.filter((generation) =>
-      generation.status === 'succeeded' &&
-      generation.targetClipId &&
-      generation.targetSourceUrl &&
-      (generation.kind === 'image' ? generation.images?.[0] : generation.videoUrl)
-    )
-    const replacements = succeeded.map((generation) => {
-      const url = generation.kind === 'image' ? generation.images?.[0] : generation.videoUrl
-      return {
-        clipId: generation.targetClipId || '',
-        expectedUrl: generation.targetSourceUrl || '',
-        expectedKind: generation.targetSourceKind || generation.kind,
-        input: {
-          kind: generation.kind,
-          url: url || '',
-          thumbnail: generation.thumbnail || (generation.kind === 'image' ? url : undefined),
-          duration: generation.duration,
-          name: generation.targetClipName,
-        },
-      }
-    })
-    const result = conversation.projectId
-      ? useEditProjectStore().replaceClipAssets(conversation.projectId, replacements, expectedRevision)
-      : { status: 'missing' as const, appliedClipIds: [] }
-    const applied = new Set(result.appliedClipIds)
-    for (const generation of succeeded) {
-      if (applied.has(generation.targetClipId || '')) {
-        generation.replacementStatus = 'replaced'
-        generation.attachedToProject = true
-        const originalKind = generation.targetSourceKind
-        if (originalKind === 'motion' || originalKind === 'animation') {
-          const sourceClip = clips.find((clip) => clip.id === generation.targetClipId)
-          const shotId = (sourceClip && shotForClip(conversation, sourceClip)?.id) ||
-            (sourceClip ? shotIdFromClipName(sourceClip.name) : '')
-          const productionShot = conversation.production?.shots.find((shot) =>
-            shot.clipId === generation.targetClipId || (shotId && shot.id === shotId))
-          if (productionShot) {
-            productionShot.engine = 'aigc'
-            productionShot.status = 'succeeded'
-            productionShot.attempt = generation.attempt
-            productionShot.error = undefined
-            productionShot.generationId = generation.id
-            productionShot.motionId = undefined
-            productionShot.motionWidth = undefined
-            productionShot.motionHeight = undefined
-            productionShot.motionSourceReady = false
-            productionShot.requiredAssetPaths = undefined
-            productionShot.creationSignature = undefined
-            productionShot.review = undefined
-            productionShot.clipUrl = generation.videoUrl || productionShot.clipUrl
-          }
-          if (shotId) {
-            const storyboardShot = conversation.storyboard?.shots.find((shot) => shot.id === shotId)
-            if (storyboardShot) storyboardShot.engine = 'aigc'
-            if (conversation.production) {
-              const productionAssistant = conversation.messages.find((item) =>
-                item.id === conversation.production?.messageId)
-              if (productionAssistant && conversation.production) {
-                syncProductionPlan(productionAssistant, conversation.production)
-              }
-            }
-          }
-        }
-      } else {
-        generation.replacementStatus = 'stale'
-        generation.replacementError = result.status === 'missing'
-          ? '原片段已删除，生成结果未写入项目。'
-          : '项目已在生成期间变化，所有生成结果均未覆盖新内容。'
-      }
-    }
-    const failed = generations.length - succeeded.length
-    if (!succeeded.length) {
-      message.content = `${generations.length} 个选中片段均生成失败，未修改任何片段。`
-      message.status = 'error'
-      message.error = generations.map((generation) => generation.error).filter(Boolean).join('；') || '生成失败，请重试。'
-    } else {
-      const convertedToAigc = generations.some((generation) =>
-        generation.targetSourceKind === 'motion' || generation.targetSourceKind === 'animation')
-      message.content = result.status === 'applied'
-        ? convertedToAigc
-          ? `已交给 ${AGENT_VIDEO_MODEL_LABEL} 重新生成并原位替换 ${applied.size} 个选中片段，保留原时间点、时长与布局；可用撤销恢复。${failed ? `另有 ${failed} 段生成失败。` : ''}`
-          : `已按原需求修改 ${applied.size} 个选中片段，保留原时间点、时长与布局；可用撤销恢复。${failed ? `另有 ${failed} 段生成失败。` : ''}`
-        : `素材已生成，但目标校验未通过，未修改任何片段。${failed ? `另有 ${failed} 段生成失败。` : ''}`
-      message.status = result.status === 'applied' ? 'done' : 'error'
-      if (result.status !== 'applied') message.error = '生成结果未写回项目，请确认原片段后重试。'
-    }
-    conversation.updatedAt = Date.now()
-    persistNow()
-  }
-
   /** 普通对话里的明确改图 / 改视频请求同样绕过聊天模型，但只返回衍生素材，不覆盖时间轴。 */
   async function runAttachmentMediaRevisions(
     conversation: AgentConversation,
@@ -3447,12 +3398,103 @@ export const useAgentStore = defineStore('agent', () => {
     persistNow()
   }
 
+  /** 选中媒体片段时，generate_* 只能绑定本轮选中的片段；多选必须显式传 target_clip_id。 */
+  function resolveSelectedGenerationClip(
+    call: AgentToolCall,
+    selectedClips?: AgentClipRef[],
+  ): AgentClipRef | null {
+    if (!selectedClips?.length) return null
+    if (call.name !== 'generate_image' && call.name !== 'generate_video') return null
+    const targetId = String(call.args.target_clip_id || call.args.clip_id || call.args.clipId || '').trim()
+    if (targetId) {
+      const found = selectedClips.find((clip) => clip.id === targetId)
+      if (!found) throw new Error('目标片段不在本轮选中范围内，已阻止修改未选中的片段。')
+      return found
+    }
+    if (selectedClips.length === 1) return selectedClips[0]
+    throw new Error('本轮选中了多个片段，generate_image / generate_video 必须传 target_clip_id 指定目标片段。')
+  }
+
+  /** 选中视频重生成图片时优先使用可读的参考画面（封面或分镜参考图），避免把视频地址当图片输入。 */
+  function referenceImageForSelectedClip(
+    conversation: AgentConversation,
+    clip: AgentClipRef,
+  ): string {
+    if (clip.kind === 'image') return clip.url
+    if (clip.thumbnail) return clip.thumbnail
+    if (clip.kind !== 'video') return ''
+    const shotId = conversation.production?.shots.find((shot) => shot.clipId === clip.id)?.id ||
+      shotIdFromClipName(clip.name)
+    if (!shotId) return ''
+    const storyboardShot = conversation.storyboard?.shots.find((shot) => shot.id === shotId)
+    const image = storyboardShot?.referenceImage || ''
+    if (image && !/^data:image\/svg/i.test(image)) return image
+    return ''
+  }
+
+  /**
+   * 把模型分析后的 generate_image / generate_video 绑定到本轮选中的固定片段：
+   * - 保留原时间点与时长，画幅/分辨率跟随项目；
+   * - 选中视频的中间图片标记 intermediate，成功后不覆盖原片段；
+   * - 视频可引用本轮刚生成的图片（reference_generation_id）作为首帧参考。
+   */
+  function createSelectedTargetGeneration(
+    conversation: AgentConversation,
+    call: AgentToolCall,
+    clip: AgentClipRef,
+    base: AgentGeneration,
+    expectedRevision?: number,
+  ): AgentGeneration {
+    const project = conversation.projectId
+      ? useEditProjectStore().getProject(conversation.projectId)
+      : null
+    const targeted = createMediaRevisionGeneration(clip, base.prompt, {
+      aspectRatio: project?.aspectRatio || base.aspectRatio,
+      resolution: project?.resolution || '2K',
+      expectedRevision,
+    }, base.kind)
+    targeted.sceneId = base.sceneId
+    targeted.intermediate = targeted.kind === 'image' && clip.kind !== 'image'
+    if (targeted.kind === 'image') {
+      const referenceImage = referenceImageForSelectedClip(conversation, clip)
+      if (referenceImage) targeted.referenceImageUrl = referenceImage
+    }
+    if (targeted.kind === 'video') {
+      const referenceGenerationId = String(
+        call.args.reference_generation_id || call.args.image_generation_id || '',
+      ).trim()
+      if (referenceGenerationId) {
+        const reference = findGeneration(conversation, referenceGenerationId)
+        if (!reference || reference.kind !== 'image') {
+          throw new Error('reference_generation_id 必须是本轮 generate_image 返回的图片生成 id。')
+        }
+        if (reference.targetClipId && reference.targetClipId !== clip.id) {
+          throw new Error('引用的参考图不属于当前选中的片段，已阻止跨片段使用。')
+        }
+        if (reference.status !== 'succeeded' || !reference.images?.[0]) {
+          throw new Error(
+            `参考图尚未生成成功（${reference.status}${reference.error ? `：${reference.error}` : ''}），请先等待 generate_image 成功后再生成视频。`,
+          )
+        }
+        targeted.referenceGenerationId = reference.id
+        targeted.referenceImageUrl = reference.images[0]
+      }
+    }
+    return targeted
+  }
+
   /** 内置工具宿主：模型 schema 与副作用分离，项目写入复用已有事务接口。 */
   async function executeBuiltinTool(
     conversation: AgentConversation,
     assistant: AgentMessage,
     call: AgentToolCall,
-    timeline: { revision?: number; allowedClipIds?: Set<string>; allowedMotionIds?: Set<string>; allowedToolNames?: Set<string> },
+    timeline: {
+      revision?: number
+      allowedClipIds?: Set<string>
+      allowedMotionIds?: Set<string>
+      allowedToolNames?: Set<string>
+      selectedClips?: AgentClipRef[]
+    },
   ): Promise<unknown> {
     const mode = conversation.mode || 'chat'
     const CHAT_READ_ONLY_TOOLS = [
@@ -3691,6 +3733,46 @@ export const useAgentStore = defineStore('agent', () => {
     }
 
     if (call.name === 'generate_image' || call.name === 'generate_video') {
+      const selectedTarget = resolveSelectedGenerationClip(call, timeline.selectedClips)
+      if (selectedTarget) {
+        const generation = buildAgentGeneration(call)
+        if (!generation) throw new Error('缺少可执行的 prompt 生成参数。')
+        const targeted = createSelectedTargetGeneration(
+          conversation,
+          call,
+          selectedTarget,
+          generation,
+          timeline.revision,
+        )
+        // 选中片段的修改是用户当前等待的交付：宿主等待完成后拿到图片结果/原位替换结果，
+        // 模型下一步才能可靠地引用刚生成的图片作为视频首帧。
+        const result = await runGeneration(conversation, assistant, call, targeted)
+        if (!result || result.status !== 'succeeded') {
+          throw new Error(
+            `${call.name === 'generate_image' ? '图片' : '视频'}生成失败：${result?.error || '未知错误'}`,
+          )
+        }
+        const url = result.kind === 'image' ? result.images?.[0] : result.videoUrl
+        if (!url) throw new Error('生成成功但没有返回可用素材地址。')
+        const referenceHint = result.intermediate
+          ? `中间参考图已生成（不替换原片段）；下一步调用 generate_video 时传 target_clip_id="${selectedTarget.id}" 和 reference_generation_id="${result.id}"。`
+          : result.replacementStatus === 'replaced'
+            ? `已生成并原位替换选中片段「${selectedTarget.name}」，保留原时间点与时长。`
+            : `素材已生成，但未写回项目：${result.replacementError || '目标片段已变化。'}`
+        return {
+          ok: true,
+          status: 'succeeded',
+          generationId: result.id,
+          kind: result.kind,
+          imageUrl: result.kind === 'image' ? url : undefined,
+          videoUrl: result.kind === 'video' ? url : undefined,
+          intermediate: !!result.intermediate,
+          targetClipId: selectedTarget.id,
+          duration: result.duration,
+          replacementStatus: result.replacementStatus,
+          message: referenceHint,
+        }
+      }
       if (call.name === 'generate_video') assertVideoStoryboardConfirmed(conversation)
       const generation = buildAgentGeneration(call)
       if (!generation) throw new Error('缺少可执行的 prompt 生成参数。')
@@ -3768,7 +3850,6 @@ export const useAgentStore = defineStore('agent', () => {
         : undefined
     authExpired.value = false
     let pendingTool: AgentToolCall | null = null
-    let pendingMediaClips: AgentClipRef[] | null = null
     let pendingMediaAttachments: AgentAttachment[] | null = null
 
     const localAgentStore = useLocalAgentStore()
@@ -3787,16 +3868,21 @@ export const useAgentStore = defineStore('agent', () => {
       : ''
     const skillsText = [uploadSkillsText, pipelineSkillsText].filter(Boolean).join('\n\n')
 
+    const selectedMotionOrAnimation = selectedRoute === 'motion' || selectedRoute === 'animation'
+    const requestedAigcConversion =
+      conversation.mode === 'create' &&
+      selectedMotionOrAnimation &&
+      selectedClipsShouldUseAigc(
+        conversation,
+        selectedClips,
+        selectedClipInstructionText(selectedClips, targetUser?.content || ''),
+      )
+    // 选中 AIGC 图片/视频，或显式把选中动效片段改用 AIGC：必须先由聊天模型做需求分析与改写提示词，
+    // 再由它调用带 target_clip_id 的 generate_image / generate_video 完成串联生成与原位替换。
+    const mediaRevisionSelection = conversation.mode === 'create' &&
+      ((selectedRoute === 'media' && creativeEngine === 'aigc') || requestedAigcConversion)
+
     try {
-      const selectedMotionOrAnimation = selectedRoute === 'motion' || selectedRoute === 'animation'
-      const requestedAigcConversion =
-        conversation.mode === 'create' &&
-        selectedMotionOrAnimation &&
-        selectedClipsShouldUseAigc(
-          conversation,
-          selectedClips,
-          selectedClipInstructionText(selectedClips, targetUser?.content || ''),
-        )
       const selectedClipModeError = validateSelectedClipMode(selectedClips, creativeEngine, {
         requestedAigcConversion,
       })
@@ -3804,18 +3890,6 @@ export const useAgentStore = defineStore('agent', () => {
         assistant.model = '片段模式校验'
         assistant.status = 'error'
         assistant.error = selectedClipModeError.message
-      } else if (requestedAigcConversion) {
-        // 选中的是动效工程/代码动画，但用户明确要求（或 AIGC 模式要求重生成）走 AIGC：
-        // 直接进入视频模型链路，不再把消息交给动画改稿提示词与动效工具白名单。
-        assistant.model = AGENT_VIDEO_MODEL_LABEL
-        assistant.content = `已把选中的 ${selectedClips.length} 段交给 ${AGENT_VIDEO_MODEL_LABEL} 重新生成，完成后会原位替换，保留原时间点与时长。`
-        assistant.status = 'done'
-        pendingMediaClips = selectedClips
-      } else if (selectedRoute === 'media' && creativeEngine === 'aigc') {
-        assistant.model = '多模态素材编辑'
-        assistant.content = `已将 ${selectedClips.length} 个选中片段的原素材与需求提交给对应模型，未经过文生视频改写。`
-        assistant.status = 'done'
-        pendingMediaClips = selectedClips
       } else if (requestRoute === 'attachment-media' && conversation.mode === 'create' && creativeEngine === 'aigc') {
         assistant.model = '多模态素材编辑'
         assistant.content = `已将 ${targetUser?.attachments?.length || 0} 份原素材与你的原话提交给对应模型，未经过文生视频改写。`
@@ -3825,7 +3899,7 @@ export const useAgentStore = defineStore('agent', () => {
         assistant.model = '选中片段路由'
         assistant.status = 'error'
         assistant.error = '代码动画、媒体与音频不能混在同一轮修改。请按类型分别选择后发送；本次未修改任何片段。'
-      } else if (engine) {
+      } else if (engine && !mediaRevisionSelection) {
         assistant.model = engine.name
         // 本机 Agent 首字节可能要等几十秒：先把启动状态放进运行日志，
         // 避免用户看到长时间「没有任何动作」。
@@ -3913,12 +3987,20 @@ export const useAgentStore = defineStore('agent', () => {
           allowedClipIds?: Set<string>
           allowedMotionIds?: Set<string>
           allowedToolNames?: Set<string>
-        } = { revision: startRevision, allowedClipIds, allowedMotionIds }
+          selectedClips?: AgentClipRef[]
+        } = {
+          revision: startRevision,
+          allowedClipIds,
+          allowedMotionIds,
+          selectedClips: mediaRevisionSelection ? selectedClips : undefined,
+        }
         const createMode = conversation.mode === 'create'
         const nativeTools = selectedClips.length
-          ? selectedRoute === 'motion'
-            ? motionSelectionTools()
-            : []
+          ? mediaRevisionSelection
+            ? mediaSelectionTools()
+            : selectedRoute === 'motion'
+              ? motionSelectionTools()
+              : []
           : agentToolsForMode(createMode ? 'create' : 'chat', creativeEngine, preferredEngine)
         // schema、原生调用和旧文本工具共用同一权限集合，不能靠模型自觉。
         timeline.allowedToolNames = new Set(nativeTools.map((tool) => tool.function.name))
@@ -3931,7 +4013,7 @@ export const useAgentStore = defineStore('agent', () => {
           signal: controller.signal,
           // 1M 上下文的模型用满 60 万字符；老模型按自身上下文收窄，不再一律 6.4 万。
           contextChars: contextBudgetCharsFor(modelStore.selectedModel.context),
-          legacyToolCalls: createMode && (!selectedClips.length || selectedRoute === 'motion'),
+          legacyToolCalls: createMode && (!selectedClips.length || selectedRoute === 'motion' || mediaRevisionSelection),
           stream: async (request) => {
             try {
               return await streamAgentChat({
@@ -4023,7 +4105,7 @@ export const useAgentStore = defineStore('agent', () => {
         // 固定目标路由没有开放 Harness 工具，仍保留旧的误调用拦截。
         const toolCalls = selectedClips.length ? extractAgentToolCalls(raw) : []
         assistant.content = raw
-        if (selectedRoute === 'animation') {
+        if (selectedRoute === 'animation' && !mediaRevisionSelection) {
           // 动画协议只接受固定 clipId 的完整源码；误返回生成工具也绝不执行。
           applyAnimationEditsFromReply(conversation, assistant, selectedClips, startRevision)
           assistant.content = stripAgentControlBlocks(assistant.content)
@@ -4111,10 +4193,6 @@ export const useAgentStore = defineStore('agent', () => {
     // 已决定重新排队：这一轮没有结果可收尾，等名额释放后从头执行。
     if (run.requeue) return
 
-    if (pendingMediaClips) {
-      void runSelectedMediaRevisions(conversation, assistant, pendingMediaClips, startRevision)
-      return
-    }
     if (pendingMediaAttachments) {
       void runAttachmentMediaRevisions(conversation, assistant, pendingMediaAttachments)
       return

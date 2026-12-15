@@ -1006,8 +1006,9 @@ try {
         return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } })
       }
       if (payload.content !== undefined) return streamedResponse(event({ choices: [{ delta: { content: payload.content }, finish_reason: 'stop' }] }))
+      const resolvedArgs = typeof payload.args === 'function' ? payload.args(request) : (payload.args || {})
       return streamedResponse([
-        event({ choices: [{ delta: { tool_calls: [{ index: 0, id: `store_tool_${modelRequests.length}`, type: 'function', function: { name: payload.name, arguments: JSON.stringify(payload.args || {}) } }] }, finish_reason: 'tool_calls' }] }),
+        event({ choices: [{ delta: { tool_calls: [{ index: 0, id: `store_tool_${modelRequests.length}`, type: 'function', function: { name: payload.name, arguments: JSON.stringify(resolvedArgs) } }] }, finish_reason: 'tool_calls' }] }),
         'data: [DONE]\n\n',
       ].join(''))
     }
@@ -2442,6 +2443,16 @@ try {
   const selectedModelsBefore = modelRequests.length
   const selectedVideoBefore = videoCreateRequests.length
   const selectedMotionCreatesBefore = motionCreateRequests.length
+  queuedResponses.push(
+    {
+      name: 'generate_video',
+      args: {
+        prompt: 'S06 镜头：暖色灯光下的后厨电影感视频，蒸汽与锅气升腾，镜头缓慢推进。',
+        target_clip_id: selectedAigcClip.id,
+      },
+    },
+    { content: '已分析选中片段需求，并按改写后的镜头提示词重新生成、原位替换为 AIGC 视频。', toolCalls: [] },
+  )
   await store.sendMessage('', {
     conversationId: selectedAigcConversation.id,
     mode: 'create',
@@ -2473,17 +2484,21 @@ try {
   const replacedSelectedClip = projects.getProject(selectedAigcProjectId)?.tracks
     .flatMap((track) => track.clips)
     .find((clip) => clip.id === selectedAigcClip.id)
-  assert.equal(modelRequests.length, selectedModelsBefore, '选中动效片段指定 AIGC 时不应再交给聊天模型走动画改稿')
+  assert.equal(modelRequests.length, selectedModelsBefore + 2, '选中动效片段指定 AIGC 时必须先经过聊天模型分析需求')
+  const selectedRequest = modelRequests.at(-1)
+  assert.ok(selectedRequest.tools.some((tool) => tool.function.name === 'generate_image'), '选中片段修改必须开放图片生成工具')
+  assert.ok(selectedRequest.tools.some((tool) => tool.function.name === 'generate_video'), '选中片段修改必须开放视频生成工具')
+  const selectedRequestText = JSON.stringify(selectedRequest.messages)
+  assert.match(selectedRequestText, /后厨蒸汽与锅气升腾/, '模型上下文必须带出原镜头画面描述')
+  assert.match(selectedRequestText, /明确要求把选中的动效工程改用 AIGC/, '模型必须收到显式改走 AIGC 的执行协议')
   assert.equal(motionCreateRequests.length, selectedMotionCreatesBefore, '点名的 AIGC 片段不得新建或改写动画工程')
   assert.equal(videoCreateRequests.length, selectedVideoBefore + 1, '必须走 MiniMax H3 视频生成链路')
   const selectedVideoCreate = videoCreateRequests.at(-1)
   assert.equal(selectedVideoCreate.shot, 'S06')
   assert.equal(selectedVideoCreate.body.model, 'MiniMax-H3')
   const selectedVideoBody = JSON.stringify(selectedVideoCreate.body.content || selectedVideoCreate.body.prompt || '')
-  assert.match(selectedVideoBody, /后厨蒸汽与锅气升腾/, '视频提示词应带出原镜头画面描述')
-  assert.match(selectedVideoBody, /AIGC/, '视频提示词应保留用户本轮要求')
-  assert.equal(selectedAigcConversation.messages.at(-1).model, 'MiniMax H3')
-  assert.match(selectedAigcConversation.messages.at(-1).content, /MiniMax H3/)
+  assert.match(selectedVideoBody, /S06 镜头：暖色灯光下的后厨电影感视频/, '视频提示词应使用模型分析改写后的提示词')
+  assert.doesNotMatch(selectedVideoBody, /是这段直接使用AIGC模式生成/, '不得把用户原话未经分析直接交给视频模型')
   assert.ok(replacedSelectedClip, '目标片段不能丢失')
   assert.equal(replacedSelectedClip.kind, 'video', '动效工程片段必须原位替换为 AIGC 视频片段')
   assert.equal(replacedSelectedClip.motionId, undefined, '替换后不得继续挂旧动效工程')
@@ -2493,10 +2508,314 @@ try {
   const replacedAsset = projects.getProject(selectedAigcProjectId)?.assets
     .find((asset) => asset.id === replacedSelectedClip.assetId)
   assert.equal(replacedAsset?.kind, 'video')
-  const selectedGeneration = selectedAigcConversation.messages.at(-1).generations?.[0]
+  const selectedGeneration = selectedAigcConversation.messages.at(-1).generations
+    ?.find((generation) => generation.kind === 'video')
   assert.equal(selectedGeneration?.status, 'succeeded')
   assert.equal(selectedGeneration?.replacementStatus, 'replaced')
   assert.equal(selectedGeneration?.targetSourceKind, 'motion')
+  assert.equal(
+    selectedVideoCreate.body.content?.find((item) => item.type === 'text')?.text,
+    'S06 镜头：暖色灯光下的后厨电影感视频，蒸汽与锅气升腾，镜头缓慢推进。',
+  )
+
+  // 选中 AIGC 视频修改：必须先由模型分析需求；要求先生成图片时，
+  // 先生成中间参考图（不替换原视频），再以该图为首帧生成同长度视频并原位替换。
+  const selectedVideoProjectId = projects.createProject('选中 AIGC 视频先图后视频').id
+  const selectedVideoClip = projects.appendAsset(
+    selectedVideoProjectId,
+    {
+      kind: 'video',
+      name: 'S06 · 后厨剪影',
+      url: 'https://mock.local/uploads/s06-aigc-original.mp4',
+      duration: 9,
+      source: 'library',
+    },
+    { at: 33, duration: 9 },
+  )
+  assert.ok(selectedVideoClip)
+  const selectedVideoConversation = store.createConversation(false)
+  selectedVideoConversation.mode = 'create'
+  selectedVideoConversation.creativeEngine = 'aigc'
+  selectedVideoConversation.projectId = selectedVideoProjectId
+  selectedVideoConversation.storyboard = {
+    id: 'sb_selected_video_aigc',
+    engine: 'aigc',
+    title: '后厨剪影',
+    brief: '验证选中视频先图后视频并原位替换',
+    continuity: '暖黄暗调后厨、四个厨师黑色剪影',
+    aspectRatio: '16:9',
+    resolution: '1080P',
+    delivery: 'full',
+    shots: [
+      {
+        id: 'S06',
+        prompt: '暖黄暗调后厨，一盏钨丝灯照亮蒸汽，四个黑色剪影厨师在长操作台后忙碌',
+        duration: 9,
+        engine: 'aigc',
+        referenceStatus: 'ready',
+        referenceImage: 'https://mock.local/uploads/s06-reference-frame.png',
+        referenceSource: 'aigc',
+      },
+    ],
+    status: 'confirmed',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }
+  const rawVideoRequest = 'AIGC：请你重新先生成图片，然后生成对应的视频。时长9秒钟。暖黄暗调后厨、近纯黑底，上方一盏暖黄钨丝灯作主光。'
+  const analyzedImagePrompt = '暖黄暗调后厨主光参考画面：近纯黑背景，上方一盏暖黄钨丝灯，长操作台与四位厨师黑色剪影。'
+  const analyzedVideoPrompt = '9 秒暖黄暗调后厨镜头：钨丝灯侧逆光把蒸汽与浮尘照成金色，四位剪影厨师依次整理蔬菜、切菜、颠锅并回头递菜。'
+  const selectedVideoModelsBefore = modelRequests.length
+  const selectedVideoImagesBefore = generationRequests.filter((item) => String(item.url).includes('/images/')).length
+  const selectedVideoCreatesBefore = videoCreateRequests.length
+  queuedResponses.push(
+    {
+      name: 'generate_image',
+      args: {
+        prompt: analyzedImagePrompt,
+        aspect_ratio: '16:9',
+        target_clip_id: selectedVideoClip.id,
+      },
+    },
+    {
+      name: 'generate_video',
+      args: (request) => {
+        const toolMessage = [...(request.messages || [])].reverse()
+          .find((item) => item.role === 'tool' && item.name === 'generate_image')
+        const parsed = JSON.parse(String(toolMessage?.content || '{}'))
+        assert.equal(parsed.intermediate, true, '选中视频先生成的图片必须是中间参考图')
+        return {
+          prompt: analyzedVideoPrompt,
+          target_clip_id: selectedVideoClip.id,
+          reference_generation_id: parsed.generationId,
+        }
+      },
+    },
+    { content: '已按需求分析先生成参考图，再用该图生成 9 秒视频并原位替换选中片段。', toolCalls: [] },
+  )
+  await store.sendMessage(rawVideoRequest, {
+    conversationId: selectedVideoConversation.id,
+    mode: 'create',
+    automation: 'default',
+    creativeEngine: 'aigc',
+    projectId: selectedVideoProjectId,
+    clips: [{
+      id: selectedVideoClip.id,
+      name: selectedVideoClip.name,
+      kind: 'video',
+      trackId: 'trk_selected_video_aigc',
+      trackName: '轨道 1',
+      trackKind: 'video',
+      start: 33,
+      duration: 9,
+      url: selectedVideoClip.url,
+      assetName: 's06-aigc-original.mp4',
+      scope: 'clip',
+      note: rawVideoRequest,
+    }],
+  })
+  for (let index = 0; index < 4000; index += 1) {
+    const current = projects.getProject(selectedVideoProjectId)?.tracks
+      .flatMap((track) => track.clips)
+      .find((clip) => clip.id === selectedVideoClip.id)
+    if (current?.kind === 'video' && current.url.includes('mock.local/generated')) break
+    await sleepFor(4)
+  }
+  assert.equal(modelRequests.length, selectedVideoModelsBefore + 3, '选中视频修改必须经过模型分析、先出图、再出视频三步')
+  const firstVideoEditRequest = modelRequests[selectedVideoModelsBefore]
+  assert.ok(firstVideoEditRequest.tools.some((tool) => tool.function.name === 'generate_image'))
+  assert.ok(firstVideoEditRequest.tools.some((tool) => tool.function.name === 'generate_video'))
+  assert.match(JSON.stringify(firstVideoEditRequest.messages), /选中图片\/视频修改：必须先分析用户需求/)
+  assert.match(JSON.stringify(firstVideoEditRequest.messages), /参考图|s06-reference-frame/, '选中视频上下文应带出可用参考画面')
+  assert.equal(
+    generationRequests.filter((item) => String(item.url).includes('/images/')).length,
+    selectedVideoImagesBefore + 1,
+    '必须先调用一次图片生成作为中间参考图',
+  )
+  const imageBodyText = JSON.stringify(generationRequests
+    .filter((item) => String(item.url).includes('/images/'))
+    .at(-1)?.body || '')
+  assert.match(imageBodyText, /暖黄暗调后厨主光参考画面/)
+  assert.doesNotMatch(imageBodyText, /AIGC：请你重新先生成图片/, '图片模型不得直接收到未经分析的用户原话')
+  assert.equal(videoCreateRequests.length, selectedVideoCreatesBefore + 1, '中间图片生成后必须再生成一次视频')
+  const chainedVideoCreate = videoCreateRequests.at(-1)
+  const chainedContent = chainedVideoCreate.body.content || []
+  assert.equal(chainedVideoCreate.body.duration, 9, '视频生成必须保留选中片段原时长')
+  assert.equal(chainedContent.find((item) => item.type === 'text')?.text, analyzedVideoPrompt)
+  const firstFrame = chainedContent.find((item) => item.type === 'image_url')
+  assert.equal(firstFrame?.role, 'first_frame')
+  assert.equal(firstFrame?.image_url?.url, 'https://mock.local/generated/cup.png', '视频首帧必须使用上一步生成的图片')
+  assert.doesNotMatch(JSON.stringify(chainedContent), /AIGC：请你重新先生成图片/, '视频模型不得直接收到未经分析的用户原话')
+  const replacedSelectedVideo = projects.getProject(selectedVideoProjectId)?.tracks
+    .flatMap((track) => track.clips)
+    .find((clip) => clip.id === selectedVideoClip.id)
+  assert.equal(replacedSelectedVideo?.kind, 'video')
+  assert.equal(replacedSelectedVideo?.start, 33, '原位替换必须保留原时间点')
+  assert.equal(replacedSelectedVideo?.duration, 9, '原位替换必须保留原时长')
+  assert.match(replacedSelectedVideo?.url || '', /mock\.local\/generated\/mock_task_/)
+  const selectedVideoGenerations = selectedVideoConversation.messages.at(-1).generations || []
+  const intermediateImage = selectedVideoGenerations.find((item) => item.kind === 'image')
+  const finalVideo = selectedVideoGenerations.find((item) => item.kind === 'video')
+  assert.equal(intermediateImage?.intermediate, true, '中间参考图必须标记为 intermediate')
+  assert.equal(intermediateImage?.replacementStatus, undefined, '中间参考图不得覆盖原视频片段')
+  assert.equal(finalVideo?.status, 'succeeded')
+  assert.equal(finalVideo?.replacementStatus, 'replaced')
+  assert.equal(finalVideo?.referenceGenerationId, intermediateImage?.id)
+  assert.equal(finalVideo?.referenceImageUrl, 'https://mock.local/generated/cup.png')
+
+  // 选中 AIGC 视频直接重做：模型分析后直接调用 generate_video（不先生成图片），
+  // 宿主用原视频作参考生成新视频并原位替换。
+  const directRedoProjectId = projects.createProject('选中 AIGC 视频直接重做').id
+  const directRedoClip = projects.appendAsset(
+    directRedoProjectId,
+    {
+      kind: 'video',
+      name: 'S02 · 产品镜头',
+      url: 'https://mock.local/uploads/s02-direct-original.mp4',
+      duration: 5,
+      source: 'library',
+    },
+    { at: 8, duration: 5 },
+  )
+  assert.ok(directRedoClip)
+  const directRedoSourceUrl = directRedoClip.url
+  const directRedoConversation = store.createConversation(false)
+  directRedoConversation.mode = 'create'
+  directRedoConversation.creativeEngine = 'aigc'
+  directRedoConversation.projectId = directRedoProjectId
+  const directRedoModelsBefore = modelRequests.length
+  const directRedoImagesBefore = generationRequests.filter((item) => String(item.url).includes('/images/')).length
+  const directRedoVideosBefore = videoCreateRequests.length
+  const directVideoPrompt = '产品特写镜头重做：柔和侧光下金属杯缓慢旋转，背景压暗，镜头轻微推近。'
+  queuedResponses.push(
+    {
+      name: 'generate_video',
+      args: {
+        prompt: directVideoPrompt,
+        target_clip_id: directRedoClip.id,
+        duration: 5,
+      },
+    },
+    { content: '已分析需求并直接重做视频，原位替换选中片段。', toolCalls: [] },
+  )
+  await store.sendMessage('把这段视频重做一下，背景压暗一点', {
+    conversationId: directRedoConversation.id,
+    mode: 'create',
+    automation: 'default',
+    creativeEngine: 'aigc',
+    projectId: directRedoProjectId,
+    clips: [{
+      id: directRedoClip.id,
+      name: directRedoClip.name,
+      kind: 'video',
+      trackId: 'trk_direct_redo',
+      trackName: '轨道 1',
+      trackKind: 'video',
+      start: 8,
+      duration: 5,
+      url: directRedoClip.url,
+      scope: 'clip',
+    }],
+  })
+  for (let index = 0; index < 4000; index += 1) {
+    const current = projects.getProject(directRedoProjectId)?.tracks
+      .flatMap((track) => track.clips)
+      .find((clip) => clip.id === directRedoClip.id)
+    if (current?.kind === 'video' && current.url.includes('mock.local/generated')) break
+    await sleepFor(4)
+  }
+  assert.equal(modelRequests.length, directRedoModelsBefore + 2, '直接重做视频也要先经过模型分析')
+  assert.equal(
+    generationRequests.filter((item) => String(item.url).includes('/images/')).length,
+    directRedoImagesBefore,
+    '直接重做视频不应额外生成图片',
+  )
+  assert.equal(videoCreateRequests.length, directRedoVideosBefore + 1)
+  const directVideoCreate = videoCreateRequests.at(-1)
+  assert.equal(directVideoCreate.body.content?.find((item) => item.type === 'video_url')?.role, 'reference_video')
+  assert.equal(
+    directVideoCreate.body.content?.find((item) => item.type === 'video_url')?.video_url?.url,
+    directRedoSourceUrl,
+    '直接重做视频必须使用原视频作参考',
+  )
+  assert.equal(directVideoCreate.body.content?.find((item) => item.type === 'text')?.text, directVideoPrompt)
+  assert.doesNotMatch(JSON.stringify(directVideoCreate.body.content), /把这段视频重做一下/, '不得把用户原话直接当视频提示词')
+  const replacedDirectRedo = projects.getProject(directRedoProjectId)?.tracks
+    .flatMap((track) => track.clips)
+    .find((clip) => clip.id === directRedoClip.id)
+  assert.equal(replacedDirectRedo?.start, 8)
+  assert.equal(replacedDirectRedo?.duration, 5)
+  const directRedoGeneration = directRedoConversation.messages.at(-1).generations
+    ?.find((item) => item.kind === 'video')
+  assert.equal(directRedoGeneration?.replacementStatus, 'replaced')
+
+  // 选中片段修改只能绑定本轮选中目标：模型越权指定未选中片段必须被宿主拦截，原片段保持不动。
+  const guardProjectId = projects.createProject('选中片段越权目标拦截').id
+  const guardSelectedClip = projects.appendAsset(
+    guardProjectId,
+    {
+      kind: 'video',
+      name: 'S01 · 选中镜头',
+      url: 'https://mock.local/uploads/guard-selected.mp4',
+      duration: 6,
+      source: 'library',
+    },
+    { at: 0, duration: 6 },
+  )
+  const guardOtherClip = projects.appendAsset(
+    guardProjectId,
+    {
+      kind: 'video',
+      name: 'S02 · 未选中镜头',
+      url: 'https://mock.local/uploads/guard-unselected.mp4',
+      duration: 6,
+      source: 'library',
+    },
+    { at: 6, duration: 6 },
+  )
+  assert.ok(guardSelectedClip && guardOtherClip)
+  const guardConversation = store.createConversation(false)
+  guardConversation.mode = 'create'
+  guardConversation.creativeEngine = 'aigc'
+  guardConversation.projectId = guardProjectId
+  const guardVideosBefore = videoCreateRequests.length
+  queuedResponses.push(
+    {
+      name: 'generate_video',
+      args: {
+        prompt: '试图改动未选中镜头的分析提示词。',
+        target_clip_id: guardOtherClip.id,
+      },
+    },
+    { content: '目标片段不在本轮选中范围，未修改任何片段。', toolCalls: [] },
+  )
+  await store.sendMessage('把这段视频重做一下', {
+    conversationId: guardConversation.id,
+    mode: 'create',
+    automation: 'default',
+    creativeEngine: 'aigc',
+    projectId: guardProjectId,
+    clips: [{
+      id: guardSelectedClip.id,
+      name: guardSelectedClip.name,
+      kind: 'video',
+      trackId: 'trk_guard_selected',
+      trackName: '轨道 1',
+      trackKind: 'video',
+      start: 0,
+      duration: 6,
+      url: guardSelectedClip.url,
+      scope: 'clip',
+    }],
+  })
+  for (let index = 0; index < 4000; index += 1) {
+    if (guardConversation.messages.at(-1)?.status === 'done') break
+    await sleepFor(4)
+  }
+  assert.equal(videoCreateRequests.length, guardVideosBefore, '越权 target_clip_id 不得发起任何视频生成')
+  const guardClips = projects.getProject(guardProjectId)?.tracks.flatMap((track) => track.clips) || []
+  assert.equal(guardClips.find((clip) => clip.id === guardSelectedClip.id)?.url, guardSelectedClip.url)
+  assert.equal(guardClips.find((clip) => clip.id === guardOtherClip.id)?.url, guardOtherClip.url)
+  assert.equal(guardConversation.messages.at(-1).generations?.length || 0, 0, '越权调用不得产生生成记录')
 
   // 动画模式下选中动画片段却要求 AIGC：按模式边界拦截，提醒切换到「AIGC 模式」，不得自行转换。
   const animationAigcProjectId = projects.createProject('动画模式选中片段改 AIGC').id

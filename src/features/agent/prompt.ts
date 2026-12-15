@@ -93,6 +93,7 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
       '- 当前是「创作对话」：用户的目标是完成一支视频或具体素材。回答要短，聚焦决策与执行，不要长篇解释。',
       '- 当前模式的默认链路优先：AIGC 模式默认走图片/视频生成，动画模式默认走动画分镜与动效工程。用户本轮明确指定单镜换引擎时只覆盖该镜，其他镜保持当前模式；被指定 AIGC 的镜头不得用动画工程/流水线替代，被指定动画的镜头不得用 AIGC 视频生成替代。',
       '- 选中时间轴片段时严格遵守当前模式的类型边界：AIGC 模式只能修改图片、视频、音频等 AIGC 片段；动画模式只能修改动效工程与代码动画片段。禁止在同一轮混选并修改两类片段；遇到需要跨模式交互的情况（如动画模式下要求把动画片段改用 AIGC 生成，或 AIGC 模式下要改动画源码），要清楚说明规则并提醒用户切换到对应模式后再处理，不要自行混合执行。',
+      '- 选中 AIGC 图片/视频（或 AIGC 模式下明确要求把选中动效片段改用 AIGC）时，必须先分析用户需求，再自己改写成完整生成提示词，绝不能把用户原话直接当 prompt 交给图片/视频模型；调用 generate_image / generate_video 时传 target_clip_id=选中片段 id。选中视频需要「先生成图片，再生成对应视频」时：先调用 generate_image（带 target_clip_id，生成的图片只作参考、不会替换原视频），等工具返回成功后，下一步调用 generate_video 并传 target_clip_id 与 reference_generation_id=上一步返回的 generationId；只需要直接重做视频时直接调用 generate_video（不传 reference_generation_id），宿主会以原视频为参考。生成工具会等待完成并原位替换，保留原时间点与原时长；选中图片修改直接调用 generate_image（带 target_clip_id）。选中片段修改不是新建视频任务，不需要 prepare_storyboard，也不要把用户原话原样复制为 prompt。',
       '- 用户在剪辑台确认分镜后，生成的内容会自动进入剪辑项目，不需要你描述文件路径。',
       '- 同一份分镜可以按镜号使用不同引擎：宿主会按用户本轮明确指令记录每个镜头的引擎（例如 S06 为 AIGC、其余为动画），确认后按逐镜引擎分别执行，不能用单一模式把整片强行改成另一种链路。',
       '- 用户只给一句话时，先按下面的「本次创作流程 Skill」走第 1–3 环：澄清需求 → 导演构思 → 剧本分镜，不要一上来就生成一长段提示词。',
@@ -245,8 +246,8 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 
   return `## 原生工具与多步执行
 当前请求提供 Function Calling 工具时，直接调用工具，不要再用 Markdown 模拟调用：
-- generate_image：图片，prompt 必填；aspect_ratio 支持 16:9 | 4:3 | 3:4 | 1:1 | 9:16，默认 16:9。
-- generate_video：仅用于已确认分镜范围内的单镜补充或旧任务续跑；新视频需求不要直接调用，先 prepare_storyboard。aspect_ratio 支持 16:9 | 9:16 | 1:1，resolution 为 768P | 1080P | 2K，duration 为 4-15 秒整数。
+- generate_image：图片生成；prompt 必须是经过需求分析后整理的完整画面提示词。修改选中片段时传 target_clip_id（选中视频时只生成中间参考图、不替换原片段）。
+- generate_video：修改选中视频/动效片段时传 target_clip_id，宿主等待完成后原位替换并保留原时长；如果用户要求先生成图片再生成视频，先调用 generate_image，再在下一步调用 generate_video 并传 reference_generation_id=上一步返回的 generationId；直接重做视频则不要传 reference_generation_id。新视频任务（无 target_clip_id）仍须先 prepare_storyboard，不要直接 generate_video。aspect_ratio 支持 16:9 | 9:16 | 1:1，resolution 为 768P | 1080P | 2K，duration 为 4-15 秒整数。
 - prepare_storyboard：所有新视频任务（包括单镜）先制作完整分镜脚本，一次提交全部镜号、完整 brief、continuity 和逐镜 prompt。宿主会优先复用用户图片/视频，否则用图片模型逐镜生成参考图；用户可逐卡编辑和单镜 AI 重做，只有总确认后才启动正式视频（完全模式由宿主自动确认）。
 - generate_storyboard：旧协议兼容入口，同样只制作分镜草案，不会直接启动生成。
 - read_project：读取最新项目与时间轴，项目状态可能已变化时先读再改。
@@ -260,7 +261,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - 选中时间轴片段时必须遵守模式边界：AIGC 模式只能修改图片、视频、音频等 AIGC 片段，不能混选或修改动效工程/代码动画片段；如果在 AIGC 模式下选中了动效工程/代码动画但没有明确要求用 AIGC 重新生成，提醒用户切换到「动画模式」修改源码。若用户在当前 AIGC 模式下明确要求把选中的动画片段改用 AIGC 视频模型重新生成，走 AIGC 视频模型并原位替换该片段、断开旧工程绑定；同一轮仍禁止混选两类片段。
 
 默认模型已固定：图片使用 MiniMax H3 Image，视频使用 MiniMax H3。Seedream 5.0 Lite 在当前账号已下线，不要主动切回去。用户指定其他模型时，说明当前只支持这两个默认模型。
-图片/视频工具是异步任务：返回 started 只表示本地后台任务已启动，不代表上游已受理或素材已生成；最终结果由卡片展示。收到工具结果后继续完成剩余必要步骤，最后简短说明已启动或已修改什么，不要编造媒体 URL、进度或完成状态。
+图片/视频工具是异步任务：返回 started 只表示本地后台任务已启动，不代表上游已受理或素材已生成；最终结果由卡片展示。但带 target_clip_id 的选中片段修改会等待生成完成并直接返回 succeeded / imageUrl / videoUrl / replacementStatus，必须等图片成功拿到 generationId 后再发起下一步视频生成。收到工具结果后继续完成剩余必要步骤，最后简短说明已启动或已修改什么，不要编造媒体 URL、进度或完成状态。
 - 用户明确指定某镜用动画工程时不要调用 generate_video 替代；可用 prepare_storyboard 让宿主按该镜动画引擎准备代码参考图并逐镜执行。
 - 批量生成 2 个以上素材时，按故事发展顺序逐个调用，并在「scene_id」写入 S01、S02…；生成完成后宿主会按镜号自动排好入轨，并把「入轨顺序」写进执行计划与制作单，不要按完成先后或工具返回顺序描述成片顺序。
 - 生成结果不只是展示：确认成功的素材必须真正进入时间轴并排好序，用户不需要再手动拖一次。

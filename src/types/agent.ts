@@ -207,6 +207,11 @@ export interface AgentGeneration {
   /** 目标片段原类型；motion/animation 改走 AIGC 时不再把 HTML 工程地址当图片/视频参考。 */
   targetSourceKind?: 'image' | 'video' | 'motion' | 'animation'
   targetRevision?: number
+  /** 中间参考素材（如选中视频先重生成图片）：成功也不得覆盖原片段。 */
+  intermediate?: boolean
+  /** 生成视频时作为首帧/参考的本轮图片生成 id 与图片地址。 */
+  referenceGenerationId?: string
+  referenceImageUrl?: string
   replacementStatus?: 'replaced' | 'stale'
   replacementError?: string
 }

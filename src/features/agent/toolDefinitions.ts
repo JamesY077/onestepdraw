@@ -117,17 +117,21 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'generate_image',
-      description: '提交一张图片的后台生成任务。结果与进度会显示在对话卡片中；工具返回“已提交”不代表图片已经生成完成。',
+      description: '生成一张图片。修改选中视频/图片时必须传 target_clip_id，宿主会等待完成后原位替换图片片段；修改选中视频时生成的图片只作为下一步视频的参考图（不替换原视频），成功后需继续调用 generate_video 并传 reference_generation_id。未传 target_clip_id 时是后台任务，结果与进度显示在对话卡片中。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         required: ['prompt'],
         properties: {
-          prompt: { type: 'string', description: '完整、具体的中文画面描述。' },
+          prompt: { type: 'string', description: '经过需求分析后整理的完整、具体的中文画面提示词，不能直接照抄用户原话。' },
           aspect_ratio: { type: 'string', enum: ['16:9', '4:3', '3:4', '1:1', '9:16'] },
           scene_id: {
             type: 'string',
             description: '故事顺序镜号，如 S01、S02。批量生成多张时必填，宿主按它排序入轨并写入制作单。',
+          },
+          target_clip_id: {
+            type: 'string',
+            description: '修改选中片段时必填：只能使用用户消息「选中片段」清单里的片段 id。不传则生成新素材。',
           },
         },
       },
@@ -137,19 +141,27 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'generate_video',
-      description: '提交一段视频的后台生成任务。结果与进度会显示在对话卡片中；工具返回“已提交”不代表视频已经生成完成。',
+      description: '生成一段视频。修改选中视频/动效片段时必须传 target_clip_id，宿主会等待完成后原位替换目标片段并保留原时间点与时长。若用户要求先生成图片再生成视频：先调用 generate_image，成功后在下一步调用本工具并传 reference_generation_id=上一步返回的 generationId；直接重做视频时不传 reference_generation_id，宿主使用原视频作参考。未传 target_clip_id 时是后台任务。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         required: ['prompt'],
         properties: {
-          prompt: { type: 'string', description: '完整、具体的镜头与运动描述。' },
+          prompt: { type: 'string', description: '经过需求分析后整理的完整、具体的镜头与运动提示词，不能直接照抄用户原话。' },
           aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1'] },
           resolution: { type: 'string', enum: ['768P', '1080P', '2K'] },
           duration: { type: 'integer', minimum: 4, maximum: 15 },
           scene_id: {
             type: 'string',
             description: '故事顺序镜号，如 S01、S02。批量生成多条时必填，宿主按它排序入轨并写入制作单。',
+          },
+          target_clip_id: {
+            type: 'string',
+            description: '修改选中片段时必填：只能使用用户消息「选中片段」清单里的片段 id。不传则生成新素材。',
+          },
+          reference_generation_id: {
+            type: 'string',
+            description: '先生成图片再生成视频时，填写上一步 generate_image（带 target_clip_id）成功返回的 generationId；直接重做视频时不要传。',
           },
         },
       },
@@ -608,6 +620,27 @@ export function motionSelectionTools(): AgentToolDefinition[] {
   )
 }
 
+/**
+ * 用户点选图片/视频片段（或在 AIGC 模式下把选中动效片段改为 AIGC）时的工具集。
+ * 只保留针对选中目标的分析、生成与必要时间轴操作；generate_image / generate_video
+ * 必须绑定 target_clip_id，宿主会等待生成完成并按原时间点、时长原位替换。
+ */
+const MEDIA_SELECTION_TOOL_NAMES = new Set([
+  'update_plan',
+  'search_knowledge',
+  'read_knowledge',
+  'read_project',
+  'edit_timeline',
+  'generate_image',
+  'generate_video',
+])
+
+export function mediaSelectionTools(): AgentToolDefinition[] {
+  return agentToolsForMode('create', 'aigc').filter((tool) =>
+    MEDIA_SELECTION_TOOL_NAMES.has(tool.function.name),
+  )
+}
+
 function short(value: unknown, max = 72): string {
   const text = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : ''
   return text.length > max ? `${text.slice(0, max)}…` : text
@@ -631,9 +664,15 @@ export function presentAgentToolCall(call: AgentToolCall): { title: string; deta
       return { title: '更新时间轴', detail: `${count} 项操作` }
     }
     case 'generate_image':
-      return { title: '提交图片生成', detail: short(call.args.prompt) }
+      return {
+        title: call.args.target_clip_id ? '生成选中片段图片' : '提交图片生成',
+        detail: short(call.args.prompt),
+      }
     case 'generate_video':
-      return { title: '提交视频生成', detail: short(call.args.prompt) }
+      return {
+        title: call.args.target_clip_id ? '生成选中片段视频' : '提交视频生成',
+        detail: short(call.args.prompt),
+      }
     case 'prepare_storyboard':
     case 'generate_storyboard': {
       const count = Array.isArray(call.args.shots) ? call.args.shots.length : 0
