@@ -155,6 +155,33 @@ async function createWindow() {
     openExternal(url)
   })
 
+  // macOS 系统复制快捷键是 Command+C；用户习惯的 Ctrl+C 也映射为复制选中文字。
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return
+    if (input.control && !input.meta && !input.alt && !input.shift && input.key.toLowerCase() === 'c') {
+      event.preventDefault()
+      mainWindow?.webContents.copy()
+    }
+  })
+
+  // 页面选中文字后右键也能直接复制（对话回复、说明文档等）。
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    const items = []
+    if (params.isEditable) {
+      if (params.editFlags?.canCut) items.push({ label: '剪切', click: () => mainWindow?.webContents.cut() })
+      if (params.editFlags?.canCopy) items.push({ label: '复制', click: () => mainWindow?.webContents.copy() })
+      if (params.editFlags?.canPaste) items.push({ label: '粘贴', click: () => mainWindow?.webContents.paste() })
+      if (items.length) items.push({ type: 'separator' })
+      items.push({ label: '全选', click: () => mainWindow?.webContents.selectAll() })
+    } else if (params.selectionText && params.selectionText.trim()) {
+      items.push({ label: '复制', click: () => mainWindow?.webContents.copy() })
+      items.push({ label: '全选', click: () => mainWindow?.webContents.selectAll() })
+    } else {
+      return
+    }
+    Menu.buildFromTemplate(items).popup({ window: mainWindow || undefined })
+  })
+
   // 导出视频 / 导出工程走系统「另存为」，避免落到默认下载目录找不到。
   mainWindow.webContents.session.on('will-download', (event, item) => {
     const target = dialog.showSaveDialogSync(mainWindow, {

@@ -104,6 +104,23 @@ export async function discardMotionProject(projectId: string): Promise<void> {
   await request<{ ok: true }>('/local/motion/discard', { id: projectId })
 }
 
+/**
+ * 整片导出用：把代码动画源码落成临时合成工程，只服务本次导出。
+ * 工程列表不会展示，导出结束后由 discardMotionProject 连同渲染产物清理。
+ */
+export async function createAnimationRenderProject(input: {
+  name: string
+  source: string
+  sourceType?: string
+  width?: number
+  height?: number
+  fps?: number
+  duration: number
+}): Promise<MotionProject> {
+  const payload = await request<{ project: MotionProject }>('/local/motion/animation-create', input)
+  return payload.project
+}
+
 export async function readMotionFile(projectId: string, file = 'index.html'): Promise<string> {
   const payload = await request<{ content: string }>('/local/motion/read', { id: projectId, path: file })
   return payload.content

@@ -1,9 +1,9 @@
 <template>
-  <div class="markdown-body" v-html="html" @click="handleClick" />
+  <div ref="rootEl" class="markdown-body" @click="handleClick" />
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DOMPurify from 'dompurify'
 import { marked, Renderer } from 'marked'
 
@@ -67,6 +67,58 @@ const html = computed(() => {
   }
 })
 
+const rootEl = ref<HTMLElement | null>(null)
+let appliedHtml = ''
+let pendingSync = false
+
+function selectionInsideRoot(): boolean {
+  if (typeof window === 'undefined' || !rootEl.value) return false
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return false
+  const anchor = selection.anchorNode
+  const focus = selection.focusNode
+  const inRoot = (node: Node | null) => !!node && !!rootEl.value?.contains(node)
+  return inRoot(anchor) || inRoot(focus)
+}
+
+/**
+ * 流式回复每次 token 更新都会重写 innerHTML，正在拖选的文字会被整块替换掉。
+ * 用户消息内存在选区时先暂缓更新，选区离开后立刻补上最新内容。
+ */
+function syncHtml(force = false) {
+  const el = rootEl.value
+  if (!el) return
+  if (!force && selectionInsideRoot()) {
+    pendingSync = true
+    return
+  }
+  const next = html.value
+  if (!force && next === appliedHtml) {
+    pendingSync = false
+    return
+  }
+  el.innerHTML = next
+  appliedHtml = next
+  pendingSync = false
+}
+
+function handleSelectionChange() {
+  if (pendingSync && !selectionInsideRoot()) syncHtml(true)
+}
+
+watch(html, () => syncHtml(), { immediate: true, flush: 'post' })
+
+onMounted(() => {
+  syncHtml(true)
+  document.addEventListener('selectionchange', handleSelectionChange)
+})
+
+onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('selectionchange', handleSelectionChange)
+  }
+})
+
 async function handleClick(event: MouseEvent) {
   const target = event.target as HTMLElement | null
   if (!target) return
@@ -107,6 +159,8 @@ async function handleClick(event: MouseEvent) {
   line-height: 1.75;
   color: var(--sf-ink);
   overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .markdown-body :deep(> :first-child) {
@@ -229,6 +283,8 @@ async function handleClick(event: MouseEvent) {
 
 .markdown-body :deep(.md-code-head) {
   display: flex;
+  user-select: none;
+  -webkit-user-select: none;
   align-items: center;
   justify-content: space-between;
   padding: 7px 12px;

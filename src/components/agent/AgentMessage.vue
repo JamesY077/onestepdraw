@@ -458,6 +458,8 @@ async function copyContent() {
 
 .user-bubble {
   padding: 10px 14px;
+  user-select: text;
+  -webkit-user-select: text;
   border-radius: 16px 16px 4px 16px;
   background: #f2f2ef;
   color: var(--sf-ink);
@@ -517,6 +519,8 @@ async function copyContent() {
 
 .reasoning-text {
   margin: 9px 0 0;
+  user-select: text;
+  -webkit-user-select: text;
   padding-top: 9px;
   border-top: 1px solid var(--sf-surface-3);
   color: var(--sf-ink-2);
@@ -574,6 +578,8 @@ async function copyContent() {
 .message-error,
 .message-stopped {
   display: flex;
+  user-select: text;
+  -webkit-user-select: text;
   align-items: center;
   gap: 10px;
   margin-top: 10px;

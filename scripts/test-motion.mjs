@@ -10,6 +10,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createServer } from 'vite'
 import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveMotionEsbuild, resolveRenderWorkers, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, localizeRemoteScripts, motionSourceReady, validateMotionCompositionSource, frameCoverage, frameDiff, frameChangedRatio } from '../server/local/motion.mjs'
 import { analyzeFrameAesthetic, reviewAesthetic } from '../pipeline/core/aesthetic.mjs'
+import { prepareAnimationCompositionSource } from '../server/local/animationExport.mjs'
 
 const values = new Map()
 const storage = {
@@ -91,6 +92,28 @@ try {
   assert.deepEqual(exportOutputSize({ aspectRatio: '16:9', resolution: '2K' }), { width: 2560, height: 1440 })
   assert.deepEqual(exportOutputSize({ aspectRatio: '16:9', resolution: '4K' }), { width: 3840, height: 2160 })
   assert.deepEqual(exportOutputSize({ aspectRatio: '9:16', resolution: '4K' }), { width: 2160, height: 3840 })
+  const { assertExportableClips, decodeAnimationSource } = await vite.ssrLoadModule('/src/features/edit/exportVideo.ts')
+  const mixedEngineProject = {
+    tracks: [
+      { kind: 'video', clips: [{ id: 'v1', kind: 'video', name: 'AIGC 镜头' }] },
+      { kind: 'video', clips: [{ id: 'm1', kind: 'motion', name: '动效工程' }] },
+      { kind: 'video', clips: [{ id: 'a1', kind: 'animation', name: '代码动画' }] },
+    ],
+  }
+  assert.doesNotThrow(
+    () => assertExportableClips(mixedEngineProject),
+    'AIGC、动效工程与代码动画混合项目必须允许整片导出',
+  )
+  assert.throws(
+    () => assertExportableClips({ tracks: [{ kind: 'video', clips: [{ id: 'x', kind: 'unknown', name: '未知片段' }] }] }),
+    /未知片段.*暂不支持整片导出/,
+  )
+  const dataUrlHtml = '<!doctype html><html><body><div class="box">旧项目动画</div></body></html>'
+  assert.equal(
+    decodeAnimationSource({ url: `data:text/html;charset=utf-8,${encodeURIComponent(dataUrlHtml)}` }),
+    dataUrlHtml,
+    '只保存 url 的旧代码动画也要能解出源码参与导出',
+  )
   assert.ok(motionSourceHasAsset('<!-- <img src="assets/uploads/fake.svg"> --><script>const fake="assets/uploads/fake.svg"</script><img src="assets/uploads/brand%20logo.svg">', 'assets/uploads/brand logo.svg'))
   assert.ok(!motionSourceHasAsset('<!-- <img src="assets/uploads/fake.svg"> --><script>const fake="assets/uploads/fake.svg"</script>', 'assets/uploads/fake.svg'))
   const { routeConversationRequest } = await vite.ssrLoadModule('/src/features/agent/conversationRouting.ts')
@@ -466,6 +489,64 @@ try {
   } finally {
     globalThis.fetch = originalTemplateFetch
   }
+
+  // 4.2 整片导出代码动画：源码包装成完整合成、临时工程不污染用户列表、丢弃时连产物一起清理。
+  const animationSource = '<!doctype html><html><head><style>.box{animation:slide 2s linear infinite}@keyframes slide{from{transform:translateX(0)}to{transform:translateX(120px)}}</style></head><body><div class="box clip">代码动画</div></body></html>'
+  const preparedAnimation = prepareAnimationCompositionSource(animationSource, {
+    width: 1280, height: 720, duration: 4, name: '片头动画',
+  })
+  assert.match(preparedAnimation, /<body data-composition-id="main" data-start="0" data-duration="4"/)
+  assert.match(preparedAnimation, /data-track-index="1"/)
+  assert.equal(validateMotionCompositionSource(preparedAnimation), true)
+  const jsxPlaceholder = prepareAnimationCompositionSource('export default function App(){return null}', {
+    language: 'tsx', name: 'React 片头', width: 1920, height: 1080, duration: 3,
+  })
+  assert.match(jsxPlaceholder, /TSX 代码动画/)
+  assert.ok(!/hyperframes|openmotion/i.test(jsxPlaceholder), '导出画面不得出现第三方引擎字样')
+  validateMotionCompositionSource(jsxPlaceholder)
+  const animationProject = await request(service, '/local/motion/animation-create', {
+    name: '片头动画', source: animationSource, sourceType: 'html', width: 1280, height: 720, fps: 30, duration: 4,
+  })
+  assert.equal(animationProject.status, 200)
+  const animationId = animationProject.payload.project.id
+  assert.match(animationId, /^anim_/)
+  const animationList = await request(service, '/local/motion/list')
+  assert.ok(!animationList.payload.projects.some((item) => item.id === animationId), '临时导出工程不能出现在用户工程列表')
+  const animationHtml = fs.readFileSync(path.join(dataDir, 'motion-projects', animationId, 'index.html'), 'utf8')
+  assert.match(animationHtml, /data-composition-id="main"/)
+  assert.match(animationHtml, /data-duration="4"/)
+  const animationOutput = path.join(dataDir, 'generated', `${animationId}-1.mp4`)
+  fs.writeFileSync(animationOutput, 'fake')
+  const animationDiscard = await request(service, '/local/motion/discard', { id: animationId })
+  assert.equal(animationDiscard.status, 200)
+  assert.ok(!fs.existsSync(path.join(dataDir, 'motion-projects', animationId)))
+  assert.ok(!fs.existsSync(animationOutput), '丢弃临时导出工程时必须清理渲染产物')
+  await assert.rejects(
+    () => request(service, '/local/motion/animation-create', { name: '空动画', source: '   ', duration: 3 }),
+    /缺少源码|无法转换/,
+  )
+  // 异常退出遗留的临时工程与产物，服务重启时统一清掉。
+  const orphanProject = await request(service, '/local/motion/animation-create', {
+    name: '残留动画', source: animationSource, sourceType: 'html', width: 1280, height: 720, duration: 2,
+  })
+  const orphanId = orphanProject.payload.project.id
+  const orphanOutput = path.join(dataDir, 'generated', `${orphanId}-2.mp4`)
+  fs.writeFileSync(orphanOutput, 'fake')
+  const pruned = createMotionService({ dataDir, rootDir, sendJson, sendFile })
+  assert.ok(!fs.existsSync(path.join(dataDir, 'motion-projects', orphanId)), '启动时要清理遗留的临时动画工程')
+  assert.ok(!fs.existsSync(orphanOutput), '启动时要清理遗留的临时动画产物')
+  const prunedList = await request(pruned, '/local/motion/list')
+  assert.ok(!prunedList.payload.projects.some((item) => item.id === orphanId))
+
+  // 4.3 对话复制：正文与思考内容必须可选，流式更新不得覆盖正在进行的选区；桌面端补齐右键与 Ctrl+C。
+  const markdownViewSource = fs.readFileSync(path.join(rootDir, 'src/components/agent/MarkdownView.vue'), 'utf8')
+  assert.ok(/user-select:\s*text/.test(markdownViewSource), 'Markdown 正文必须允许鼠标选中复制')
+  assert.ok(/selectionInsideRoot/.test(markdownViewSource), '流式更新时必须保护正在进行的选区')
+  const agentMessageSource = fs.readFileSync(path.join(rootDir, 'src/components/agent/AgentMessage.vue'), 'utf8')
+  assert.ok(/user-select:\s*text/.test(agentMessageSource), '用户气泡与思考正文必须允许鼠标选中复制')
+  const electronSource = fs.readFileSync(path.join(rootDir, 'electron/main.mjs'), 'utf8')
+  assert.ok(/context-menu/.test(electronSource), '桌面端选中文字后右键必须能复制')
+  assert.ok(/webContents\.copy\(\)/.test(electronSource) && /before-input-event/.test(electronSource), '桌面端 Ctrl+C 必须映射为复制选中文字')
 
   const written = await request(service, '/local/motion/write', { id: project.id, path: 'notes.md', content: '# hi' })
   assert.equal(written.status, 200)

@@ -17,6 +17,7 @@ import { isZip, readZipEntries, findMotionDocument } from './zip.mjs'
 import { AESTHETIC_SPEC, analyzeFrameAesthetic, reviewAesthetic } from '../../pipeline/core/aesthetic.mjs'
 import { reviewSourceBounds } from '../../pipeline/core/bounds.mjs'
 import { filterMotionTemplates, findMotionTemplate, normalizeTemplateCatalog } from './motionTemplates.mjs'
+import { prepareAnimationCompositionSource } from './animationExport.mjs'
 
 const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -552,6 +553,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
 
   const projectDir = (id) => path.join(projectRoot, safeId(id))
   const metaFile = (id) => path.join(projectDir(id), 'project.json')
+  pruneEphemeralProjects()
 
   function readTemplateCatalog() {
     if (catalogCache) return catalogCache
@@ -664,7 +666,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       .readdirSync(projectRoot, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => readMeta(entry.name))
-      .filter(Boolean)
+      .filter((meta) => Boolean(meta) && !meta.ephemeral)
       .sort((a, b) => b.updatedAt - a.updatedAt)
   }
 
@@ -817,6 +819,135 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       ...meta,
       sourceReady: ready,
       entryUrl: `/local/motion/view/${encodeURIComponent(id)}/index.html`,
+    }
+  }
+
+  /** 代码动画里的 GSAP CDN 换成本机副本；其他外链脚本保留，避免误删用户依赖。 */
+  function localizeAnimationScripts(id, source) {
+    const gsapDist = path.join(rootDir, 'node_modules', 'gsap', 'dist')
+    const assetDir = path.join(projectDir(id), 'assets')
+    let changed = false
+    const next = String(source || '').replace(
+      /<script\b[^>]*\bsrc=(["'])(https?:\/\/[^"']+)\1[^>]*>\s*<\/script>/gi,
+      (tag, _quote, url) => {
+        let base = ''
+        try {
+          base = path.basename(new URL(url).pathname)
+        } catch {
+          base = ''
+        }
+        const local = base ? path.join(gsapDist, base) : ''
+        if (!local || !fs.existsSync(local)) return tag
+        const target = path.join(assetDir, base)
+        if (!fs.existsSync(target)) {
+          fs.mkdirSync(assetDir, { recursive: true })
+          fs.copyFileSync(local, target)
+        }
+        changed = true
+        return tag.replace(url, `assets/${base}`)
+      },
+    )
+    return { source: next, changed }
+  }
+
+  /**
+   * 给出口碑整片导出用的临时代码动画工程：只用于渲染一次，不进入用户工程列表，
+   * 导出结束后由 /local/motion/discard (cleanupGenerated) 连同产物一起清掉。
+   */
+  async function createAnimationProject(body) {
+    const name = String(body?.name || '代码动画').slice(0, 120)
+    const source = typeof body?.source === 'string' ? body.source : ''
+    const language = ['html', 'jsx', 'tsx'].includes(String(body?.sourceType || ''))
+      ? String(body.sourceType)
+      : 'html'
+    const width = Math.max(64, Math.round(Number(body?.width) || 1280))
+    const height = Math.max(64, Math.round(Number(body?.height) || 720))
+    const fps = Math.max(12, Math.min(60, Math.round(Number(body?.fps) || 30)))
+    const duration = Math.min(600, Math.max(0.1, Number(body?.duration) || 0))
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error('代码动画缺少导出时长')
+    let prepared
+    try {
+      prepared = prepareAnimationCompositionSource(source, {
+        language,
+        name,
+        width,
+        height,
+        duration,
+      })
+      validateMotionCompositionSource(prepared)
+    } catch (error) {
+      throw new Error(`代码动画「${name}」无法转换为可导出画面：${String(error?.message || error)}`)
+    }
+    const id = `anim_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`
+    const dir = projectDir(id)
+    fs.mkdirSync(dir, { recursive: true })
+    try {
+      const gsapSource = path.join(rootDir, 'node_modules', 'gsap', 'dist', 'gsap.min.js')
+      if (fs.existsSync(gsapSource)) {
+        fs.mkdirSync(path.join(dir, 'assets'), { recursive: true })
+        fs.copyFileSync(gsapSource, path.join(dir, 'assets', 'gsap.min.js'))
+      }
+      const localized = localizeAnimationScripts(id, prepared)
+      fs.writeFileSync(path.join(dir, 'index.html'), localized.source)
+      const meta = {
+        id,
+        name,
+        entry: 'index.html',
+        templateId: '',
+        templateWidth: 0,
+        templateHeight: 0,
+        sourceUrl: '',
+        width,
+        height,
+        fps,
+        language,
+        ephemeral: true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        params: {},
+        missingFiles: [],
+      }
+      writeMeta(id, meta)
+      return {
+        ...meta,
+        sourceReady: true,
+        entryUrl: `/local/motion/view/${encodeURIComponent(id)}/index.html`,
+      }
+    } catch (error) {
+      fs.rmSync(dir, { recursive: true, force: true })
+      throw error
+    }
+  }
+
+  function removeGeneratedFor(id) {
+    try {
+      for (const name of fs.readdirSync(exportRoot)) {
+        if (name.startsWith(`${id}-`) && name.endsWith('.mp4')) {
+          fs.rmSync(path.join(exportRoot, name), { force: true })
+        }
+      }
+    } catch {
+      // 产物目录不存在或清理失败不影响主流程。
+    }
+  }
+
+  /** 上次异常退出可能留下临时工程/产物；启动时统一清掉，不污染用户素材目录。 */
+  function pruneEphemeralProjects() {
+    try {
+      for (const entry of fs.readdirSync(projectRoot, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        const meta = readMeta(entry.name)
+        if (!meta?.ephemeral) continue
+        fs.rmSync(projectDir(entry.name), { recursive: true, force: true })
+        removeGeneratedFor(entry.name)
+      }
+      for (const name of fs.readdirSync(exportRoot)) {
+        if (name.startsWith('anim_') && name.endsWith('.mp4')) {
+          fs.rmSync(path.join(exportRoot, name), { force: true })
+        }
+      }
+    } catch {
+      // 清理只是卫生措施，失败不阻塞服务启动。
     }
   }
 
@@ -1529,7 +1660,14 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
         const id = safeId(body.id)
         if (!id || !readMeta(id)) throw new Error('动效工程不存在')
         fs.rmSync(projectDir(id), { recursive: true, force: true })
+        removeGeneratedFor(id)
         sendJson(res, 200, { ok: true })
+        return
+      }
+
+      if (pathname === '/local/motion/animation-create' && req.method === 'POST') {
+        const project = await createAnimationProject(await readBody())
+        sendJson(res, 200, { ok: true, project })
         return
       }
 

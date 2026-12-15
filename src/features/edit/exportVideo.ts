@@ -2,7 +2,13 @@ import type { AudioBufferSource, CanvasSink } from 'mediabunny'
 import type { EditProject, TimelineClip } from '@/types/edit'
 import { resolutionShortSide } from '@/types/edit'
 import { projectDuration } from '@/stores/editProjectStore'
-import { getLatestMotionRender, getMotionRenderJob, startMotionRender } from '@/api/motion'
+import {
+  createAnimationRenderProject,
+  discardMotionProject,
+  getLatestMotionRender,
+  getMotionRenderJob,
+  startMotionRender,
+} from '@/api/motion'
 import { clipOpacityAt, clipVolumeAt } from '@/features/edit/keyframes'
 
 /**
@@ -210,10 +216,116 @@ async function materializeMotionClips(project: EditProject, options: ExportOptio
   }
 }
 
-function assertExportableClips(project: EditProject) {
-  const unsupported = project.tracks.flatMap((track) => track.clips).filter((clip) => clip.kind === 'animation')
+const EXPORTABLE_CLIP_KINDS = new Set(['video', 'image', 'audio', 'motion', 'animation'])
+
+/**
+ * 混合引擎项目允许整片导出：动效工程与代码动画会在导出前各自物化成视频片段。
+ * 这里只拦截真正未知的片段类型，避免静默黑场。
+ */
+export function assertExportableClips(project: EditProject) {
+  const unsupported = project.tracks
+    .flatMap((track) => track.clips)
+    .filter((clip) => !EXPORTABLE_CLIP_KINDS.has(String(clip.kind)))
   if (unsupported.length) {
-    throw new Error(`「${unsupported[0].name}」等代码动画暂不支持整片导出，请先转为动效工程或移除，避免导出黑场`)
+    throw new Error(`「${unsupported[0].name}」的片段类型暂不支持整片导出，请移除后再导出，避免导出黑场`)
+  }
+}
+
+/** 代码动画源码通常随片段保存在 code；旧项目也可能只有 data URL。 */
+export function decodeAnimationSource(clip: Pick<TimelineClip, 'code' | 'url'>): string {
+  if (typeof clip.code === 'string' && clip.code.trim()) return clip.code
+  const url = String(clip.url || '')
+  if (!url.startsWith('data:')) return ''
+  const comma = url.indexOf(',')
+  if (comma < 0) return ''
+  const meta = url.slice(0, comma)
+  const payload = url.slice(comma + 1)
+  try {
+    if (/;base64/i.test(meta)) {
+      const binary = atob(payload)
+      const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0))
+      return new TextDecoder().decode(bytes)
+    }
+    return decodeURIComponent(payload)
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 把时间轴上的代码动画（HTML / JSX / TSX）物化成临时 MP4 片段：
+ * 走与动效工程相同的本机渲染链路，导出后清理临时工程与产物。
+ */
+async function materializeAnimationClips(
+  project: EditProject,
+  options: ExportOptions,
+): Promise<{ project: EditProject; cleanup: () => Promise<void> }> {
+  const targets = project.tracks.flatMap((track) => track.clips).filter((clip) => clip.kind === 'animation')
+  if (!targets.length) return { project, cleanup: async () => {} }
+
+  const { width, height } = exportOutputSize(project)
+  const fps = Math.max(12, Math.min(60, Math.round(project.fps || 30)))
+  const rendered = new Map<string, string>()
+  const ephemeralIds: string[] = []
+  const cleanup = async () => {
+    const ids = ephemeralIds.splice(0)
+    await Promise.all(ids.map((id) => discardMotionProject(id).catch(() => {})))
+  }
+  try {
+    let completed = 0
+    for (const clip of targets) {
+      throwIfAborted(options.signal)
+      const source = decodeAnimationSource(clip)
+      if (!source.trim()) {
+        throw new Error(`代码动画「${clip.name}」缺少源码，无法导出。请重新上传或选中片段让 AI 补全源码。`)
+      }
+      // 片段从合成 0 秒开始读，时间轴按 trimStart 偏移；合成要覆盖到片段末尾。
+      const end = Math.max(clip.duration, (clip.trimStart || 0) + clip.duration)
+      const label = `渲染代码动画 ${completed + 1}/${targets.length}`
+      options.onProgress?.(0.02, label)
+      let projectId = ''
+      try {
+        const created = await createAnimationRenderProject({
+          name: clip.name || '代码动画',
+          source,
+          sourceType: clip.codeLanguage || 'html',
+          width,
+          height,
+          fps,
+          duration: end,
+        })
+        projectId = created.id
+        ephemeralIds.push(projectId)
+        const url = await renderMotionForExport(projectId, end, options, (phase) => {
+          options.onProgress?.(0.02, `${label} · ${phase}`)
+        })
+        rendered.set(clip.id, url)
+      } catch (error) {
+        if (projectId) {
+          await discardMotionProject(projectId).catch(() => {})
+          const index = ephemeralIds.indexOf(projectId)
+          if (index >= 0) ephemeralIds.splice(index, 1)
+        }
+        throw error
+      }
+      completed += 1
+    }
+  } catch (error) {
+    await cleanup()
+    throw error
+  }
+
+  return {
+    project: {
+      ...project,
+      tracks: project.tracks.map((track) => ({
+        ...track,
+        clips: track.clips.map((clip) => clip.kind === 'animation'
+          ? { ...clip, kind: 'video' as const, url: rendered.get(clip.id) || clip.url, code: undefined }
+          : clip),
+      })),
+    },
+    cleanup,
   }
 }
 
@@ -533,7 +645,21 @@ export async function exportProjectVideo(
     throw new Error('当前浏览器没有可用的 Opus 编码器，无法导出 WebM')
   }
 
-  const exportProject = await materializeMotionClips(project, options)
+  const motionProject = await materializeMotionClips(project, options)
+  const animated = await materializeAnimationClips(motionProject, options)
+  const exportProject = animated.project
+  try {
+    return await encodeProject(exportProject, options, info)
+  } finally {
+    await animated.cleanup()
+  }
+}
+
+async function encodeProject(
+  exportProject: EditProject,
+  options: ExportOptions,
+  info: ExportFormatInfo,
+): Promise<ExportResult> {
   const duration = Math.max(1, projectDuration(exportProject))
   const fps = Math.max(12, Math.min(60, Math.round(exportProject.fps || 30)))
   const { width, height } = exportOutputSize(exportProject)

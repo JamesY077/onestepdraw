@@ -1483,15 +1483,18 @@ async function startExport() {
   exportRatio.value = 0
   exportNote.value = `读取素材 · ${format.label}`
   exportIssues.value = []
+  const flatClips = projectValue.tracks.flatMap((track) => track.clips)
   const motionCount = new Set(
-    projectValue.tracks
-      .flatMap((track) => track.clips)
-      .filter((clip) => clip.kind === 'motion')
-      .map((clip) => clip.motionId),
+    flatClips.filter((clip) => clip.kind === 'motion').map((clip) => clip.motionId),
   ).size
+  const animationCount = flatClips.filter((clip) => clip.kind === 'animation').length
+  const renderParts = [
+    motionCount ? `${motionCount} 个动效` : '',
+    animationCount ? `${animationCount} 个代码动画` : '',
+  ].filter(Boolean)
   showToast(
-    motionCount
-      ? `开始导出 ${format.label} · 先渲染 ${motionCount} 个动效，可能需要几分钟`
+    renderParts.length
+      ? `开始导出 ${format.label} · 先渲染 ${renderParts.join('与 ')}，可能需要几分钟`
       : `开始导出 ${format.label}`,
   )
   try {
