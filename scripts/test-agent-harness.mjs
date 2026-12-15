@@ -2427,7 +2427,7 @@ try {
   assert.equal(selectedGeneration?.replacementStatus, 'replaced')
   assert.equal(selectedGeneration?.targetSourceKind, 'motion')
 
-  // 动画模式下选中动效片段但本轮明确要求 AIGC：同样必须覆盖片段默认改稿协议，走视频模型并原位替换。
+  // 动画模式下选中动画片段却要求 AIGC：按模式边界拦截，提醒切换到「AIGC 模式」，不得自行转换。
   const animationAigcProjectId = projects.createProject('动画模式选中片段改 AIGC').id
   const animationAigcMotionId = 'motion_animation_to_aigc_01'
   const animationAigcClip = projects.appendAsset(
@@ -2450,7 +2450,7 @@ try {
     id: 'sb_animation_to_aigc',
     engine: 'animation',
     title: '动画模式显式 AIGC',
-    brief: '验证动画模式下的显式 AIGC 覆盖',
+    brief: '验证动画模式下的跨模式交互提示',
     continuity: '同一场景',
     aspectRatio: '16:9',
     resolution: '1080P',
@@ -2485,514 +2485,199 @@ try {
       scope: 'clip',
     }],
   })
-  for (let index = 0; index < 3000; index += 1) {
-    const current = projects.getProject(animationAigcProjectId)?.tracks
-      .flatMap((track) => track.clips)
-      .find((clip) => clip.id === animationAigcClip.id)
-    if (current?.kind === 'video' && current.url.includes('mock.local')) break
-    await sleepFor(4)
-  }
-  const replacedAnimationAigcClip = projects.getProject(animationAigcProjectId)?.tracks
+  const animationAigcAssistant = animationAigcConversation.messages.at(-1)
+  assert.equal(animationAigcAssistant.status, 'error')
+  assert.match(animationAigcAssistant.error || '', /当前是「动画模式」/)
+  assert.match(animationAigcAssistant.error || '', /切换到「AIGC 模式」/)
+  assert.match(animationAigcAssistant.error || '', /本次未修改任何片段/)
+  assert.equal(modelRequests.length, animationAigcModelsBefore, '模式不匹配时不得交给聊天模型')
+  assert.equal(motionCreateRequests.length, animationAigcCreatesBefore, '不得新建或改写动画工程')
+  assert.equal(videoCreateRequests.length, animationAigcVideosBefore, '动画模式下不得调用 AIGC 视频生成')
+  const animationAigcAfter = projects.getProject(animationAigcProjectId)?.tracks
     .flatMap((track) => track.clips)
     .find((clip) => clip.id === animationAigcClip.id)
-  assert.equal(modelRequests.length, animationAigcModelsBefore, '动画模式下的显式 AIGC 不得被动画改稿模型接管')
-  assert.equal(motionCreateRequests.length, animationAigcCreatesBefore, '不得新建或改写动画工程')
-  assert.equal(videoCreateRequests.length, animationAigcVideosBefore + 1, '必须走 AIGC 视频生成')
-  assert.equal(videoCreateRequests.at(-1).shot, 'S03')
-  assert.match(JSON.stringify(videoCreateRequests.at(-1).body.content || videoCreateRequests.at(-1).body.prompt || ''), /机械结构缓缓展开/)
-  assert.ok(replacedAnimationAigcClip, '目标片段不能丢失')
-  assert.equal(replacedAnimationAigcClip.kind, 'video', '动画模式下的动效片段同样要原位转为视频')
-  assert.equal(replacedAnimationAigcClip.motionId, undefined, '替换后必须清除旧工程绑定')
-  assert.equal(replacedAnimationAigcClip.start, 12)
-  assert.equal(replacedAnimationAigcClip.duration, 5)
-  assert.equal(animationAigcConversation.storyboard.shots[0].engine, 'aigc')
-  assert.equal(animationAigcConversation.messages.at(-1).model, 'MiniMax H3')
+  assert.equal(animationAigcAfter?.kind, 'motion', '被拦截后原片段不得变化')
+  assert.equal(animationAigcAfter?.motionId, animationAigcMotionId)
+  assert.equal(animationAigcAfter?.start, 12)
+  assert.equal(animationAigcConversation.storyboard.shots[0].engine, 'animation')
 
-
-  // 混选片段：宿主按类型自动分类并同轮执行，不再报「不能混在同一轮修改」。
-  const mxAuto_mixedProjectId = projects.createProject('混选动效与视频同轮修改').id
-  const mxAuto_mixedMotionSourceId = untouchedMotionId
-  const mxAuto_mixedMotionSourceBefore = motionSources.get(mxAuto_mixedMotionSourceId) || motionSource('S01')
-  const mxAuto_mixedMotionClip = projects.appendAsset(
-    mxAuto_mixedProjectId,
+  // AIGC 模式下选中动画片段但没有明确要求 AIGC：提醒切换到「动画模式」改源码。
+  const aigcModeMotionProjectId = projects.createProject('AIGC 模式选中动画片段').id
+  const aigcModeMotionId = 'motion_aigc_mode_guard_01'
+  const aigcModeMotionClip = projects.appendAsset(
+    aigcModeMotionProjectId,
     {
       kind: 'motion',
-      name: 'S01 · 混选动效',
-      url: `/local/motion/view/${mxAuto_mixedMotionSourceId}/mxAuto_index.html`,
-      motionId: mxAuto_mixedMotionSourceId,
+      name: 'S02 · 动效片段',
+      url: `/local/motion/view/${aigcModeMotionId}/index.html`,
+      motionId: aigcModeMotionId,
       source: 'chat',
     },
     { at: 0, duration: 4 },
   )
-  const mxAuto_mixedVideoClip = projects.appendAsset(
-    mxAuto_mixedProjectId,
-    {
-      kind: 'video',
-      name: 'S06 · 混选视频',
-      url: 'https://mock.local/uploads/s06-original.mp4',
-      duration: 6,
-      source: 'library',
-    },
-    { at: 6, duration: 6 },
-  )
-  assert.ok(mxAuto_mixedMotionClip && mxAuto_mixedVideoClip)
-  const mxAuto_mixedVideoOriginalUrl = mxAuto_mixedVideoClip.url
-  const mxAuto_mixedConversation = store.createConversation(false)
-  mxAuto_mixedConversation.mode = 'create'
-  mxAuto_mixedConversation.creativeEngine = 'aigc'
-  mxAuto_mixedConversation.projectId = mxAuto_mixedProjectId
-  const mxAuto_mixedModelsBefore = modelRequests.length
-  const mxAuto_mixedVideosBefore = videoCreateRequests.length
-  const mxAuto_mixedGenerationRequestsBefore = generationRequests.length
-  const mxAuto_mixedMotionNextSource = mxAuto_mixedMotionSourceBefore.replace('<h1>S01</h1>', '<h1>混选标题</h1>')
-  queuedResponses.push(
-    {
-      name: 'write_motion_project',
-      args: {
-        motionId: mxAuto_mixedMotionSourceId,
-        mode: 'patch',
-        edits: [{ find: '<h1>S01</h1>', replace: '<h1>混选标题</h1>' }],
-      },
-    },
-    { content: '已改好选中动效；视频片段已同步提交对应的视频模型。', toolCalls: [] },
-  )
-  await store.sendMessage('整体优化，不要放大', {
-    conversationId: mxAuto_mixedConversation.id,
+  assert.ok(aigcModeMotionClip)
+  const aigcModeMotionConversation = store.createConversation(false)
+  aigcModeMotionConversation.mode = 'create'
+  aigcModeMotionConversation.creativeEngine = 'aigc'
+  aigcModeMotionConversation.projectId = aigcModeMotionProjectId
+  const aigcModeModelsBefore = modelRequests.length
+  const aigcModeVideosBefore = videoCreateRequests.length
+  await store.sendMessage('整体不要放大', {
+    conversationId: aigcModeMotionConversation.id,
     mode: 'create',
     automation: 'default',
     creativeEngine: 'aigc',
-    projectId: mxAuto_mixedProjectId,
+    projectId: aigcModeMotionProjectId,
     clips: [{
-      id: mxAuto_mixedMotionClip.id,
-      name: mxAuto_mixedMotionClip.name,
+      id: aigcModeMotionClip.id,
+      name: aigcModeMotionClip.name,
       kind: 'motion',
-      trackId: 'trk_mixed_motion',
+      trackId: 'trk_aigc_mode_motion',
       trackName: '轨道 1',
       trackKind: 'video',
-      start: mxAuto_mixedMotionClip.start,
-      duration: mxAuto_mixedMotionClip.duration,
-      url: mxAuto_mixedMotionClip.url,
-      motionId: mxAuto_mixedMotionSourceId,
+      start: 0,
+      duration: 4,
+      url: aigcModeMotionClip.url,
+      motionId: aigcModeMotionId,
       scope: 'clip',
       note: '整体不要放大',
-    }, {
-      id: mxAuto_mixedVideoClip.id,
-      name: mxAuto_mixedVideoClip.name,
+    }],
+  })
+  const aigcModeMotionAssistant = aigcModeMotionConversation.messages.at(-1)
+  assert.equal(aigcModeMotionAssistant.status, 'error')
+  assert.match(aigcModeMotionAssistant.error || '', /当前是「AIGC 模式」/)
+  assert.match(aigcModeMotionAssistant.error || '', /切换到「动画模式」/)
+  assert.match(aigcModeMotionAssistant.error || '', /本次未修改任何片段/)
+  assert.equal(modelRequests.length, aigcModeModelsBefore, 'AIGC 模式下选中动画片段不得直接进模型改稿')
+  assert.equal(videoCreateRequests.length, aigcModeVideosBefore, '未明确要求 AIGC 时不得自动转视频生成')
+  const aigcModeMotionAfter = projects.getProject(aigcModeMotionProjectId)?.tracks
+    .flatMap((track) => track.clips)
+    .find((clip) => clip.id === aigcModeMotionClip.id)
+  assert.equal(aigcModeMotionAfter?.kind, 'motion')
+  assert.equal(aigcModeMotionAfter?.motionId, aigcModeMotionId)
+
+  // 动画模式下选中 AIGC 图片/视频：提醒切换到「AIGC 模式」，不修改素材。
+  const animationModeMediaProjectId = projects.createProject('动画模式选中 AIGC 视频').id
+  const animationModeMediaClip = projects.appendAsset(
+    animationModeMediaProjectId,
+    {
       kind: 'video',
-      trackId: 'trk_mixed_video',
-      trackName: '轨道 2',
-      trackKind: 'video',
-      start: mxAuto_mixedVideoClip.start,
-      duration: mxAuto_mixedVideoClip.duration,
-      url: mxAuto_mixedVideoClip.url,
-      assetName: 's06-original.mp4',
-      scope: 'clip',
-      note: '左上角补一段简单说明文字',
-    }],
-  })
-  for (let mxAuto_index = 0; mxAuto_index < 3000; mxAuto_index += 1) {
-    const mxAuto_current = projects.getProject(mxAuto_mixedProjectId)?.tracks
-      .flatMap((track) => track.clips)
-      .find((clip) => clip.id === mxAuto_mixedVideoClip.id)
-    const mxAuto_assistant = mxAuto_mixedConversation.messages.at(-1)
-    const mxAuto_mediaDone = mxAuto_assistant?.generations?.some((generation) =>
-      generation.status === 'succeeded' && generation.replacementStatus === 'replaced')
-    if (mxAuto_current && mxAuto_current.url !== mxAuto_mixedVideoClip.url && mxAuto_mediaDone) break
-    await sleepFor(4)
-  }
-  const mxAuto_mixedRequest = modelRequests[mxAuto_mixedModelsBefore]
-  assert.ok(mxAuto_mixedRequest, '混选里的动效片段仍应交给动效改稿模型')
-  assert.deepEqual(
-    mxAuto_mixedRequest.tools.map((tool) => tool.function.name),
-    motionSelectionTools().map((tool) => tool.function.name),
-    '混选时改稿组仍只开放动效片段白名单工具',
-  )
-  const mxAuto_mixedUserContext = mxAuto_mixedRequest.messages.filter((message) => message.role === 'user').at(-1).content
-  assert.match(mxAuto_mixedUserContext, /整体不要放大/)
-  assert.equal(mxAuto_mixedUserContext.includes('左上角补一段简单说明文字'), false, '媒体片段的意见不能误送进动效改稿模型')
-  assert.equal(motionSources.get(mxAuto_mixedMotionSourceId), mxAuto_mixedMotionNextSource, '混选里的动效片段必须实际写回')
-  assert.equal(videoCreateRequests.length, mxAuto_mixedVideosBefore + 1, '混选里的视频片段必须单独走视频模型原位替换')
-  const mxAuto_mixedVideoPrompt = JSON.stringify(
-    videoCreateRequests.at(-1).body.content || videoCreateRequests.at(-1).body.prompt || '',
-  )
-  assert.match(mxAuto_mixedVideoPrompt, /左上角补一段简单说明文字/)
-  assert.match(mxAuto_mixedVideoPrompt, /整体优化，不要放大/)
-  assert.equal(mxAuto_mixedVideoPrompt.includes('整体不要放大'), false, '动效片段的意见不能串到视频提示词里')
-  const mxAuto_mixedProjectAfter = projects.getProject(mxAuto_mixedProjectId)
-  const mxAuto_mixedMotionAfter = mxAuto_mixedProjectAfter.tracks.flatMap((track) => track.clips)
-    .find((clip) => clip.id === mxAuto_mixedMotionClip.id)
-  const mxAuto_mixedVideoAfter = mxAuto_mixedProjectAfter.tracks.flatMap((track) => track.clips)
-    .find((clip) => clip.id === mxAuto_mixedVideoClip.id)
-  assert.equal(mxAuto_mixedMotionAfter?.kind, 'motion')
-  assert.equal(mxAuto_mixedVideoAfter?.kind, 'video')
-  assert.notEqual(mxAuto_mixedVideoAfter?.url, mxAuto_mixedVideoOriginalUrl, '视频编辑结果必须原位替换')
-  assert.match(mxAuto_mixedVideoAfter?.url || '', /mock\.local\/generated\/mock_task_/)
-  assert.equal(mxAuto_mixedVideoAfter?.start, 6)
-  assert.equal(mxAuto_mixedVideoAfter?.duration, 6)
-  const mxAuto_mixedAssistant = mxAuto_mixedConversation.messages.at(-1)
-  assert.equal(mxAuto_mixedAssistant.status, 'done', JSON.stringify(mxAuto_mixedAssistant))
-  assert.equal(mxAuto_mixedAssistant.error, undefined)
-  assert.equal(
-    String(mxAuto_mixedAssistant.content).includes('不能混在同一轮修改'),
-    false,
-    '混选必须继续执行，不能再出现整轮拒绝',
-  )
-  assert.match(mxAuto_mixedAssistant.content, /已改好选中动效/)
-  assert.match(mxAuto_mixedAssistant.content, /已按原需求修改/)
-  assert.ok(mxAuto_mixedAssistant.generations?.some((generation) =>
-    generation.status === 'succeeded' && generation.replacementStatus === 'replaced'))
-  assert.ok(generationRequests.slice(mxAuto_mixedGenerationRequestsBefore).some((request) =>
-    String(request.url).includes('/video_generation')))
-
-  // 混选代码动画 + 图片：动画走完整源码协议，图片单独走图片编辑，两边同轮合并结果。
-  const mxAuto_mixedAnimProjectId = projects.createProject('混选代码动画与图片').id
-  const mxAuto_mixedAnimOldCode = '<html><body><h1>旧动画</h1></body></html>'
-  const mxAuto_mixedAnimNewCode = '<html><body><h1>新动画</h1></body></html>'
-  const mxAuto_mixedAnimClip = projects.appendAsset(
-    mxAuto_mixedAnimProjectId,
-    {
-      kind: 'animation',
-      name: 'S03 · 混选代码动画',
-      url: `data:text/html;charset=utf-8,${encodeURIComponent(mxAuto_mixedAnimOldCode)}`,
-      code: mxAuto_mixedAnimOldCode,
-      codeLanguage: 'html',
-      source: 'chat',
-    },
-    { at: 0, duration: 4 },
-  )
-  const mxAuto_mixedImageClip = projects.appendAsset(
-    mxAuto_mixedAnimProjectId,
-    {
-      kind: 'image',
-      name: 'S04 · 混选图片',
-      url: 'https://mock.local/uploads/hero-original.png',
-      duration: 4,
+      name: 'S06 · AIGC 视频',
+      url: 'https://mock.local/uploads/s06-animation-mode.mp4',
+      duration: 5,
       source: 'library',
-    },
-    { at: 4, duration: 4 },
-  )
-  assert.ok(mxAuto_mixedAnimClip && mxAuto_mixedImageClip)
-  const mxAuto_mixedImageOriginalUrl = mxAuto_mixedImageClip.url
-  const mxAuto_mixedAnimConversation = store.createConversation(false)
-  mxAuto_mixedAnimConversation.mode = 'create'
-  mxAuto_mixedAnimConversation.creativeEngine = 'aigc'
-  mxAuto_mixedAnimConversation.projectId = mxAuto_mixedAnimProjectId
-  const mxAuto_mixedAnimModelsBefore = modelRequests.length
-  const mxAuto_mixedAnimImagesBefore = generationRequests.length
-  queuedResponses.push({
-    content: `已更新代码动画源码。\n\n\`\`\`onestep-animation\n${JSON.stringify({
-      edits: [{ clipId: mxAuto_mixedAnimClip.id, sourceType: 'html', code: mxAuto_mixedAnimNewCode }],
-    })}\n\`\`\``,
-    toolCalls: [],
-  })
-  await store.sendMessage('请按各自的修改意见分别处理这些片段', {
-    conversationId: mxAuto_mixedAnimConversation.id,
-    mode: 'create',
-    automation: 'default',
-    creativeEngine: 'aigc',
-    projectId: mxAuto_mixedAnimProjectId,
-    clips: [{
-      id: mxAuto_mixedAnimClip.id,
-      name: mxAuto_mixedAnimClip.name,
-      kind: 'animation',
-      trackId: 'trk_mixed_anim',
-      trackName: '轨道 1',
-      trackKind: 'video',
-      start: 0,
-      duration: 4,
-      url: mxAuto_mixedAnimClip.url,
-      code: mxAuto_mixedAnimOldCode,
-      codeLanguage: 'html',
-      scope: 'clip',
-      note: '去掉放大',
-    }, {
-      id: mxAuto_mixedImageClip.id,
-      name: mxAuto_mixedImageClip.name,
-      kind: 'image',
-      trackId: 'trk_mixed_image',
-      trackName: '轨道 2',
-      trackKind: 'video',
-      start: 4,
-      duration: 4,
-      url: mxAuto_mixedImageClip.url,
-      assetName: 'hero-original.png',
-      scope: 'clip',
-      note: '左上角补说明',
-    }],
-  })
-  for (let mxAuto_index = 0; mxAuto_index < 3000; mxAuto_index += 1) {
-    const mxAuto_current = projects.getProject(mxAuto_mixedAnimProjectId)?.tracks
-      .flatMap((track) => track.clips)
-      .find((clip) => clip.id === mxAuto_mixedImageClip.id)
-    const mxAuto_assistant = mxAuto_mixedAnimConversation.messages.at(-1)
-    const mxAuto_mediaDone = mxAuto_assistant?.generations?.some((generation) =>
-      generation.status === 'succeeded' && generation.replacementStatus === 'replaced')
-    if (mxAuto_current && mxAuto_current.url !== mxAuto_mixedImageClip.url && mxAuto_mediaDone) break
-    await sleepFor(4)
-  }
-  assert.equal(modelRequests.length, mxAuto_mixedAnimModelsBefore + 1, '代码动画走一次源码改稿请求')
-  assert.equal((modelRequests[mxAuto_mixedAnimModelsBefore].tools || []).length, 0, '代码动画固定目标路由不开放通用工具')
-  const mxAuto_mixedAnimAfter = projects.getProject(mxAuto_mixedAnimProjectId).tracks.flatMap((track) => track.clips)
-    .find((clip) => clip.id === mxAuto_mixedAnimClip.id)
-  const mxAuto_mixedImageAfter = projects.getProject(mxAuto_mixedAnimProjectId).tracks.flatMap((track) => track.clips)
-    .find((clip) => clip.id === mxAuto_mixedImageClip.id)
-  assert.equal(mxAuto_mixedAnimAfter?.code, mxAuto_mixedAnimNewCode, '代码动画源码必须更新')
-  assert.equal(mxAuto_mixedAnimAfter?.kind, 'animation')
-  assert.notEqual(mxAuto_mixedImageAfter?.url, mxAuto_mixedImageOriginalUrl, '混选里的图片必须原位替换')
-  assert.match(mxAuto_mixedImageAfter?.url || '', /cup\.png/)
-  const mxAuto_mixedImageEditRequest = generationRequests.slice(mxAuto_mixedAnimImagesBefore)
-    .find((request) => String(request.url).includes('/images/edits'))
-  assert.ok(mxAuto_mixedImageEditRequest, '图片片段必须走图片编辑接口')
-  const mxAuto_mixedImagePrompt = JSON.stringify(parseRequestData(mxAuto_mixedImageEditRequest.body))
-  assert.match(mxAuto_mixedImagePrompt, /左上角补说明/)
-  assert.equal(mxAuto_mixedImagePrompt.includes('去掉放大'), false, '代码动画的意见不能串到图片编辑提示词里')
-  const mxAuto_mixedAnimAssistant = mxAuto_mixedAnimConversation.messages.at(-1)
-  assert.equal(mxAuto_mixedAnimAssistant.status, 'done', JSON.stringify(mxAuto_mixedAnimAssistant))
-  assert.match(mxAuto_mixedAnimAssistant.content, /已更新代码动画源码/)
-  assert.match(mxAuto_mixedAnimAssistant.content, /已按原需求修改/)
-  assert.equal(String(mxAuto_mixedAnimAssistant.content).includes('不能混在同一轮修改'), false)
-
-  // 混选音频 + 图片：音频走时间轴操作，图片走图片编辑，不要求用户拆开。
-  const mxAuto_mixedAudioProjectId = projects.createProject('混选音频与图片').id
-  const mxAuto_mixedAudioClip = projects.appendAsset(
-    mxAuto_mixedAudioProjectId,
-    {
-      kind: 'audio',
-      name: '旁白音频',
-      url: 'https://mock.local/uploads/voice-original.mp3',
-      duration: 4,
-      source: 'library',
-    },
-    { at: 0, duration: 4 },
-  )
-  const mxAuto_mixedAudioImageClip = projects.appendAsset(
-    mxAuto_mixedAudioProjectId,
-    {
-      kind: 'image',
-      name: 'S05 · 混选图片',
-      url: 'https://mock.local/uploads/scene-original.png',
-      duration: 4,
-      source: 'library',
-    },
-    { at: 4, duration: 4 },
-  )
-  assert.ok(mxAuto_mixedAudioClip && mxAuto_mixedAudioImageClip)
-  const mxAuto_mixedAudioImageOriginalUrl = mxAuto_mixedAudioImageClip.url
-  const mxAuto_mixedAudioConversation = store.createConversation(false)
-  mxAuto_mixedAudioConversation.mode = 'create'
-  mxAuto_mixedAudioConversation.creativeEngine = 'aigc'
-  mxAuto_mixedAudioConversation.projectId = mxAuto_mixedAudioProjectId
-  const mxAuto_mixedAudioModelsBefore = modelRequests.length
-  queuedResponses.push({
-    content: `已调整音频音量。\n\n\`\`\`onestep-timeline\n${JSON.stringify({
-      ops: [{ op: 'volume', clipId: mxAuto_mixedAudioClip.id, value: 0.5 }],
-    })}\n\`\`\``,
-    toolCalls: [],
-  })
-  await store.sendMessage('请按各自的修改意见分别处理这些片段', {
-    conversationId: mxAuto_mixedAudioConversation.id,
-    mode: 'create',
-    automation: 'default',
-    creativeEngine: 'aigc',
-    projectId: mxAuto_mixedAudioProjectId,
-    clips: [{
-      id: mxAuto_mixedAudioClip.id,
-      name: mxAuto_mixedAudioClip.name,
-      kind: 'audio',
-      trackId: 'trk_mixed_audio',
-      trackName: '音频轨',
-      trackKind: 'audio',
-      start: 0,
-      duration: 4,
-      url: mxAuto_mixedAudioClip.url,
-      volume: 1,
-      scope: 'clip',
-      note: '音频音量调小',
-    }, {
-      id: mxAuto_mixedAudioImageClip.id,
-      name: mxAuto_mixedAudioImageClip.name,
-      kind: 'image',
-      trackId: 'trk_mixed_audio_image',
-      trackName: '轨道 2',
-      trackKind: 'video',
-      start: 4,
-      duration: 4,
-      url: mxAuto_mixedAudioImageClip.url,
-      assetName: 'scene-original.png',
-      scope: 'clip',
-      note: '图片加暖色',
-    }],
-  })
-  for (let mxAuto_index = 0; mxAuto_index < 3000; mxAuto_index += 1) {
-    const mxAuto_current = projects.getProject(mxAuto_mixedAudioProjectId)?.tracks
-      .flatMap((track) => track.clips)
-      .find((clip) => clip.id === mxAuto_mixedAudioImageClip.id)
-    const mxAuto_assistant = mxAuto_mixedAudioConversation.messages.at(-1)
-    const mxAuto_mediaDone = mxAuto_assistant?.generations?.some((generation) =>
-      generation.status === 'succeeded' && generation.replacementStatus === 'replaced')
-    if (mxAuto_current && mxAuto_current.url !== mxAuto_mixedAudioImageClip.url && mxAuto_mediaDone) break
-    await sleepFor(4)
-  }
-  assert.equal(modelRequests.length, mxAuto_mixedAudioModelsBefore + 1, '音频走改稿/时间轴模型一次')
-  const mxAuto_mixedAudioUserContext = modelRequests[mxAuto_mixedAudioModelsBefore].messages
-    .filter((message) => message.role === 'user').at(-1).content
-  assert.match(mxAuto_mixedAudioUserContext, /音频音量调小/)
-  assert.equal(mxAuto_mixedAudioUserContext.includes('图片加暖色'), false, '图片片段的意见不能误送进音频时间轴模型')
-  const mxAuto_mixedAudioAfter = projects.getProject(mxAuto_mixedAudioProjectId).tracks.flatMap((track) => track.clips)
-    .find((clip) => clip.id === mxAuto_mixedAudioClip.id)
-  const mxAuto_mixedAudioImageAfter = projects.getProject(mxAuto_mixedAudioProjectId).tracks.flatMap((track) => track.clips)
-    .find((clip) => clip.id === mxAuto_mixedAudioImageClip.id)
-  assert.equal(mxAuto_mixedAudioAfter?.volume, 0.5, '音频时间轴操作必须生效')
-  assert.notEqual(mxAuto_mixedAudioImageAfter?.url, mxAuto_mixedAudioImageOriginalUrl, '混选图片必须同时原位替换')
-  assert.match(mxAuto_mixedAudioImageAfter?.url || '', /cup\.png/)
-  const mxAuto_mixedAudioAssistant = mxAuto_mixedAudioConversation.messages.at(-1)
-  assert.equal(mxAuto_mixedAudioAssistant.status, 'done', JSON.stringify(mxAuto_mixedAudioAssistant))
-  assert.match(mxAuto_mixedAudioAssistant.content, /已调整音频音量/)
-  assert.match(mxAuto_mixedAudioAssistant.content, /已按原需求修改/)
-  assert.equal(String(mxAuto_mixedAudioAssistant.content).includes('不能混在同一轮修改'), false)
-
-  // 混选里单段显式 AIGC：只覆盖被点名片段，其余动效照常改稿，媒体片段同时处理。
-  const mxAuto_explicitMixedProjectId = projects.createProject('混选显式 AIGC 覆盖').id
-  const mxAuto_explicitMixedMotionId = 'motion_explicit_mixed_aigc_01'
-  const mxAuto_explicitMixedAigcClip = projects.appendAsset(
-    mxAuto_explicitMixedProjectId,
-    {
-      kind: 'motion',
-      name: 'S02 · 改用视频模型',
-      url: `/local/motion/view/${mxAuto_explicitMixedMotionId}/mxAuto_index.html`,
-      motionId: mxAuto_explicitMixedMotionId,
-      source: 'chat',
     },
     { at: 0, duration: 5 },
   )
-  const mxAuto_explicitMixedEditClip = projects.appendAsset(
-    mxAuto_explicitMixedProjectId,
-    {
-      kind: 'motion',
-      name: 'S01 · 保留动效改稿',
-      url: `/local/motion/view/${mxAuto_mixedMotionSourceId}/mxAuto_index.html`,
-      motionId: mxAuto_mixedMotionSourceId,
-      source: 'chat',
-    },
-    { at: 5, duration: 4 },
-  )
-  const mxAuto_explicitMixedImageClip = projects.appendAsset(
-    mxAuto_explicitMixedProjectId,
-    {
-      kind: 'image',
-      name: 'S07 · 混选图片',
-      url: 'https://mock.local/uploads/extra-original.png',
-      duration: 4,
-      source: 'library',
-    },
-    { at: 9, duration: 4 },
-  )
-  assert.ok(mxAuto_explicitMixedAigcClip && mxAuto_explicitMixedEditClip && mxAuto_explicitMixedImageClip)
-  const mxAuto_explicitMixedImageOriginalUrl = mxAuto_explicitMixedImageClip.url
-  const mxAuto_explicitMixedConversation = store.createConversation(false)
-  mxAuto_explicitMixedConversation.mode = 'create'
-  mxAuto_explicitMixedConversation.creativeEngine = 'aigc'
-  mxAuto_explicitMixedConversation.projectId = mxAuto_explicitMixedProjectId
-  const mxAuto_explicitMixedModelsBefore = modelRequests.length
-  const mxAuto_explicitMixedVideosBefore = videoCreateRequests.length
-  const mxAuto_explicitMixedMotionSourceBefore = motionSources.get(mxAuto_mixedMotionSourceId)
-  queuedResponses.push(
-    {
-      name: 'write_motion_project',
-      args: {
-        motionId: mxAuto_mixedMotionSourceId,
-        mode: 'patch',
-        edits: [{ find: '<h1>混选标题</h1>', replace: '<h1>显式混选保留</h1>' }],
-      },
-    },
-    { content: '已保留动效改稿，其余片段已按类型分类处理。', toolCalls: [] },
-  )
-  await store.sendMessage('整体按意见修改', {
-    conversationId: mxAuto_explicitMixedConversation.id,
+  assert.ok(animationModeMediaClip)
+  const animationModeMediaConversation = store.createConversation(false)
+  animationModeMediaConversation.mode = 'create'
+  animationModeMediaConversation.creativeEngine = 'animation'
+  animationModeMediaConversation.projectId = animationModeMediaProjectId
+  const animationModeMediaModelsBefore = modelRequests.length
+  const animationModeMediaVideosBefore = videoCreateRequests.length
+  await store.sendMessage('左上角补一段说明文字', {
+    conversationId: animationModeMediaConversation.id,
     mode: 'create',
     automation: 'default',
-    creativeEngine: 'aigc',
-    projectId: mxAuto_explicitMixedProjectId,
+    creativeEngine: 'animation',
+    projectId: animationModeMediaProjectId,
     clips: [{
-      id: mxAuto_explicitMixedAigcClip.id,
-      name: mxAuto_explicitMixedAigcClip.name,
-      kind: 'motion',
-      trackId: 'trk_explicit_mixed_aigc',
+      id: animationModeMediaClip.id,
+      name: animationModeMediaClip.name,
+      kind: 'video',
+      trackId: 'trk_animation_mode_media',
       trackName: '轨道 1',
       trackKind: 'video',
-      start: mxAuto_explicitMixedAigcClip.start,
-      duration: mxAuto_explicitMixedAigcClip.duration,
-      url: mxAuto_explicitMixedAigcClip.url,
-      motionId: mxAuto_explicitMixedMotionId,
+      start: 0,
+      duration: 5,
+      url: animationModeMediaClip.url,
+      assetName: 's06-animation-mode.mp4',
       scope: 'clip',
-      note: '这一段改用视频模型重新生成',
-    }, {
-      id: mxAuto_explicitMixedEditClip.id,
-      name: mxAuto_explicitMixedEditClip.name,
-      kind: 'motion',
-      trackId: 'trk_explicit_mixed_edit',
-      trackName: '轨道 2',
-      trackKind: 'video',
-      start: mxAuto_explicitMixedEditClip.start,
-      duration: mxAuto_explicitMixedEditClip.duration,
-      url: mxAuto_explicitMixedEditClip.url,
-      motionId: mxAuto_mixedMotionSourceId,
-      scope: 'clip',
-      note: '保留原配色，只微调标题位置',
-    }, {
-      id: mxAuto_explicitMixedImageClip.id,
-      name: mxAuto_explicitMixedImageClip.name,
-      kind: 'image',
-      trackId: 'trk_explicit_mixed_image',
-      trackName: '轨道 3',
-      trackKind: 'video',
-      start: mxAuto_explicitMixedImageClip.start,
-      duration: mxAuto_explicitMixedImageClip.duration,
-      url: mxAuto_explicitMixedImageClip.url,
-      assetName: 'extra-original.png',
-      scope: 'clip',
-      note: '背景稍微提亮',
+      note: '左上角补一段说明文字',
     }],
   })
-  for (let mxAuto_index = 0; mxAuto_index < 3000; mxAuto_index += 1) {
-    const mxAuto_clips = projects.getProject(mxAuto_explicitMixedProjectId)?.tracks.flatMap((track) => track.clips) || []
-    const mxAuto_aigcAfter = mxAuto_clips.find((clip) => clip.id === mxAuto_explicitMixedAigcClip.id)
-    const mxAuto_imageAfter = mxAuto_clips.find((clip) => clip.id === mxAuto_explicitMixedImageClip.id)
-    const mxAuto_assistant = mxAuto_explicitMixedConversation.messages.at(-1)
-    const mxAuto_replaced = (mxAuto_assistant?.generations || []).filter((generation) =>
-      generation.status === 'succeeded' && generation.replacementStatus === 'replaced')
-    if (
-      mxAuto_aigcAfter && mxAuto_aigcAfter.kind === 'video' && mxAuto_aigcAfter.url.includes('mock.local/generated/') &&
-      mxAuto_imageAfter && mxAuto_imageAfter.url !== mxAuto_explicitMixedImageOriginalUrl && mxAuto_replaced.length === 2
-    ) break
-    await sleepFor(4)
-  }
-  const mxAuto_explicitMixedRequest = modelRequests[mxAuto_explicitMixedModelsBefore]
-  const mxAuto_explicitMixedUserContext = mxAuto_explicitMixedRequest.messages
-    .filter((message) => message.role === 'user').at(-1).content
-  assert.match(mxAuto_explicitMixedUserContext, /保留原配色，只微调标题位置/)
-  assert.equal(mxAuto_explicitMixedUserContext.includes('这一段改用视频模型重新生成'), false, '显式 AIGC 片段不得进入动效改稿上下文')
-  assert.equal(mxAuto_explicitMixedUserContext.includes('背景稍微提亮'), false, '媒体片段不得进入动效改稿上下文')
-  assert.equal(
-    motionSources.get(mxAuto_mixedMotionSourceId),
-    (mxAuto_explicitMixedMotionSourceBefore || '').replace('<h1>混选标题</h1>', '<h1>显式混选保留</h1>'),
+  const animationModeMediaAssistant = animationModeMediaConversation.messages.at(-1)
+  assert.equal(animationModeMediaAssistant.status, 'error')
+  assert.match(animationModeMediaAssistant.error || '', /当前是「动画模式」/)
+  assert.match(animationModeMediaAssistant.error || '', /只能修改动效工程与代码动画片段/)
+  assert.match(animationModeMediaAssistant.error || '', /切换到「AIGC 模式」/)
+  assert.equal(modelRequests.length, animationModeMediaModelsBefore)
+  assert.equal(videoCreateRequests.length, animationModeMediaVideosBefore)
+  const animationModeMediaAfter = projects.getProject(animationModeMediaProjectId)?.tracks
+    .flatMap((track) => track.clips)
+    .find((clip) => clip.id === animationModeMediaClip.id)
+  assert.equal(animationModeMediaAfter?.url, 'https://mock.local/uploads/s06-animation-mode.mp4')
+
+  // 两类片段混选：两种模式下都直接拒绝并提示分开选择、切换对应模式，不能混在同一轮修改。
+  const mixedGuardProjectId = projects.createProject('混选模式边界').id
+  const mixedGuardMotionId = 'motion_mixed_guard_01'
+  const mixedGuardMotionClip = projects.appendAsset(
+    mixedGuardProjectId,
+    { kind: 'motion', name: 'S01 · 动效', url: `/local/motion/view/${mixedGuardMotionId}/index.html`, motionId: mixedGuardMotionId, source: 'chat' },
+    { at: 0, duration: 4 },
   )
-  assert.equal(videoCreateRequests.length, mxAuto_explicitMixedVideosBefore + 1, '只有被显式点名的动效片段走视频模型')
-  assert.match(JSON.stringify(
-    videoCreateRequests.at(-1).body.content || videoCreateRequests.at(-1).body.prompt || '',
-  ), /这一段改用视频模型重新生成/)
-  const mxAuto_explicitMixedClipsAfter = projects.getProject(mxAuto_explicitMixedProjectId).tracks.flatMap((track) => track.clips)
-  const mxAuto_explicitMixedAigcAfter = mxAuto_explicitMixedClipsAfter.find((clip) => clip.id === mxAuto_explicitMixedAigcClip.id)
-  const mxAuto_explicitMixedEditAfter = mxAuto_explicitMixedClipsAfter.find((clip) => clip.id === mxAuto_explicitMixedEditClip.id)
-  const mxAuto_explicitMixedImageAfter = mxAuto_explicitMixedClipsAfter.find((clip) => clip.id === mxAuto_explicitMixedImageClip.id)
-  assert.equal(mxAuto_explicitMixedAigcAfter?.kind, 'video', '显式 AIGC 片段必须原位转成视频')
-  assert.equal(mxAuto_explicitMixedAigcAfter?.motionId, undefined, '替换后必须清除旧工程绑定')
-  assert.equal(mxAuto_explicitMixedAigcAfter?.start, 0)
-  assert.equal(mxAuto_explicitMixedAigcAfter?.duration, 5)
-  assert.equal(mxAuto_explicitMixedEditAfter?.kind, 'motion', '未点名的动效片段必须继续保留为动效工程')
-  assert.equal(mxAuto_explicitMixedEditAfter?.motionId, mxAuto_mixedMotionSourceId)
-  assert.match(mxAuto_explicitMixedImageAfter?.url || '', /cup\.png/)
-  assert.equal(mxAuto_explicitMixedConversation.messages.at(-1).status, 'done')
+  const mixedGuardVideoClip = projects.appendAsset(
+    mixedGuardProjectId,
+    { kind: 'video', name: 'S06 · 视频', url: 'https://mock.local/uploads/s06-mixed-guard.mp4', duration: 5, source: 'library' },
+    { at: 4, duration: 5 },
+  )
+  assert.ok(mixedGuardMotionClip && mixedGuardVideoClip)
+  const mixedGuardClips = [{
+    id: mixedGuardMotionClip.id,
+    name: mixedGuardMotionClip.name,
+    kind: 'motion',
+    trackId: 'trk_mixed_guard_motion',
+    trackName: '轨道 1',
+    trackKind: 'video',
+    start: 0,
+    duration: 4,
+    url: mixedGuardMotionClip.url,
+    motionId: mixedGuardMotionId,
+    scope: 'clip',
+    note: '整体不要放大',
+  }, {
+    id: mixedGuardVideoClip.id,
+    name: mixedGuardVideoClip.name,
+    kind: 'video',
+    trackId: 'trk_mixed_guard_video',
+    trackName: '轨道 2',
+    trackKind: 'video',
+    start: 4,
+    duration: 5,
+    url: 'https://mock.local/uploads/s06-mixed-guard.mp4',
+    assetName: 's06-mixed-guard.mp4',
+    scope: 'clip',
+    note: '左上角补一段说明文字',
+  }]
+  for (const engine of ['aigc', 'animation']) {
+    const mixedGuardModelsBefore = modelRequests.length
+    const mixedGuardVideosBefore = videoCreateRequests.length
+    const mixedGuardConversation = store.createConversation(false)
+    mixedGuardConversation.mode = 'create'
+    mixedGuardConversation.creativeEngine = engine
+    mixedGuardConversation.projectId = mixedGuardProjectId
+    await store.sendMessage('按各自意见修改', {
+      conversationId: mixedGuardConversation.id,
+      mode: 'create',
+      automation: 'default',
+      creativeEngine: engine,
+      projectId: mixedGuardProjectId,
+      clips: mixedGuardClips,
+    })
+    const mixedGuardAssistant = mixedGuardConversation.messages.at(-1)
+    assert.equal(mixedGuardAssistant.status, 'error')
+    assert.match(mixedGuardAssistant.error || '', /不能混选/)
+    assert.match(mixedGuardAssistant.error || '', /切换到「AIGC 模式」/)
+    assert.match(mixedGuardAssistant.error || '', /切换到「动画模式」/)
+    assert.match(mixedGuardAssistant.error || '', /本次未修改任何片段/)
+    assert.equal(modelRequests.length, mixedGuardModelsBefore, '混选不得进入模型')
+    assert.equal(videoCreateRequests.length, mixedGuardVideosBefore, '混选不得触发视频生成')
+  }
+  const mixedGuardClipsAfter = projects.getProject(mixedGuardProjectId)?.tracks.flatMap((track) => track.clips) || []
+  assert.equal(mixedGuardClipsAfter.find((clip) => clip.id === mixedGuardMotionClip.id)?.kind, 'motion')
+  assert.equal(mixedGuardClipsAfter.find((clip) => clip.id === mixedGuardMotionClip.id)?.motionId, mixedGuardMotionId)
+  assert.equal(mixedGuardClipsAfter.find((clip) => clip.id === mixedGuardVideoClip.id)?.url, 'https://mock.local/uploads/s06-mixed-guard.mp4')
 
   // @ 引用：多个引用同句共存；@模板10 不能被 @模板1 前缀截断。
   const mentionSegments = splitMentionSegments(

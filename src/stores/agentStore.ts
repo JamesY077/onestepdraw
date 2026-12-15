@@ -53,11 +53,11 @@ import {
   buildAnimationEditSystemPrompt,
   buildLocalMotionRuntimePrompt,
   buildMotionEditSystemPrompt,
-  buildSelectedClipEditSystemPrompt,
   createMediaRevisionGeneration,
   mediaReferenceForClip,
   routeSelectedClips,
   selectedClipPrompt,
+  validateSelectedClipMode,
   stripAgentAnimationBlocks,
 } from '@/features/agent/clipRevision'
 import { buildTemplateStyleContract, STYLE_CONTRACT_MARK } from '@/features/template/styleContract'
@@ -632,18 +632,14 @@ export const useAgentStore = defineStore('agent', () => {
   }
 
   /** 把历史消息拼成一段文本；附件与模板会变成可读清单。 */
-  function historyText(
-    message: AgentMessage,
-    includePaths = false,
-    clipsOverride?: AgentClipRef[],
-  ): string {
+  function historyText(message: AgentMessage, includePaths = false): string {
     const note = message.role === 'assistant'
       ? messageGenerations(message).map((generation) =>
           `\n\n[系统记录] 已调用${generation.kind === 'image' ? '图片' : '视频'}生成：${describeAgentGeneration(generation)}。`,
         ).join('')
       : ''
     return `${message.content}${note}${askContext(message)}${creativeHandoffContext(message)}${describeClipContext(
-      clipsOverride !== undefined ? clipsOverride : message.clips,
+      message.clips,
     )}${describeAttachments(message.attachments, {
       includePaths,
       mentionable: /@素材\d+/.test(message.content),
@@ -717,7 +713,6 @@ export const useAgentStore = defineStore('agent', () => {
   async function buildContext(
     conversation: AgentConversation,
     signal?: AbortSignal,
-    scopedClips?: AgentClipRef[],
   ): Promise<AgentChatMessage[]> {
     const source = conversation.messages
       .filter(
@@ -738,7 +733,7 @@ export const useAgentStore = defineStore('agent', () => {
     const carriesTemplates = Boolean(latestUser?.templates?.length)
     const imageUrls = latestUser
       ? [
-          ...collectClipImages(scopedClips !== undefined ? scopedClips : latestUser.clips),
+          ...collectClipImages(latestUser.clips),
           ...collectAttachmentImages(latestUser.attachments, templatePackage),
         ]
       : []
@@ -788,9 +783,7 @@ export const useAgentStore = defineStore('agent', () => {
     const recent = source.slice(recentStart)
 
     const history = recent.map<AgentChatMessage>((message) => {
-      const text = message === latestUser && scopedClips !== undefined
-        ? historyText(message, false, scopedClips)
-        : historyText(message)
+      const text = historyText(message)
       // 只有本轮用户消息带图片，历史里保留文字清单，避免每轮都重传。
       if (message === latestUser) {
         // 本轮没重新引用模板时，把沿用的模板说明补回本轮，保证「包」在多轮改稿里不断档。
@@ -808,15 +801,12 @@ export const useAgentStore = defineStore('agent', () => {
       return { role: message.role, content: text }
     })
 
-    const promptClips = scopedClips !== undefined ? scopedClips : latestUser?.clips
-    const selectedRoute = routeSelectedClips(promptClips)
-    const editOnlySelection = selectedRoute === 'animation' ||
-      selectedRoute === 'motion' ||
-      (selectedRoute === 'mixed' && !!promptClips?.length &&
-        promptClips.every((clip) => clip.kind === 'motion' || clip.kind === 'animation' || clip.kind === 'audio'))
-    const systemPrompt = promptClips?.length && editOnlySelection
-      ? buildSelectedClipEditSystemPrompt(promptClips)
-      : systemPromptFor(conversation)
+    const selectedRoute = routeSelectedClips(latestUser?.clips)
+    const systemPrompt = selectedRoute === 'animation' && latestUser?.clips
+      ? buildAnimationEditSystemPrompt(latestUser.clips)
+      : selectedRoute === 'motion' && latestUser?.clips
+        ? buildMotionEditSystemPrompt(latestUser.clips)
+        : systemPromptFor(conversation)
     const digest = historyDigest(older)
     const digestMessage: AgentChatMessage[] = digest
       ? [{
@@ -847,10 +837,7 @@ export const useAgentStore = defineStore('agent', () => {
   }
 
   /** 本机 CLI Agent 使用纯对话记录，系统提示词由本地服务统一拼装。 */
-  function buildLocalContext(
-    conversation: AgentConversation,
-    scopedClips?: AgentClipRef[],
-  ): LocalAgentMessage[] {
+  function buildLocalContext(conversation: AgentConversation): LocalAgentMessage[] {
     const source = conversation.messages
       .filter(
         (message) =>
@@ -870,16 +857,13 @@ export const useAgentStore = defineStore('agent', () => {
       ? describeEngineTurnDirective(latestUser.content, conversation.creativeEngine || 'aigc')
       : ''
     return source.map<LocalAgentMessage>((message) => {
-      const clips = message === latestUser && scopedClips !== undefined
-        ? scopedClips
-        : message.clips
-      const clipRoute = message === latestUser ? routeSelectedClips(clips) : 'none'
+      const clipRoute = message === latestUser ? routeSelectedClips(message.clips) : 'none'
       const selectedMotionToAigc = message === latestUser &&
         (clipRoute === 'motion' || clipRoute === 'animation') &&
         selectedClipsShouldUseAigc(
           conversation,
-          clips || [],
-          selectedClipInstructionText(clips || [], latestUser?.content || ''),
+          message.clips || [],
+          selectedClipInstructionText(message.clips || [], latestUser?.content || ''),
         )
       const protocols: string[] = []
       if (message === latestUser && engineDirective && conversation.mode === 'create') {
@@ -888,13 +872,10 @@ export const useAgentStore = defineStore('agent', () => {
       if (selectedMotionToAigc) {
         protocols.push('[本轮执行协议]\n用户已明确要求把选中的动效工程/代码动画片段改用 AIGC 生成：直接运行视频生成脚本，按原镜头画面描述与用户要求重新生成，并在原时间点原位替换该片段，不得只改动画工程源码或回复没有视频生成通道。')
       } else if (clipRoute === 'animation') {
-        protocols.push(`[本轮执行协议]\n${buildAnimationEditSystemPrompt(clips || [])}`)
+        protocols.push(`[本轮执行协议]\n${buildAnimationEditSystemPrompt(message.clips || [])}`)
       } else if (clipRoute === 'motion') {
         // 本机 CLI 没有宿主动效工具，改稿规则要换成 /local/motion/* 的说法。
-        protocols.push(`[本轮执行协议]\n${buildMotionEditSystemPrompt(clips || [], 'local')}`)
-      } else if (clipRoute === 'mixed' && clips?.length &&
-        clips.every((clip) => clip.kind === 'motion' || clip.kind === 'animation' || clip.kind === 'audio')) {
-        protocols.push(`[本轮执行协议]\n${buildSelectedClipEditSystemPrompt(clips, 'local')}`)
+        protocols.push(`[本轮执行协议]\n${buildMotionEditSystemPrompt(message.clips || [], 'local')}`)
       }
       if (animationMode && !selectedMotionToAigc) {
         // 成片规范覆盖模板、自建工程和改稿：本机 Agent 也必须先看真实帧再交付。
@@ -907,11 +888,7 @@ export const useAgentStore = defineStore('agent', () => {
       }
       return {
         role: message.role,
-        content: `${historyText(
-          message,
-          true,
-          message === latestUser && scopedClips !== undefined ? scopedClips : undefined,
-        )}${protocols.length ? `\n\n${protocols.join('\n\n')}` : ''}`,
+        content: `${historyText(message, true)}${protocols.length ? `\n\n${protocols.join('\n\n')}` : ''}`,
       }
     })
   }
@@ -2997,29 +2974,12 @@ export const useAgentStore = defineStore('agent', () => {
       /重新生成|重生成|重做|重新制作|生成(?:一)?版|改成\s*视频|换成\s*视频|用\s*视频|视频模型|文生视频|图生视频/i.test(content)
   }
 
-  /** 按单个片段的意见与镜头号解析是否改走 AIGC，避免混选时一段的意见误伤其他片段。 */
-  function selectedClipShouldUseAigc(
-    conversation: AgentConversation,
-    clip: AgentClipRef,
-    content: string,
-  ): boolean {
-    return selectedClipsShouldUseAigc(
-      conversation,
-      [clip],
-      selectedClipInstructionText([clip], content),
-    )
-  }
-
-  /**
-   * 选中片段里需要走图片/视频模型的片段（原图片/视频素材，以及被显式要求改用 AIGC 的
-   * 动效工程/代码动画）统一走固定目标编辑并原位替换；混选时可与改稿组合同轮合并结果。
-   */
+  /** 选中媒体跳过聊天模型：原需求 + 原素材直接进图片/多模态视频模型。 */
   async function runSelectedMediaRevisions(
     conversation: AgentConversation,
     message: AgentMessage,
     clips: AgentClipRef[],
     expectedRevision?: number,
-    options: { mergeExisting?: boolean } = {},
   ) {
     const project = conversation.projectId
       ? useEditProjectStore().getProject(conversation.projectId)
@@ -3030,14 +2990,11 @@ export const useAgentStore = defineStore('agent', () => {
       return
     }
     const user = latestUserMessage(conversation.messages)
+    const instruction = selectedClipInstructionText(clips, user?.content || '')
     const generations = clips.map((clip) => {
       const movingToAigc = clip.kind === 'motion' || clip.kind === 'animation'
       const prompt = movingToAigc
-        ? motionClipAigcPrompt(
-            conversation,
-            clip,
-            selectedClipInstructionText([clip], user?.content || ''),
-          )
+        ? motionClipAigcPrompt(conversation, clip, instruction)
         : selectedClipPrompt(user?.content || '', clip)
       return reactive(createMediaRevisionGeneration(
         clip,
@@ -3128,40 +3085,20 @@ export const useAgentStore = defineStore('agent', () => {
       }
     }
     const failed = generations.length - succeeded.length
-    let summary = ''
-    let finalStatus: 'done' | 'error' = 'done'
-    let finalError = ''
     if (!succeeded.length) {
-      summary = `${generations.length} 个选中片段均生成失败，未修改任何片段。`
-      finalStatus = 'error'
-      finalError = generations.map((generation) => generation.error).filter(Boolean).join('；') || '生成失败，请重试。'
+      message.content = `${generations.length} 个选中片段均生成失败，未修改任何片段。`
+      message.status = 'error'
+      message.error = generations.map((generation) => generation.error).filter(Boolean).join('；') || '生成失败，请重试。'
     } else {
       const convertedToAigc = generations.some((generation) =>
         generation.targetSourceKind === 'motion' || generation.targetSourceKind === 'animation')
-      summary = result.status === 'applied'
+      message.content = result.status === 'applied'
         ? convertedToAigc
           ? `已交给 ${AGENT_VIDEO_MODEL_LABEL} 重新生成并原位替换 ${applied.size} 个选中片段，保留原时间点、时长与布局；可用撤销恢复。${failed ? `另有 ${failed} 段生成失败。` : ''}`
           : `已按原需求修改 ${applied.size} 个选中片段，保留原时间点、时长与布局；可用撤销恢复。${failed ? `另有 ${failed} 段生成失败。` : ''}`
         : `素材已生成，但目标校验未通过，未修改任何片段。${failed ? `另有 ${failed} 段生成失败。` : ''}`
-      finalStatus = result.status === 'applied' ? 'done' : 'error'
-      if (result.status !== 'applied') finalError = '生成结果未写回项目，请确认原片段后重试。'
-    }
-    if (options.mergeExisting) {
-      const existing = message.content.trim()
-      message.content = existing ? `${existing}\n\n${summary}` : summary
-      if (finalStatus === 'done') {
-        if (message.status !== 'stopped') message.status = 'done'
-      } else if (!existing) {
-        message.status = 'error'
-        message.error = finalError
-      } else {
-        // 改稿组已经完成，媒体组失败只追加说明，不把整条消息判成失败。
-        if (finalError) message.content = `${message.content}\n媒体生成失败：${finalError}`
-      }
-    } else {
-      message.content = summary
-      message.status = finalStatus
-      if (finalError) message.error = finalError
+      message.status = result.status === 'applied' ? 'done' : 'error'
+      if (result.status !== 'applied') message.error = '生成结果未写回项目，请确认原片段后重试。'
     }
     conversation.updatedAt = Date.now()
     persistNow()
@@ -3790,39 +3727,20 @@ export const useAgentStore = defineStore('agent', () => {
     const selectedClips = targetUser?.clips || []
     const selectedRoute = routeSelectedClips(selectedClips)
     const creativeEngine = conversation.creativeEngine || 'aigc'
-    const userContent = targetUser?.content || ''
-    const turnEngineIntent = engineIntentForMessage(userContent)
+    const turnEngineIntent = engineIntentForMessage(targetUser?.content || '')
     const preferredEngine = turnEngineIntent.explicit
       ? turnEngineIntent.preferredEngine
       : undefined
     const requestRoute = routeConversationRequest({
-      content: userContent,
+      content: targetUser?.content || '',
       clips: targetUser?.clips,
       attachments: targetUser?.attachments,
       templates: targetUser?.templates,
       creativeEngine: conversation.mode === 'create' ? creativeEngine : undefined,
     })
-    // 宿主按片段类型与显式引擎指令自动分类：图片/视频直接走原素材编辑；动效/代码动画
-    // 没被点名 AIGC 的走改稿管线；音频走时间轴/对应处理。混选不再整体报错拦截。
-    const mediaDirectClips: AgentClipRef[] = []
-    const editClips: AgentClipRef[] = []
-    for (const clip of selectedClips) {
-      if (clip.kind === 'image' || clip.kind === 'video') {
-        mediaDirectClips.push(clip)
-      } else if (clip.kind === 'motion' || clip.kind === 'animation') {
-        if (selectedClipShouldUseAigc(conversation, clip, userContent)) mediaDirectClips.push(clip)
-        else editClips.push(clip)
-      } else {
-        editClips.push(clip)
-      }
-    }
-    const editRoute = routeSelectedClips(editClips)
-    const animationEditClips = editClips.filter((clip) => clip.kind === 'animation')
-    const mediaOnlyTurn = selectedClips.length > 0 && mediaDirectClips.length > 0 && !editClips.length
-    const mixedTurn = selectedClips.length > 0 && mediaDirectClips.length > 0 && editClips.length > 0
-    const allowedClipIds = selectedClips.length ? new Set(editClips.map((clip) => clip.id)) : undefined
+    const allowedClipIds = selectedClips.length ? new Set(selectedClips.map((clip) => clip.id)) : undefined
     const allowedMotionIds = selectedClips.length
-      ? new Set(editClips.map((clip) => clip.motionId).filter((id): id is string => !!id))
+      ? new Set(selectedClips.map((clip) => clip.motionId).filter((id): id is string => !!id))
       : undefined
     // 记下发起时的项目版本：模型回复期间若有人手动改时间轴，落盘前会发现并放弃覆盖。
     const startRevision =
@@ -3832,7 +3750,6 @@ export const useAgentStore = defineStore('agent', () => {
     authExpired.value = false
     let pendingTool: AgentToolCall | null = null
     let pendingMediaClips: AgentClipRef[] | null = null
-    let pendingMediaMerge = false
     let pendingMediaAttachments: AgentAttachment[] | null = null
 
     const localAgentStore = useLocalAgentStore()
@@ -3852,34 +3769,43 @@ export const useAgentStore = defineStore('agent', () => {
     const skillsText = [uploadSkillsText, pipelineSkillsText].filter(Boolean).join('\n\n')
 
     try {
-      if (mixedTurn) {
-        pendingMediaClips = mediaDirectClips
-        pendingMediaMerge = true
-      }
       const selectedMotionOrAnimation = selectedRoute === 'motion' || selectedRoute === 'animation'
-      if (mediaOnlyTurn) {
-        if (selectedMotionOrAnimation) {
-          // 选中的是动效工程/代码动画，但用户明确要求（或 AIGC 模式要求重生成）走 AIGC：
-          // 直接进入视频模型链路，不再把消息交给动画改稿提示词与动效工具白名单。
-          assistant.model = AGENT_VIDEO_MODEL_LABEL
-          assistant.content = `已把选中的 ${selectedClips.length} 段交给 ${AGENT_VIDEO_MODEL_LABEL} 重新生成，完成后会原位替换，保留原时间点与时长。`
-        } else if (selectedRoute === 'media') {
-          assistant.model = '多模态素材编辑'
-          assistant.content = `已将 ${selectedClips.length} 个选中片段的原素材与需求提交给对应模型，未经过文生视频改写。`
-        } else {
-          // 混选后全部片段都归入媒体/显式 AIGC 链路：按类型一次提交，不要求拆开。
-          assistant.model = mediaDirectClips.every((clip) => clip.kind !== 'image')
-            ? AGENT_VIDEO_MODEL_LABEL
-            : '多模态素材编辑'
-          assistant.content = `已按片段类型分类，将选中的 ${mediaDirectClips.length} 个片段交给对应模型重新生成并原位替换，保留原时间点与时长。`
-        }
+      const requestedAigcConversion =
+        conversation.mode === 'create' &&
+        selectedMotionOrAnimation &&
+        selectedClipsShouldUseAigc(
+          conversation,
+          selectedClips,
+          selectedClipInstructionText(selectedClips, targetUser?.content || ''),
+        )
+      const selectedClipModeError = validateSelectedClipMode(selectedClips, creativeEngine, {
+        requestedAigcConversion,
+      })
+      if (selectedClipModeError) {
+        assistant.model = '片段模式校验'
+        assistant.status = 'error'
+        assistant.error = selectedClipModeError.message
+      } else if (requestedAigcConversion) {
+        // 选中的是动效工程/代码动画，但用户明确要求（或 AIGC 模式要求重生成）走 AIGC：
+        // 直接进入视频模型链路，不再把消息交给动画改稿提示词与动效工具白名单。
+        assistant.model = AGENT_VIDEO_MODEL_LABEL
+        assistant.content = `已把选中的 ${selectedClips.length} 段交给 ${AGENT_VIDEO_MODEL_LABEL} 重新生成，完成后会原位替换，保留原时间点与时长。`
         assistant.status = 'done'
-        pendingMediaClips = mediaDirectClips
+        pendingMediaClips = selectedClips
+      } else if (selectedRoute === 'media' && creativeEngine === 'aigc') {
+        assistant.model = '多模态素材编辑'
+        assistant.content = `已将 ${selectedClips.length} 个选中片段的原素材与需求提交给对应模型，未经过文生视频改写。`
+        assistant.status = 'done'
+        pendingMediaClips = selectedClips
       } else if (requestRoute === 'attachment-media' && conversation.mode === 'create' && creativeEngine === 'aigc') {
         assistant.model = '多模态素材编辑'
         assistant.content = `已将 ${targetUser?.attachments?.length || 0} 份原素材与你的原话提交给对应模型，未经过文生视频改写。`
         assistant.status = 'done'
         pendingMediaAttachments = targetUser?.attachments || []
+      } else if (selectedRoute === 'mixed') {
+        assistant.model = '选中片段路由'
+        assistant.status = 'error'
+        assistant.error = '代码动画、媒体与音频不能混在同一轮修改。请按类型分别选择后发送；本次未修改任何片段。'
       } else if (engine) {
         assistant.model = engine.name
         // 本机 Agent 首字节可能要等几十秒：先把启动状态放进运行日志，
@@ -3889,7 +3815,7 @@ export const useAgentStore = defineStore('agent', () => {
         const project = projects.getProject(conversation.projectId)
         const result = await streamLocalAgent({
           agentId: engine.id,
-          messages: buildLocalContext(conversation, selectedClips.length ? editClips : undefined),
+          messages: buildLocalContext(conversation),
           apiKey: apiStore.apiKey || '',
           apiBaseUrl: apiStore.apiBaseUrl || '',
           model: modelStore.selectedId,
@@ -3931,21 +3857,11 @@ export const useAgentStore = defineStore('agent', () => {
         } else {
           assistant.status = 'done'
           const raw = assistant.content
-          if (editRoute === 'animation') {
-            applyAnimationEditsFromReply(conversation, assistant, animationEditClips, startRevision)
+          if (selectedRoute === 'animation') {
+            applyAnimationEditsFromReply(conversation, assistant, selectedClips, startRevision)
             await attachMotionClipsFromReply(conversation, extractAgentMotionClips(raw))
             assistant.content = stripAgentControlBlocks(assistant.content)
           } else {
-            let animationError = ''
-            if (animationEditClips.length) {
-              const applied = applyAnimationEditsFromReply(
-                conversation,
-                assistant,
-                animationEditClips,
-                startRevision,
-              )
-              if (!applied) animationError = assistant.error || ''
-            }
             const toolCalls = extractAgentToolCalls(raw)
             const timelineHandled = applyTimelineOpsFromReply(
               conversation,
@@ -3960,7 +3876,7 @@ export const useAgentStore = defineStore('agent', () => {
             pendingTool = pendingToolFromReply(
               conversation,
               assistant,
-              selectedClips.length ? editClips : selectedClips,
+              selectedClips,
               conversation.mode === 'chat' ? [] : toolCalls,
               timelineHandled,
             )
@@ -3968,10 +3884,6 @@ export const useAgentStore = defineStore('agent', () => {
               assistant.content = `${assistant.content}${assistant.content ? '\n\n' : ''}已把 ${added} 个动效工程放上时间轴。`
             }
             if (!selectedClips.length) attachLocalMediaToProject(conversation, raw)
-            if (animationError) {
-              assistant.status = 'error'
-              assistant.error = animationError
-            }
           }
         }
       } else {
@@ -3985,7 +3897,7 @@ export const useAgentStore = defineStore('agent', () => {
         } = { revision: startRevision, allowedClipIds, allowedMotionIds }
         const createMode = conversation.mode === 'create'
         const nativeTools = selectedClips.length
-          ? editClips.some((clip) => clip.kind === 'motion')
+          ? selectedRoute === 'motion'
             ? motionSelectionTools()
             : []
           : agentToolsForMode(createMode ? 'create' : 'chat', creativeEngine, preferredEngine)
@@ -3995,20 +3907,12 @@ export const useAgentStore = defineStore('agent', () => {
         let stepContentStart = assistant.content.length
         let stepReasoningStart = (assistant.reasoning || '').length
         await runAgentHarness({
-          messages: await buildContext(
-            conversation,
-            controller.signal,
-            selectedClips.length ? editClips : undefined,
-          ),
+          messages: await buildContext(conversation, controller.signal),
           tools: nativeTools,
           signal: controller.signal,
           // 1M 上下文的模型用满 60 万字符；老模型按自身上下文收窄，不再一律 6.4 万。
           contextChars: contextBudgetCharsFor(modelStore.selectedModel.context),
-          legacyToolCalls: createMode && (
-            !selectedClips.length ||
-            editRoute === 'motion' ||
-            (editRoute === 'mixed' && editClips.some((clip) => clip.kind === 'motion'))
-          ),
+          legacyToolCalls: createMode && (!selectedClips.length || selectedRoute === 'motion'),
           stream: async (request) => {
             try {
               return await streamAgentChat({
@@ -4100,21 +4004,11 @@ export const useAgentStore = defineStore('agent', () => {
         // 固定目标路由没有开放 Harness 工具，仍保留旧的误调用拦截。
         const toolCalls = selectedClips.length ? extractAgentToolCalls(raw) : []
         assistant.content = raw
-        if (editRoute === 'animation') {
+        if (selectedRoute === 'animation') {
           // 动画协议只接受固定 clipId 的完整源码；误返回生成工具也绝不执行。
-          applyAnimationEditsFromReply(conversation, assistant, animationEditClips, startRevision)
+          applyAnimationEditsFromReply(conversation, assistant, selectedClips, startRevision)
           assistant.content = stripAgentControlBlocks(assistant.content)
         } else {
-          let animationError = ''
-          if (animationEditClips.length) {
-            const applied = applyAnimationEditsFromReply(
-              conversation,
-              assistant,
-              animationEditClips,
-              startRevision,
-            )
-            if (!applied) animationError = assistant.error || ''
-          }
           const timelineHandled = applyTimelineOpsFromReply(
             conversation,
             assistant,
@@ -4127,17 +4021,7 @@ export const useAgentStore = defineStore('agent', () => {
           if (!assistant.content.trim() && assistant.run.activities.length && !assistant.creativeHandoff) {
             assistant.content = '已完成本轮操作，详细状态见执行轨迹。'
           }
-          pendingTool = pendingToolFromReply(
-            conversation,
-            assistant,
-            selectedClips.length ? editClips : selectedClips,
-            toolCalls,
-            timelineHandled,
-          )
-          if (animationError) {
-            assistant.status = 'error'
-            assistant.error = animationError
-          }
+          pendingTool = pendingToolFromReply(conversation, assistant, selectedClips, toolCalls, timelineHandled)
         }
       }
     } catch (error: any) {
@@ -4209,16 +4093,7 @@ export const useAgentStore = defineStore('agent', () => {
     if (run.requeue) return
 
     if (pendingMediaClips) {
-      const revision = pendingMediaMerge && conversation.projectId
-        ? useEditProjectStore().revisionOf(conversation.projectId)
-        : startRevision
-      void runSelectedMediaRevisions(
-        conversation,
-        assistant,
-        pendingMediaClips,
-        revision,
-        { mergeExisting: pendingMediaMerge },
-      )
+      void runSelectedMediaRevisions(conversation, assistant, pendingMediaClips, startRevision)
       return
     }
     if (pendingMediaAttachments) {

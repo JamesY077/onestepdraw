@@ -37,67 +37,65 @@ export function routeSelectedClips(clips: AgentClipRef[] | undefined): SelectedC
   return 'mixed'
 }
 
-export interface SelectedClipGroups {
-  /** 可直接交给图片/视频模型的素材片段。 */
-  media: AgentClipRef[]
-  /** 走源码/工具改稿的动效工程片段。 */
-  motion: AgentClipRef[]
-  /** 走完整源码补丁协议的代码动画片段。 */
-  animation: AgentClipRef[]
-  /** 走时间轴/对应处理的音频片段。 */
-  audio: AgentClipRef[]
+/** 图片、视频、音频属于 AIGC / 素材侧；动效工程与代码动画属于动画侧。 */
+export function isAigcSideClip(clip: Pick<AgentClipRef, 'kind'>): boolean {
+  return clip.kind === 'image' || clip.kind === 'video' || clip.kind === 'audio'
 }
 
-/** 按片段类型分组；混选时宿主据此分别交给对应管线，不要求用户拆开选择。 */
-export function groupSelectedClips(clips: AgentClipRef[] | undefined): SelectedClipGroups {
-  const groups: SelectedClipGroups = { media: [], motion: [], animation: [], audio: [] }
-  for (const clip of clips || []) {
-    if (isEditableMediaClip(clip)) groups.media.push(clip)
-    else if (isMotionClip(clip)) groups.motion.push(clip)
-    else if (isAnimationClip(clip)) groups.animation.push(clip)
-    else if (clip.kind === 'audio') groups.audio.push(clip)
-  }
-  return groups
+export function isAnimationSideClip(clip: Pick<AgentClipRef, 'kind'>): boolean {
+  return clip.kind === 'motion' || clip.kind === 'animation'
 }
 
-/** 编辑组里同时存在多种需要改动的类型时，给模型一份合并协议而不是拒绝混选。 */
-export function buildSelectedClipEditSystemPrompt(
-  clips: AgentClipRef[],
-  runtime: 'builtin' | 'local' = 'builtin',
-): string {
-  const groups = groupSelectedClips(clips)
-  if (groups.motion.length && !groups.animation.length && !groups.audio.length) {
-    return buildMotionEditSystemPrompt(groups.motion, runtime)
+export interface SelectedClipModeFailure {
+  code: 'mixed' | 'mode-mismatch' | 'cross-mode-instruction'
+  message: string
+}
+
+/**
+ * 选中片段必须遵守当前创作模式的类型边界：
+ * - AIGC 模式只修改图片、视频、音频等 AIGC 片段；
+ * - 动画模式只修改动效工程与代码动画片段；
+ * - 两类片段禁止在同一轮混选，必须提示用户切换模式并分开处理。
+ * AIGC 模式下明确要求把动画片段改用 AIGC 重新生成属于 AIGC 操作，保留显式覆盖。
+ */
+export function validateSelectedClipMode(
+  clips: AgentClipRef[] | undefined,
+  creativeEngine: 'aigc' | 'animation',
+  options: { requestedAigcConversion?: boolean } = {},
+): SelectedClipModeFailure | null {
+  if (!clips?.length) return null
+  const animationClips = clips.filter(isAnimationSideClip)
+  const aigcClips = clips.filter(isAigcSideClip)
+  const modeLabel = creativeEngine === 'animation' ? '动画模式' : 'AIGC 模式'
+  if (animationClips.length && aigcClips.length) {
+    return {
+      code: 'mixed',
+      message: `同一轮不能混选 AIGC 片段（图片/视频/音频）与动画片段（动效工程/代码动画）。当前是「${modeLabel}」，${creativeEngine === 'animation' ? '只能修改动效工程与代码动画片段' : '只能修改图片、视频、音频等 AIGC 片段'}。请分开选择：修改 AIGC 片段请切换到「AIGC 模式」，修改动效工程/代码动画请切换到「动画模式」。本次未修改任何片段。`,
+    }
   }
-  if (groups.animation.length && !groups.motion.length && !groups.audio.length) {
-    return buildAnimationEditSystemPrompt(groups.animation)
+  if (creativeEngine === 'animation') {
+    if (aigcClips.length) {
+      return {
+        code: 'mode-mismatch',
+        message: `当前是「动画模式」，只能修改动效工程与代码动画片段；本轮选中的是 AIGC 片段（图片/视频/音频）。请先切换到「AIGC 模式」后再修改。本次未修改任何片段。`,
+      }
+    }
+    if (options.requestedAigcConversion) {
+      return {
+        code: 'cross-mode-instruction',
+        message: `当前是「动画模式」，只能修改动效工程与代码动画片段，不能直接改用 AIGC 视频模型重新生成。如需改用 AIGC，请切换到「AIGC 模式」后重新发送。本次未修改任何片段。`,
+      }
+    }
+    return null
   }
-  const kindLabel: Record<AgentClipRef['kind'], string> = {
-    video: '视频',
-    image: '图片',
-    audio: '音频',
-    animation: '代码动画',
-    motion: '动效工程',
+  if (animationClips.length) {
+    if (options.requestedAigcConversion) return null
+    return {
+      code: 'mode-mismatch',
+      message: `当前是「AIGC 模式」，只能修改图片、视频、音频等 AIGC 片段；本轮选中的是动效工程/代码动画片段。请切换到「动画模式」修改源码；如需把它改用 AIGC 重新生成，请在片段修改意见中明确说明。本次未修改任何片段。`,
+    }
   }
-  const ids = clips
-    .map((clip) => `${clip.name || clip.id}（${kindLabel[clip.kind] || clip.kind}，id=${clip.id}${clip.kind === 'motion' ? `，工程 ${clip.motionId || '未知'}` : ''}）`)
-    .join('、')
-  const sections = [
-    `你是 Stepframe 剪辑台的选中片段编辑器。本轮同时选中了多种类型的片段：${ids}。宿主已按类型分类，你必须逐段按对应协议全部处理，不得拒绝混选，也不得修改未选中的片段。`,
-  ]
-  if (groups.motion.length) {
-    sections.push(`## 动效工程片段\n${buildMotionEditSystemPrompt(groups.motion, runtime)}`)
-  }
-  if (groups.animation.length) {
-    sections.push(`## 代码动画片段\n${buildAnimationEditSystemPrompt(groups.animation)}\n- onestep-animation 代码块的 edits 只需且必须覆盖本轮选中的代码动画片段。`)
-  }
-  if (groups.audio.length) {
-    sections.push(
-      `## 音频片段\n- 只通过原生 edit_timeline 或 onestep-timeline 操作块处理这些音频片段：${groups.audio.map((clip) => `${clip.name}（id=${clip.id}）`).join('、')}。\n- 支持 move / trim / delete / volume；clipId 必须使用原片段 id。\n- 不得用图片/视频生成替代音频修改。`,
-    )
-  }
-  sections.push('同一轮内每类片段都必须处理并核对：动效工程改源码、代码动画交完整源码补丁、音频交时间轴操作，不能只做其中一类。')
-  return sections.join('\n\n')
+  return null
 }
 
 /**
@@ -277,7 +275,7 @@ ${readWriteRules.join('\n')}
 - 同一工程收到多条元素意见时逐条绑定：意见 A 只改元素 A，意见 B 只改元素 B；写回前逐个核对每个目标元素都命中自己的修改，未列出的元素零改动。
 - 选中元素是 Logo / 品牌素材时，必须继续引用原文件（路径或 data URL），不得重绘、改色、加滤镜或换成近似图形。
 - 不得用另一个相似选择器替代选中目标；找不到目标时明确报错，不要重写整份工程。
-- 未被本轮显式指定 AIGC 时，不调用 generate_video / generate_image 来替代动效工程，不改动未选中的片段；若用户本轮明确要求改用 AIGC/视频模型生成（包括写在片段修改意见里），应走 AIGC 视频模型链路并在原时间点原位替换该片段，不要只改工程源码或回答没有通道。
+- 当前处于动画模式，只修改动效工程源码，不调用 generate_video / generate_image 替代动效工程，也不改动未选中的片段；若用户要求改用 AIGC/视频模型生成，提醒用户切换到「AIGC 模式」后再发送，不得自行改为生成视频。
 - 完成后用一两句中文说明改了什么、还差什么。
 
 ${MOTION_EDIT_RULES}`

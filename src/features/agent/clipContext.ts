@@ -123,7 +123,6 @@ export function describeClipContext(clips?: AgentClipRef[]): string {
   if (!clips?.length) return ''
   const animationOnly = clips.every((clip) => clip.kind === 'animation')
   const motionOnly = clips.every((clip) => clip.kind === 'motion')
-  const mixedKinds = new Set(clips.map((clip) => clip.kind)).size > 1
   const trackScoped = clips.every((clip) => clip.scope === 'track')
   const elementScoped = clips.some((clip) => clip.scope === 'element')
   const scopeRule = trackScoped
@@ -147,10 +146,7 @@ export function describeClipContext(clips?: AgentClipRef[]): string {
           + '禁止只保留最后一条意见，也禁止把工程恢复到初始版本。'
           + '带「选中元素」时，必须按「所属镜头 + 所属模块 + selector + data-hf-id」逐个定位；'
           + '不同部分里的同名元素只改意见对应的那一个，禁止按文案全局替换，也不得给未选元素加动画。'
-        : mixedKinds
-          ? '本轮混选了多种类型的片段，宿主已按类型分类，各段按自己的类型与修改意见分别处理，不要拒绝混选：'
-            + '动效工程用源码工具改稿，代码动画返回 onestep-animation 完整源码补丁，音频等需要移动 / 裁剪 / 删除 / 调音量时用 onestep-timeline 操作块；clipId 必须使用下面的 id。'
-          : '需要移动 / 裁剪 / 删除 / 调音量时，使用 onestep-timeline 操作块，clipId 必须使用下面的 id：',
+        : '需要移动 / 裁剪 / 删除 / 调音量时，使用 onestep-timeline 操作块，clipId 必须使用下面的 id：',
     ...clips.flatMap((clip, index) => {
       const hasElementEdits = !!clip.motionElements?.length
       const note = hasElementEdits ? '' : clipNoteLine(clip)

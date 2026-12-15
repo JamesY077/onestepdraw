@@ -88,6 +88,29 @@ try {
   assert.equal(revision.routeSelectedClips([audio]), 'audio')
   assert.equal(revision.routeSelectedClips([]), 'none')
 
+  const motion = { ...animation, id: 'motion-1', name: '动效工程', kind: 'motion', motionId: 'motion_1' }
+  assert.equal(revision.validateSelectedClipMode([image, video, audio], 'aigc'), null)
+  assert.equal(revision.validateSelectedClipMode([motion, animation], 'animation'), null)
+  const aigcModeMismatch = revision.validateSelectedClipMode([motion], 'aigc')
+  assert.equal(aigcModeMismatch?.code, 'mode-mismatch')
+  assert.match(aigcModeMismatch?.message || '', /只能修改图片、视频、音频等 AIGC 片段/)
+  assert.match(aigcModeMismatch?.message || '', /切换到「动画模式」/)
+  const animationModeMismatch = revision.validateSelectedClipMode([image], 'animation')
+  assert.equal(animationModeMismatch?.code, 'mode-mismatch')
+  assert.match(animationModeMismatch?.message || '', /只能修改动效工程与代码动画片段/)
+  assert.match(animationModeMismatch?.message || '', /切换到「AIGC 模式」/)
+  const crossMode = revision.validateSelectedClipMode([motion], 'animation', { requestedAigcConversion: true })
+  assert.equal(crossMode?.code, 'cross-mode-instruction')
+  assert.match(crossMode?.message || '', /切换到「AIGC 模式」/)
+  assert.equal(revision.validateSelectedClipMode([motion], 'aigc', { requestedAigcConversion: true }), null)
+  for (const engine of ['aigc', 'animation']) {
+    const mixedError = revision.validateSelectedClipMode([image, motion], engine)
+    assert.equal(mixedError?.code, 'mixed')
+    assert.match(mixedError?.message || '', /不能混选/)
+    assert.match(mixedError?.message || '', /切换到「AIGC 模式」/)
+    assert.match(mixedError?.message || '', /切换到「动画模式」/)
+  }
+
   const attachmentImage = {
     id: 'attachment-image', kind: 'image', name: '上传原图.png', mime: 'image/png', size: 1,
     url: image.url, createdAt: Date.now(),
@@ -1018,9 +1041,13 @@ try {
   assert.match(prompt, /先真正看图再动手/)
   assert.match(prompt, /首帧已成立/)
   assert.match(prompt, /首帧状态 \/ 视觉事件 \/ 落点/)
-  assert.match(prompt, /选中时间轴上的动效工程\/代码动画片段并明确要求 AIGC/)
-  assert.match(prompt, /原位替换该片段/)
-  assert.match(prompt, /没有文生视频工具\/通道/)
+  assert.match(prompt, /选中时间轴片段时必须遵守模式边界/)
+  assert.match(prompt, /动画模式只能修改动效工程与代码动画片段/)
+  assert.match(prompt, /切换到「AIGC 模式」/)
+  assert.match(prompt, /混选两类片段/)
+  const aigcPrompt = buildAgentSystemPrompt({ mode: 'create', automation: 'default', creativeEngine: 'aigc' })
+  assert.match(aigcPrompt, /AIGC 模式只能修改图片、视频、音频等 AIGC 片段/)
+  assert.match(aigcPrompt, /切换到「动画模式」/)
   const chatPrompt = buildAgentSystemPrompt({ mode: 'chat', automation: 'default' })
   assert.match(chatPrompt, /「要不要继续」不是需要拍板的问题/)
 
@@ -1053,7 +1080,10 @@ try {
   ]) {
     assert.match(text, /AIGC 模式优先|AIGC 模式默认/, `${label} 必须写清 AIGC 模式默认链路`)
     assert.match(text, /动画模式优先|动画模式默认/, `${label} 必须写清动画模式默认链路`)
-    assert.match(text, /是这段直接使用AIGC模式生成/, `${label} 必须覆盖选中动效片段改 AIGC 的真实场景`)
+    assert.match(text, /AIGC 模式只(?:能)?修改/, `${label} 必须写清 AIGC 模式只修改 AIGC 片段`)
+    assert.match(text, /动画模式只(?:能)?修改/, `${label} 必须写清动画模式只修改动画片段`)
+    assert.match(text, /混选/, `${label} 必须写清禁止混选两类片段`)
+    assert.match(text, /切换/, `${label} 必须写清跨模式交互提醒用户切换模式`)
     assert.match(text, /原位替换/, `${label} 必须说明生成后原位替换`)
     assert.match(text, /motionId/, `${label} 必须说明替换后清除旧工程绑定`)
   }
