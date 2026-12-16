@@ -10,6 +10,8 @@ export interface MotionProject {
   width: number
   height: number
   fps: number
+  /** 根合成声明的时长（秒），用于判断分割片段重写后是否还要保留源内起点。 */
+  duration?: number
   createdAt: number
   updatedAt: number
   params: Record<string, unknown>
@@ -102,6 +104,15 @@ export async function createMotionProject(input: {
 /** 仅用于新建事务失败后的回滚，正常改稿不会删除用户工程。 */
 export async function discardMotionProject(projectId: string): Promise<void> {
   await request<{ ok: true }>('/local/motion/discard', { id: projectId })
+}
+
+/**
+ * 复制动效工程为独立副本。分割 / 复制时间轴片段后，两段必须各自持有
+ * 独立工程目录，后续改稿、改参数或渲染才不会互相影响。
+ */
+export async function cloneMotionProject(input: { id: string; name?: string }): Promise<MotionProject> {
+  const payload = await request<{ project: MotionProject }>('/local/motion/clone', input)
+  return payload.project
 }
 
 /**

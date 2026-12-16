@@ -38,6 +38,12 @@ function clipLine(clip: AgentClipRef, index: number): string {
   if (clip.assetName) details.push(`素材 ${clip.assetName}`)
   if (clip.kind === 'animation') details.push(`源码 ${clip.codeLanguage || 'html'}`)
   if (clip.kind === 'motion' && clip.motionId) details.push(`动效工程 motionId=${clip.motionId}`)
+  if (clip.kind === 'motion' && (clip.trimStart || 0) > 0.001) {
+    const offset = clip.trimStart || 0
+    details.push(
+      `源内取景起点 trimStart=${seconds(offset)}（本片段只显示工程 ${seconds(offset)} → ${seconds(offset + clip.duration)}；这是独立片段，修改不会影响其他片段）`,
+    )
+  }
   if (clip.scope === 'track') details.push('选择粒度=整条轨道')
   else if (clip.scope === 'element') details.push('选择粒度=元素级')
   else details.push('选择粒度=整段')
@@ -166,6 +172,9 @@ export function describeClipContext(clips?: AgentClipRef[], options: ClipContext
           ? '本轮用户明确要求把选中的动效工程改用 AIGC 重新生成：先分析需求并改写提示词，再调用 generate_image / generate_video 并传 target_clip_id=下面的片段 id；需要先生成图片时先用 generate_image（中间参考图不替换原片段），成功后再以 reference_generation_id 调用 generate_video 原位替换该片段，不要修改旧动效工程源码。'
           : '动效工程优先按上下文给出的源码行号 / 原文片段，用 write_motion_project 的 mode=patch 直接改那一段；'
             + '缺少上下文时才用 read_motion_project 的 query 或 offset/limit 定点补读，禁止整份反复重读。'
+            + '每个选中片段在修改前已自动分叉为独立动效工程副本，写回只会作用于本片段，不会影响其他片段。'
+            + '带 trimStart 的分割后半段只取用工程的 [trimStart, trimStart+时长] 窗口：优先生成局部 patch 并保留取景窗口；'
+            + '仅当用户明确要求整段重做时才可把工程重写为与片段等长的新设计（写回后取景起点会自动归零）。'
             + '当前在动画模式下只能修改动效工程源码，不得自行改用 AIGC/视频模型重新生成；若用户明确要求改用 AIGC，提醒其切换到「AIGC 模式」后再发送。'
             + '同一工程可以同时包含多条元素级修改：逐条在最新源码上叠加，保留此前已经改过的所有元素，'
             + '禁止只保留最后一条意见，也禁止把工程恢复到初始版本。'

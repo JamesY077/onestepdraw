@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { createServer } from 'vite'
-import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveMotionEsbuild, resolveRenderWorkers, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, localizeRemoteScripts, motionSourceReady, validateMotionCompositionSource, frameCoverage, frameDiff, frameChangedRatio } from '../server/local/motion.mjs'
+import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveMotionEsbuild, resolveRenderWorkers, resolveRenderConcurrency, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, localizeRemoteScripts, motionSourceReady, validateMotionCompositionSource, frameCoverage, frameDiff, frameChangedRatio } from '../server/local/motion.mjs'
 import { analyzeFrameAesthetic, reviewAesthetic } from '../pipeline/core/aesthetic.mjs'
 import { prepareAnimationCompositionSource } from '../server/local/animationExport.mjs'
 
@@ -390,6 +390,37 @@ try {
   assert.ok(afterParams.includes('新标题'), '参数必须写回 HTML 默认值，预览与渲染才一致')
   assert.ok(afterParams.includes('#123456'))
   assert.equal(updated.payload.project.params.title, '新标题')
+
+  // 4.1 动效工程克隆：独立目录 / 新 id / 不带渲染缓存；改副本源码与产物不影响原工程。
+  assert.equal(resolveRenderConcurrency({ cpus: 4 }), 1)
+  assert.equal(resolveRenderConcurrency({ cpus: 8 }), 2)
+  assert.equal(resolveRenderConcurrency({ cpus: 16 }), 3)
+  fs.mkdirSync(path.join(dir, '.hyperframes'), { recursive: true })
+  fs.writeFileSync(path.join(dir, '.hyperframes', 'cache.bin'), 'cache')
+  const clonedResponse = await request(service, '/local/motion/clone', { id: project.id, name: '独立副本' })
+  assert.equal(clonedResponse.status, 200)
+  const cloned = clonedResponse.payload.project
+  assert.ok(cloned.id.startsWith('motion_') && cloned.id !== project.id)
+  const clonedDir = path.join(dataDir, 'motion-projects', cloned.id)
+  assert.equal(cloned.duration, 6, '克隆返回的工程时长要与源码根合成一致')
+  assert.ok(fs.existsSync(path.join(clonedDir, 'assets', 'gsap.min.js')), '克隆必须带齐工程资源')
+  assert.ok(!fs.existsSync(path.join(clonedDir, '.hyperframes')), '渲染缓存不能复制进独立工程')
+  const clonedMeta = JSON.parse(fs.readFileSync(path.join(clonedDir, 'project.json'), 'utf8'))
+  assert.equal(clonedMeta.id, cloned.id)
+  assert.equal(clonedMeta.name, '独立副本')
+  const originalSource = fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
+  const clonedSource = fs.readFileSync(path.join(clonedDir, 'index.html'), 'utf8')
+  assert.equal(clonedSource, originalSource)
+  const shortCloneWrite = await request(service, '/local/motion/write', {
+    id: cloned.id,
+    content: clonedSource.replace(/data-duration="6"/g, 'data-duration="4"') + '\n<!-- clone-only -->',
+  })
+  assert.equal(shortCloneWrite.status, 200)
+  assert.equal(shortCloneWrite.payload.project.duration, 4, '写回后元数据时长必须跟随根合成更新')
+  assert.equal(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), originalSource, '修改副本源码绝不能影响原工程')
+  fs.rmSync(path.join(dir, '.hyperframes'), { recursive: true, force: true })
+  const cloneLatest = await request(service, `/local/motion/render/latest?id=${cloned.id}&end=4`)
+  assert.equal(cloneLatest.payload.url, '', '新克隆工程不能复用原工程的渲染产物')
 
   const incompleteTemplate = MOTION_TEMPLATES.find((item) => item.id === 'motion-dac924da-010f-4445-baf3-a39cb033e48f')
   const referenceDraft = await request(service, '/local/motion/create', {
@@ -775,6 +806,141 @@ try {
       .find((clip) => clip.id === toolShot.clipId)
     assert.ok(toolClip)
     assert.equal(toolClip.url, '/local/motion/view/motion_ready/index.html')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+
+  // 5.2 分割 / 复制 / 粘贴产生的动效片段必须分叉为独立工程；历史共享片段首次改写前也能自动分叉。
+  const bridgeFetch = async (url, init = {}) => {
+    const method = init.method || 'GET'
+    const rawBody = init.body ? String(init.body) : undefined
+    const req = {
+      url: String(url),
+      method,
+      on(event, handler) {
+        if (event === 'data' && rawBody !== undefined) handler(rawBody)
+        if (event === 'end') handler()
+      },
+    }
+    const res = makeRes()
+    await service.handle(req, res)
+    return new Response(JSON.stringify(res.payload ?? {}), {
+      status: res.status || 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
+  const forkProject = editProjects.createProject('动效片段独立回归')
+  const sharedClip = editProjects.appendAsset(forkProject.id, {
+    kind: 'motion',
+    name: '共享动效',
+    url: `/local/motion/view/${project.id}/index.html`,
+    motionId: project.id,
+    duration: 6,
+    source: 'chat',
+  }, { at: 0, duration: 6 })
+  assert.ok(sharedClip)
+  const splitRightId = editProjects.splitClip(forkProject.id, sharedClip.id, 3)
+  assert.ok(splitRightId)
+  const clipIn = (projectId, clipId) => editProjects.getProject(projectId)?.tracks
+    .flatMap((track) => track.clips).find((clip) => clip.id === clipId)
+  globalThis.fetch = bridgeFetch
+  try {
+    const forkedId = await editProjects.ensureMotionClipIndependent(forkProject.id, splitRightId)
+    assert.notEqual(forkedId, project.id, '分割出的片段必须复制到新工程')
+    const left = clipIn(forkProject.id, sharedClip.id)
+    const right = clipIn(forkProject.id, splitRightId)
+    assert.equal(left.motionId, project.id, '左半段保留原工程')
+    assert.equal(left.url, `/local/motion/view/${project.id}/index.html`)
+    assert.equal(left.trimStart, 0)
+    assert.equal(right.motionId, forkedId, '右半段绑定独立工程 id')
+    assert.equal(right.url, `/local/motion/view/${forkedId}/index.html`)
+    assert.ok(Math.abs(right.trimStart - 3) < 1e-6, '分割后的右半段必须保留 trimStart=3 的取景偏移')
+    const forkedAsset = editProjects.getProject(forkProject.id).assets.find((asset) => asset.id === right.assetId)
+    assert.equal(forkedAsset?.motionId, forkedId, '独立工程必须有独立素材记录')
+    assert.equal(forkedAsset?.url, right.url)
+
+    // 源码隔离：只改右半段独立工程，左半段源码保持原样。
+    const originalPath = path.join(dataDir, 'motion-projects', project.id, 'index.html')
+    const forkedPath = path.join(dataDir, 'motion-projects', forkedId, 'index.html')
+    const originalBefore = fs.readFileSync(originalPath, 'utf8')
+    assert.equal(fs.readFileSync(forkedPath, 'utf8'), originalBefore)
+    const rightWrite = await request(service, '/local/motion/write', {
+      id: forkedId,
+      content: `${originalBefore}\n<!-- only-right -->`,
+    })
+    assert.equal(rightWrite.status, 200)
+    assert.ok(fs.readFileSync(forkedPath, 'utf8').includes('only-right'))
+    assert.equal(fs.readFileSync(originalPath, 'utf8'), originalBefore, '修改右半段源码绝不能改写左半段')
+    // 渲染产物隔离：原工程的新渲染文件不会被右半段误用。
+    const originalRender = path.join(dataDir, 'generated', `${project.id}-${Date.now()}.mp4`)
+    fs.writeFileSync(originalRender, '')
+    const originalLatest = await request(service, `/local/motion/render/latest?id=${project.id}`)
+    assert.equal(path.basename(originalLatest.payload.url), path.basename(originalRender))
+    const independentLatest = await request(service, `/local/motion/render/latest?id=${forkedId}`)
+    assert.equal(independentLatest.payload.url, '', '右半段渲染产物必须归独立工程')
+    fs.rmSync(originalRender, { force: true })
+
+    // 已独立片段重复调用必须幂等，不反复复制工程或素材。
+    const assetsBefore = editProjects.getProject(forkProject.id).assets.length
+    assert.equal(await editProjects.ensureMotionClipIndependent(forkProject.id, splitRightId), forkedId)
+    assert.equal(editProjects.getProject(forkProject.id).assets.length, assetsBefore)
+
+    // 复制片段：新片段分叉，原片段继续用原工程。
+    const duplicatedId = editProjects.duplicateClip(forkProject.id, sharedClip.id)
+    assert.ok(duplicatedId)
+    const duplicatedMotionId = await editProjects.ensureMotionClipIndependent(forkProject.id, duplicatedId)
+    assert.notEqual(duplicatedMotionId, project.id)
+    assert.notEqual(duplicatedMotionId, forkedId)
+    assert.equal(clipIn(forkProject.id, sharedClip.id).motionId, project.id, '复制不能改掉原片段工程')
+    assert.equal(clipIn(forkProject.id, duplicatedId).motionId, duplicatedMotionId)
+
+    // 粘贴片段（剪贴板快照与原片段共享工程）同样分叉。
+    const trackId = editProjects.getProject(forkProject.id).tracks.find((track) => track.kind === 'video')?.id
+    assert.ok(trackId)
+    const [clipboardSnapshot] = editProjects.getProject(forkProject.id).tracks[0].clips
+    const pastedId = editProjects.insertClip(forkProject.id, trackId, { ...clipboardSnapshot }, 20)
+    assert.ok(pastedId)
+    const pastedMotionId = await editProjects.ensureMotionClipIndependent(forkProject.id, pastedId)
+    assert.notEqual(pastedMotionId, project.id)
+    assert.notEqual(pastedMotionId, duplicatedMotionId)
+    assert.equal(clipIn(forkProject.id, pastedId).motionId, pastedMotionId)
+
+    // 历史遗留：S12 两段仍共用同一个已被改写为 4 秒的工程，右半段 trimStart=4.9886s。
+    // 分叉右半段时源已不覆盖旧取景窗口，必须自动归零；左半段保持绑定原工程。
+    const legacyProject = editProjects.createProject('历史共享片段回归')
+    const legacyLeft = editProjects.appendAsset(legacyProject.id, {
+      kind: 'motion', name: 'S12 左半段', url: `/local/motion/view/${cloned.id}/index.html`,
+      motionId: cloned.id, duration: 4.9886, source: 'chat',
+    }, { at: 0, duration: 4.9886 })
+    const legacyRight = editProjects.appendAsset(legacyProject.id, {
+      kind: 'motion', name: 'S12 右半段', url: `/local/motion/view/${cloned.id}/index.html`,
+      motionId: cloned.id, duration: 4.0114, source: 'chat',
+    }, { at: 10, duration: 4.0114 })
+    legacyRight.trimStart = 4.9886
+    const legacyForkedId = await editProjects.ensureMotionClipIndependent(legacyProject.id, legacyRight.id)
+    assert.notEqual(legacyForkedId, cloned.id)
+    assert.equal(clipIn(legacyProject.id, legacyLeft.id).motionId, cloned.id, '只分叉选中的右半段')
+    assert.equal(clipIn(legacyProject.id, legacyRight.id).trimStart, 0, '源时长不再覆盖 trimStart 时必须归零')
+
+    // 写回后取景窗口归一：整段重写为与片段等长时归零，仍覆盖原窗口时保持偏移。
+    const normalizeClip = editProjects.appendAsset(legacyProject.id, {
+      kind: 'motion', name: '写回归一', url: `/local/motion/view/${legacyForkedId}/index.html`,
+      motionId: legacyForkedId, duration: 4.0114, source: 'chat',
+    }, { at: 20, duration: 4.0114 })
+    normalizeClip.trimStart = 4.9886
+    editProjects.normalizeMotionClipWindow(legacyProject.id, legacyForkedId, 4)
+    assert.equal(normalizeClip.trimStart, 0, '工程重写为片段等长后取景起点必须归零')
+    normalizeClip.trimStart = 3
+    editProjects.normalizeMotionClipWindow(legacyProject.id, legacyForkedId, 9)
+    assert.equal(normalizeClip.trimStart, 3, '工程仍覆盖原取景窗口时不能擅自改偏移')
+
+    const { describeClipContext } = await vite.ssrLoadModule('/src/features/agent/clipContext.ts')
+    const trimContext = describeClipContext([{
+      id: 'clip_trim', name: 'S12 右半段', kind: 'motion', trackId: 'trk', trackName: '轨道 1',
+      trackKind: 'video', start: 95.4, duration: 4.01, trimStart: 4.9886, motionId: forkedId, scope: 'clip',
+    }])
+    assert.ok(trimContext.includes('trimStart=5.0s'), '选中片段上下文必须告诉模型源内取景起点')
+    assert.ok(trimContext.includes('独立'), '上下文必须说明片段已独立')
   } finally {
     globalThis.fetch = originalFetch
   }

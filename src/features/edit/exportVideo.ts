@@ -1,4 +1,4 @@
-import type { AudioBufferSource, CanvasSink } from 'mediabunny'
+import type { AudioBufferSource, CanvasSink, InputVideoTrack } from 'mediabunny'
 import type { EditProject, TimelineClip } from '@/types/edit'
 import { resolutionShortSide } from '@/types/edit'
 import { projectDuration } from '@/stores/editProjectStore'
@@ -188,23 +188,36 @@ async function materializeMotionClips(project: EditProject, options: ExportOptio
   if (!motionIds.size) return project
 
   const rendered = new Map<string, string>()
-  let completed = 0
-  for (const [motionId, end] of motionIds) {
+  const entries = [...motionIds.entries()]
+  const total = entries.length
+  const reuseResults = await Promise.all(entries.map(async ([motionId, end]) => {
     throwIfAborted(options.signal)
-    const label = `渲染动效工程 ${completed + 1}/${motionIds.size}`
-    const reused = await reusableRender(motionId, end)
-    if (reused) {
-      rendered.set(motionId, reused)
-      options.onProgress?.(0.02, `复用已渲染的${label.slice(2)}`)
+    return [motionId, await reusableRender(motionId, end)] as const
+  }))
+  const pending: Array<[string, number]> = []
+  let completed = 0
+  for (const [motionId, url] of reuseResults) {
+    if (url) {
+      rendered.set(motionId, url)
       completed += 1
-      continue
+    } else {
+      pending.push([motionId, motionIds.get(motionId) || 0])
     }
-    options.onProgress?.(0.02, label)
-    rendered.set(motionId, await renderMotionForExport(motionId, end, options, (phase) => {
-      options.onProgress?.(0.02, `${label} · ${phase}`)
-    }))
-    completed += 1
   }
+  if (completed) options.onProgress?.(0.02, `复用已渲染动效工程 ${completed}/${total}`)
+  // 已过期或缺失的工程一起提交给本机渲染队列（服务端按 CPU 核数受控并行），
+  // 不必等前一段渲染完才提交下一段。
+  await Promise.all(pending.map(async ([motionId, end], index) => {
+    throwIfAborted(options.signal)
+    const label = `渲染动效工程 ${completed + index + 1}/${total}`
+    options.onProgress?.(0.02, label)
+    const url = await renderMotionForExport(motionId, end, options, (phase) => {
+      options.onProgress?.(0.02, `${label} · ${phase}（已完成 ${completed}/${total}）`)
+    })
+    rendered.set(motionId, url)
+    completed += 1
+    options.onProgress?.(0.02, `渲染动效工程 ${completed}/${total}`)
+  }))
   return {
     ...project,
     tracks: project.tracks.map((track) => ({
@@ -272,8 +285,7 @@ async function materializeAnimationClips(
     await Promise.all(ids.map((id) => discardMotionProject(id).catch(() => {})))
   }
   try {
-    let completed = 0
-    for (const clip of targets) {
+    const results = await Promise.allSettled(targets.map(async (clip, index) => {
       throwIfAborted(options.signal)
       const source = decodeAnimationSource(clip)
       if (!source.trim()) {
@@ -281,35 +293,26 @@ async function materializeAnimationClips(
       }
       // 片段从合成 0 秒开始读，时间轴按 trimStart 偏移；合成要覆盖到片段末尾。
       const end = Math.max(clip.duration, (clip.trimStart || 0) + clip.duration)
-      const label = `渲染代码动画 ${completed + 1}/${targets.length}`
+      const label = `渲染代码动画 ${index + 1}/${targets.length}`
       options.onProgress?.(0.02, label)
-      let projectId = ''
-      try {
-        const created = await createAnimationRenderProject({
-          name: clip.name || '代码动画',
-          source,
-          sourceType: clip.codeLanguage || 'html',
-          width,
-          height,
-          fps,
-          duration: end,
-        })
-        projectId = created.id
-        ephemeralIds.push(projectId)
-        const url = await renderMotionForExport(projectId, end, options, (phase) => {
-          options.onProgress?.(0.02, `${label} · ${phase}`)
-        })
-        rendered.set(clip.id, url)
-      } catch (error) {
-        if (projectId) {
-          await discardMotionProject(projectId).catch(() => {})
-          const index = ephemeralIds.indexOf(projectId)
-          if (index >= 0) ephemeralIds.splice(index, 1)
-        }
-        throw error
-      }
-      completed += 1
-    }
+      const created = await createAnimationRenderProject({
+        name: clip.name || '代码动画',
+        source,
+        sourceType: clip.codeLanguage || 'html',
+        width,
+        height,
+        fps,
+        duration: end,
+      })
+      ephemeralIds.push(created.id)
+      const url = await renderMotionForExport(created.id, end, options, (phase) => {
+        options.onProgress?.(0.02, `${label} · ${phase}`)
+      })
+      rendered.set(clip.id, url)
+      return clip.id
+    }))
+    const failed = results.find((item): item is PromiseRejectedResult => item.status === 'rejected')
+    if (failed) throw failed.reason
   } catch (error) {
     await cleanup()
     throw error
@@ -329,11 +332,19 @@ async function materializeAnimationClips(
   }
 }
 
+interface VideoFrameCursor {
+  next: () => Promise<CanvasImageSource | null>
+  close: () => void
+}
+
 interface FrameSource {
   clip: TimelineClip
   kind: 'video' | 'image'
   sink?: CanvasSink
   image?: CanvasImageSource
+  /** 当前帧解码结果；顺序游标提前解码后由绘制阶段直接使用。 */
+  current?: CanvasImageSource | null
+  cursor?: VideoFrameCursor
   /** 素材原始时长（秒）；片段比素材长时按比例慢放，绝不冻结最后一帧。 */
   sourceDuration?: number
   /** 位图或 blob URL，导出结束后释放。 */
@@ -375,10 +386,10 @@ async function buildFrameSources(
   height: number,
 ): Promise<FrameSource[]> {
   const { ALL_FORMATS, BlobSource, CanvasSink, Input } = await loadBunny()
-  const sources: FrameSource[] = []
-  const sinkCache = new Map<string, Promise<{ sink: CanvasSink; duration: number } | null>>()
+  const videoCache = new Map<string, Promise<{ track: InputVideoTrack; duration: number } | null>>()
   const bitmapCache = new Map<string, Promise<{ image: CanvasImageSource; dispose: () => void } | null>>()
 
+  const tasks: Array<Promise<FrameSource | null>> = []
   for (const track of project.tracks) {
     if (track.kind === 'audio') continue
     for (const clip of track.clips) {
@@ -388,12 +399,13 @@ async function buildFrameSources(
           task = loadImage(clip.url).catch(() => null)
           bitmapCache.set(clip.url, task)
         }
-        const loaded = await task
-        if (loaded) sources.push({ clip, kind: 'image', image: loaded.image, dispose: loaded.dispose })
+        tasks.push(task.then((loaded) => loaded
+          ? { clip, kind: 'image' as const, image: loaded.image, dispose: loaded.dispose }
+          : null))
         continue
       }
       if (clip.kind !== 'video') continue
-      let task = sinkCache.get(clip.url)
+      let task = videoCache.get(clip.url)
       if (!task) {
         task = (async () => {
           try {
@@ -402,19 +414,28 @@ async function buildFrameSources(
             const videoTrack = await input.getPrimaryVideoTrack()
             if (!videoTrack) return null
             return {
-              sink: new CanvasSink(videoTrack, { width, height, fit: 'contain', poolSize: 2 }),
+              track: videoTrack,
               duration: await input.computeDuration().catch(() => 0),
             }
           } catch {
             return null
           }
         })()
-        sinkCache.set(clip.url, task)
+        videoCache.set(clip.url, task)
       }
-      const loaded = await task
-      if (loaded) sources.push({ clip, kind: 'video', sink: loaded.sink, sourceDuration: loaded.duration })
+      tasks.push(task.then((loaded) => loaded
+        ? {
+            clip,
+            kind: 'video' as const,
+            // 每个片段独立 CanvasSink / 画布池：同一素材被多段引用时解码互不覆盖。
+            sink: new CanvasSink(loaded.track, { width, height, fit: 'contain', poolSize: 2 }),
+            sourceDuration: loaded.duration,
+          }
+        : null))
     }
   }
+  const loaded = await Promise.all(tasks)
+  const sources = loaded.filter((source): source is FrameSource => !!source)
   const loadedIds = new Set(sources.map((source) => source.clip.id))
   const failed = project.tracks.flatMap((track) => track.clips).filter(
     (clip) => (clip.kind === 'image' || clip.kind === 'video') && !loadedIds.has(clip.id),
@@ -430,13 +451,61 @@ function isActive(clip: TimelineClip, time: number): boolean {
   return time >= clip.start - 0.0001 && time < clip.start + clip.duration
 }
 
-async function drawFrame(
+/**
+ * 视频片段在整片导出里按时间单调播放：一次性把本片段每帧对应的时间戳交给 mediabunny，
+ * 复用同一条顺序解码流水线。逐帧调用 getCanvas 会每帧重建解码器并从关键帧重解，极慢。
+ */
+export function videoFrameTimestamps(
+  clip: TimelineClip,
+  sourceDuration: number,
+  fps: number,
+  totalFrames: number,
+): number[] {
+  const stretch = clipStretch(clip, sourceDuration)
+  const timestamps: number[] = []
+  for (let frame = 0; frame < totalFrames; frame += 1) {
+    const time = frame / fps
+    if (!isActive(clip, time)) continue
+    // 片段比素材长时按比例慢放；素材尾帧绝不复制成静止画面。
+    timestamps.push((clip.trimStart || 0) + Math.max(0, time - clip.start) / stretch)
+  }
+  return timestamps
+}
+
+function buildVideoCursor(source: FrameSource, fps: number, totalFrames: number): VideoFrameCursor {
+  const sink = source.sink
+  if (!sink) return { next: async () => null, close: () => {} }
+  const timestamps = videoFrameTimestamps(
+    source.clip,
+    source.sourceDuration || 0,
+    fps,
+    totalFrames,
+  )
+  let iterator: AsyncIterator<{ canvas: HTMLCanvasElement | OffscreenCanvas } | null> | null = null
+  let closed = false
+  return {
+    async next() {
+      if (closed || !timestamps.length) return null
+      if (!iterator) {
+        iterator = sink.canvasesAtTimestamps(timestamps) as unknown as AsyncIterator<{ canvas: HTMLCanvasElement | OffscreenCanvas } | null>
+      }
+      const result = await iterator.next()
+      return result.done || !result.value ? null : (result.value.canvas as CanvasImageSource)
+    },
+    close() {
+      closed = true
+      void iterator?.return?.().catch(() => {})
+    },
+  }
+}
+
+function drawFrame(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   time: number,
   sources: FrameSource[],
-): Promise<void> {
+): void {
   ctx.globalAlpha = 1
   ctx.fillStyle = '#0b0b0a'
   ctx.fillRect(0, 0, width, height)
@@ -460,14 +529,9 @@ async function drawFrame(
       ctx.globalAlpha = 1
       continue
     }
-    if (source.kind === 'video' && source.sink) {
-      // 片段比素材长时按比例慢放；素材尾帧绝不复制成静止画面。
-      const stretch = clipStretch(source.clip, source.sourceDuration || 0)
-      const local = (source.clip.trimStart || 0) + Math.max(0, time - source.clip.start) / stretch
-      const wrapped = await source.sink.getCanvas(local)
-      if (!wrapped) continue
+    if (source.kind === 'video' && source.current) {
       ctx.globalAlpha = alpha
-      ctx.drawImage(wrapped.canvas as CanvasImageSource, 0, 0, width, height)
+      ctx.drawImage(source.current, 0, 0, width, height)
       ctx.globalAlpha = 1
     }
   }
@@ -539,20 +603,18 @@ async function mixAudio(
   }
   if (!clips.length) return null
 
-  const bufferCache = new Map<string, Promise<AudioBuffer | null>>()
+  const active = clips.filter((item) => !item.muted)
+  if (!active.length) return null
+  const urls = [...new Set(active.map((item) => item.clip.url))]
+  const decoded = await Promise.all(urls.map(async (url) => [url, await loadAudioBuffer(url)] as const))
+  throwIfAborted(options.signal)
+  const bufferCache = new Map(decoded)
   const usable: Array<{ clip: TimelineClip; buffer: AudioBuffer }> = []
-  for (const item of clips) {
-    if (item.muted) continue
-    throwIfAborted(options.signal)
-    let task = bufferCache.get(item.clip.url)
-    if (!task) {
-      task = loadAudioBuffer(item.clip.url)
-      bufferCache.set(item.clip.url, task)
-    }
-    const buffer = await task
+  for (const item of active) {
+    const buffer = bufferCache.get(item.clip.url)
     if (buffer) usable.push({ clip: item.clip, buffer })
-    options.onProgress?.(0.05, '准备音频')
   }
+  options.onProgress?.(0.05, '准备音频')
   if (!usable.length) return null
 
   const frames = Math.max(1, Math.ceil(duration * SAMPLE_RATE))
@@ -665,61 +727,85 @@ async function encodeProject(
   const { width, height } = exportOutputSize(exportProject)
   const totalFrames = Math.max(1, Math.ceil(duration * fps))
 
-  options.onProgress?.(0.04, '读取素材')
-  const sources = await buildFrameSources(exportProject, width, height)
-  throwIfAborted(options.signal)
-
-  options.onProgress?.(0.06, '混合音频')
-  let mixed: AudioBuffer | null = null
-  try {
-    mixed = await mixAudio(exportProject, duration, options)
-  } catch (error) {
-    if ((error as DOMException)?.name === 'AbortError') throw error
-    mixed = null
-  }
-  throwIfAborted(options.signal)
-
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d', { alpha: false })
-  if (!ctx) throw new Error('无法创建导出画布')
-
-  const { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, MovOutputFormat, Output, WebMOutputFormat } = await loadBunny()
-  const target = new BufferTarget()
-  const container = info.id === 'webm'
-    ? new WebMOutputFormat()
-    : info.id === 'mov'
-      ? new MovOutputFormat({ fastStart: 'in-memory' })
-      : new Mp4OutputFormat({ fastStart: 'in-memory' })
-  const output = new Output({ format: container, target })
-  const bitrate = Math.round(width * height * fps * 0.14)
-  const videoSource = new CanvasSource(canvas, {
-    codec: info.videoCodec,
-    bitrate: Math.max(2_000_000, Math.min(64_000_000, bitrate)),
-    keyFrameInterval: 1,
-  })
-  output.addVideoTrack(videoSource)
-
-  let audioSource: AudioBufferSource | null = null
-  if (mixed) {
-    audioSource = new AudioBufferSource({ codec: info.audioCodec, bitrate: 192_000 })
-    output.addAudioTrack(audioSource)
-  }
+  options.onProgress?.(0.04, '读取素材与音频')
+  // 素材解码与音频混音互不依赖，同时准备，减少导出前的串行等待。
+  const [sourceResult, audioResult] = await Promise.allSettled([
+    buildFrameSources(exportProject, width, height),
+    mixAudio(exportProject, duration, options).catch((error) => {
+      if ((error as DOMException)?.name === 'AbortError') throw error
+      return null
+    }),
+  ])
+  if (sourceResult.status === 'rejected') throw sourceResult.reason
+  const sources = sourceResult.value
 
   try {
+    if (audioResult.status === 'rejected') throw audioResult.reason
+    const mixed: AudioBuffer | null = audioResult.value
+    throwIfAborted(options.signal)
+
+    for (const source of sources) {
+      if (source.kind === 'video' && source.sink) {
+        source.cursor = buildVideoCursor(source, fps, totalFrames)
+      }
+    }
+    const videoSources = sources.filter((source) => source.cursor)
+
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d', { alpha: false })
+    if (!ctx) throw new Error('无法创建导出画布')
+
+    const { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, MovOutputFormat, Output, WebMOutputFormat } = await loadBunny()
+    const target = new BufferTarget()
+    const container = info.id === 'webm'
+      ? new WebMOutputFormat()
+      : info.id === 'mov'
+        ? new MovOutputFormat({ fastStart: 'in-memory' })
+        : new Mp4OutputFormat({ fastStart: 'in-memory' })
+    const output = new Output({ format: container, target })
+    const bitrate = Math.round(width * height * fps * 0.14)
+    const videoSource = new CanvasSource(canvas, {
+      codec: info.videoCodec,
+      bitrate: Math.max(2_000_000, Math.min(64_000_000, bitrate)),
+      keyFrameInterval: 1,
+    })
+    output.addVideoTrack(videoSource)
+
+    let audioSource: AudioBufferSource | null = null
+    if (mixed) {
+      audioSource = new AudioBufferSource({ codec: info.audioCodec, bitrate: 192_000 })
+      output.addAudioTrack(audioSource)
+    }
+
     await output.start()
     try {
+      let pendingAdd: Promise<void> | null = null
       for (let frame = 0; frame < totalFrames; frame += 1) {
         throwIfAborted(options.signal)
         const time = frame / fps
-        await drawFrame(ctx, width, height, time, sources)
+        // 只推进本帧真正可见的视频片段；解码流水线已提前解出后续帧。
+        if (videoSources.length) {
+          const active = videoSources.filter((source) => isActive(source.clip, time))
+          if (active.length) {
+            await Promise.all(active.map(async (source) => {
+              source.current = source.cursor ? await source.cursor.next() : null
+            }))
+          }
+        }
+        drawFrame(ctx, width, height, time, sources)
         drawCaption(ctx, exportProject, width, height, time)
-        await videoSource.add(time, 1 / fps)
+        // CanvasSource.add 会同步抓取当前画布，再在内部等待编码背压；
+        // 绘制下一帧可与上一帧编码重叠，但调用 add 的顺序保持不变。
+        if (pendingAdd) await pendingAdd
+        pendingAdd = videoSource.add(time, 1 / fps)
+        pendingAdd.catch(() => {})
         if (frame % 6 === 0 || frame === totalFrames - 1) {
           options.onProgress?.(0.1 + (frame / totalFrames) * 0.85, `渲染 ${frame + 1}/${totalFrames} 帧`)
         }
       }
+      if (pendingAdd) await pendingAdd
       if (audioSource && mixed) await audioSource.add(mixed)
       options.onProgress?.(0.97, `封装 ${info.label}`)
       await output.finalize()
@@ -742,8 +828,11 @@ async function encodeProject(
       extension: info.extension,
     }
   } finally {
-    // 取消或失败时也要放掉位图和 blob URL，否则连续导出会越积越多。
-    for (const source of sources) source.dispose?.()
+    // 取消或失败时也要放掉位图、解码器与 blob URL，否则连续导出会越积越多。
+    for (const source of sources) {
+      source.cursor?.close()
+      source.dispose?.()
+    }
   }
 }
 

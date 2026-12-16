@@ -212,10 +212,23 @@ function summarizeTemplate(template: MotionTemplate) {
 export async function executeMotionTool(
   call: AgentToolCall,
   conversation: AgentConversation,
-  timeline: { allowedClipIds?: Set<string>; allowedMotionIds?: Set<string> },
+  timeline: { allowedClipIds?: Set<string>; allowedMotionIds?: Set<string>; revision?: number },
 ): Promise<unknown> {
   const motion = useMotionStore()
   const projects = useEditProjectStore()
+
+  /** 写回后若取景窗口被归一（整段重写），同步本轮时间轴修订号，避免后续编辑误判过期。 */
+  function normalizeWindowAfterWrite(motionId: string, duration: number, revisionBefore?: number) {
+    if (!conversation.projectId) return
+    if (
+      revisionBefore !== undefined &&
+      projects.revisionOf(conversation.projectId) !== revisionBefore
+    ) return
+    const changed = projects.normalizeMotionClipWindow(conversation.projectId, motionId, duration)
+    if (changed && timeline.revision === revisionBefore) {
+      timeline.revision = projects.revisionOf(conversation.projectId)
+    }
+  }
   if (
     timeline.allowedMotionIds &&
     ['read_motion_project', 'write_motion_project', 'import_motion_asset', 'review_motion_project', 'render_motion_project'].includes(call.name) &&
@@ -488,7 +501,9 @@ export async function executeMotionTool(
         throw new Error(`修改后源码 ${next.length} 字符，超过 ${MAX_SOURCE_CHARS} 上限。请精简内容，不要内嵌大文件。`)
       }
       validateShotSource(next, shot, conversation)
+      const revisionBefore = conversation.projectId ? projects.revisionOf(conversation.projectId) : undefined
       const saved = await motion.saveSource(motionId, next)
+      normalizeWindowAfterWrite(motionId, Number(saved.meta?.duration) || 0, revisionBefore)
       if (shot) shot.motionSourceReady = true
       return {
         ok: true,
@@ -515,7 +530,9 @@ export async function executeMotionTool(
         )
       }
       validateShotSource(source, shot, conversation)
+      const revisionBefore = conversation.projectId ? projects.revisionOf(conversation.projectId) : undefined
       const state = await motion.saveSource(motionId, source)
+      normalizeWindowAfterWrite(motionId, Number(state.meta?.duration) || 0, revisionBefore)
       if (shot) shot.motionSourceReady = true
       return {
         ok: true,
@@ -535,7 +552,9 @@ export async function executeMotionTool(
       throw new Error(`工程源码已达到 ${combined.length} 字符，超过 ${MAX_SOURCE_CHARS} 上限。请精简内容，不要继续追加内嵌大文件。`)
     }
     if (final) validateShotSource(combined, shot, conversation)
+    const revisionBefore = conversation.projectId ? projects.revisionOf(conversation.projectId) : undefined
     const saved = await motion.saveSource(motionId, combined)
+    normalizeWindowAfterWrite(motionId, Number(saved.meta?.duration) || 0, revisionBefore)
     if (shot && final) shot.motionSourceReady = true
     return {
       ok: true,

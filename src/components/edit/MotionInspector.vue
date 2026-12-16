@@ -164,6 +164,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import '@hyperframes/player'
 import { useMotionStore } from '@/stores/motionStore'
+import { useEditProjectStore } from '@/stores/editProjectStore'
 import { checkMotionProject, motionFileUrl } from '@/api/motion'
 import type { MotionCheckFinding } from '@/api/motion'
 import { auditMotionDocument, type MotionAuditIssue } from '@/features/edit/motionAudit'
@@ -178,6 +179,13 @@ const emit = defineEmits<{
 }>()
 
 const motion = useMotionStore()
+const projectStore = useEditProjectStore()
+
+/** 分割 / 复制出来的动效片段首次写入前分叉为独立工程，避免改一段波及另一段。 */
+async function editableMotionId(): Promise<string> {
+  const id = await projectStore.ensureMotionClipIndependent(props.projectId, props.clip.id)
+  return id || motionId.value
+}
 
 const motionId = computed(() => props.clip.motionId || '')
 const state = computed(() => motion.stateOf(motionId.value))
@@ -342,14 +350,18 @@ function reloadSource() {
 }
 
 async function saveSource() {
-  await motion.saveSource(motionId.value, sourceDraft.value)
+  const id = await editableMotionId()
+  if (!id) return
+  await motion.saveSource(id, sourceDraft.value)
   previewKey.value += 1
 }
 
 async function commit(id: string, value: unknown) {
   draft[id] = value
   try {
-    await motion.setParams(motionId.value, { ...draft })
+    const targetId = await editableMotionId()
+    if (!targetId) return
+    await motion.setParams(targetId, { ...draft })
     previewKey.value += 1
     paramNotice.value = '参数已写入工程，预览与渲染同步更新。'
   } catch (error) {
@@ -359,7 +371,9 @@ async function commit(id: string, value: unknown) {
 
 async function renderNow() {
   try {
-    await motion.render(motionId.value)
+    const id = await editableMotionId()
+    if (!id) return
+    await motion.render(id)
   } catch {
     // 错误已写进 state.renderError。
   }

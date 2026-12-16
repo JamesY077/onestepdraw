@@ -3809,14 +3809,14 @@ export const useAgentStore = defineStore('agent', () => {
           ...projectAnimationClips.map((clip) => clip.id),
         ])
       : undefined
-    const allowedMotionIds = selectedClips.length
+    let allowedMotionIds = selectedClips.length
       ? new Set([
           ...selectedClips.map((clip) => clip.motionId).filter((id): id is string => !!id),
           ...projectAnimationClips.map((clip) => clip.motionId).filter((id): id is string => !!id),
         ])
       : undefined
     // 记下发起时的项目版本：模型回复期间若有人手动改时间轴，落盘前会发现并放弃覆盖。
-    const startRevision =
+    let startRevision =
       conversation.mode === 'create' && conversation.projectId
         ? useEditProjectStore().revisionOf(conversation.projectId)
         : undefined
@@ -3858,6 +3858,36 @@ export const useAgentStore = defineStore('agent', () => {
       const selectedClipModeError = validateSelectedClipMode(selectedClips, creativeEngine, {
         requestedAigcConversion,
       })
+      if (
+        !selectedClipModeError &&
+        conversation.mode === 'create' &&
+        conversation.projectId &&
+        selectedRoute === 'motion' &&
+        !requestedAigcConversion
+      ) {
+        // 历史分割 / 复制留下的共享动效工程在首次改稿前分叉：只重绑当前选中片段，
+        // 并把新的 motionId 写进本轮上下文，模型不会再改到另一段。
+        const projects = useEditProjectStore()
+        for (const clipRef of selectedClips) {
+          if (clipRef.kind !== 'motion' || !clipRef.motionId) continue
+          const beforeId = clipRef.motionId
+          const nextId = await projects.ensureMotionClipIndependent(conversation.projectId, clipRef.id)
+          if (nextId && nextId !== beforeId) {
+            const latestClip = projects.getProject(conversation.projectId)?.tracks
+              .flatMap((track) => track.clips)
+              .find((clip) => clip.id === clipRef.id)
+            clipRef.motionId = nextId
+            clipRef.url = latestClip?.url || clipRef.url
+          }
+        }
+        if (selectedClips.length) {
+          allowedMotionIds = new Set([
+            ...selectedClips.map((clip) => clip.motionId).filter((id): id is string => !!id),
+            ...projectAnimationClips.map((clip) => clip.motionId).filter((id): id is string => !!id),
+          ])
+        }
+        startRevision = projects.revisionOf(conversation.projectId)
+      }
       if (selectedClipModeError) {
         assistant.model = '片段模式校验'
         assistant.status = 'error'

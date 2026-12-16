@@ -8,6 +8,7 @@
  * 只允许白名单 CDN，避免把本地服务变成任意代理。
  */
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
@@ -256,6 +257,23 @@ export function resolveRenderWorkers({ durationSeconds, fps } = {}) {
   if (frames <= 900) return 1
   if (frames <= 2700) return 2
   return 4
+}
+
+/**
+ * 整片导出会同时提交多个短动效工程。每个短工程固定 1 个 worker，
+ * 服务端按 CPU 核数并行跑 1–3 个任务，既保留 drawElement 快速捕获，
+ * 又避免把 16 段动效完全串行；总并发受控，不互相抢光内存和编码器。
+ */
+export function resolveRenderConcurrency({ cpus } = {}) {
+  const count =
+    Number.isFinite(Number(cpus)) && Number(cpus) > 0
+      ? Number(cpus)
+      : typeof os.availableParallelism === 'function'
+        ? os.availableParallelism()
+        : os.cpus().length
+  if (count >= 12) return 3
+  if (count >= 6) return 2
+  return 1
 }
 
 /**
@@ -612,11 +630,17 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
   /** 工程根节点声明的画幅才是渲染事实，元数据不一样就跟着改，避免预览与导出错位。 */
   function syncMetaFromSource(id, source) {
     const root = motionRootComposition(source)
-    if (!root?.width || !root?.height) return readMeta(id)
+    const duration = compositionDuration(projectDir(id))
     const meta = readMeta(id)
     if (!meta) return null
-    if (meta.width === root.width && meta.height === root.height) return meta
-    return writeMeta(id, { width: root.width, height: root.height })
+    const patch = {}
+    if (duration > 0 && Math.abs((Number(meta.duration) || 0) - duration) > 0.0005) patch.duration = duration
+    if (root?.width && root?.height && (meta.width !== root.width || meta.height !== root.height)) {
+      patch.width = root.width
+      patch.height = root.height
+    }
+    if (!Object.keys(patch).length) return meta
+    return writeMeta(id, patch)
   }
 
   function resolveInside(id, rel) {
@@ -819,6 +843,51 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       ...meta,
       sourceReady: ready,
       entryUrl: `/local/motion/view/${encodeURIComponent(id)}/index.html`,
+    }
+  }
+
+  /**
+   * 复制一个动效工程为完全独立的副本。
+   * 分割 / 复制时间轴片段后，两段必须各有自己的工程目录：改一段的源码、
+   * 参数或渲染产物都不能波及另一段。`.hyperframes` 只是渲染缓存，不随复制带走。
+   */
+  function cloneProject(body) {
+    const sourceId = safeId(body?.id)
+    const sourceMeta = readMeta(sourceId)
+    if (!sourceMeta) throw new Error('动效工程不存在')
+    const id = `motion_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`
+    const dir = projectDir(id)
+    const sourceDir = projectDir(sourceId)
+    try {
+      fs.mkdirSync(dir, { recursive: true })
+      fs.cpSync(sourceDir, dir, {
+        recursive: true,
+        filter: (src) => path.basename(src) !== '.hyperframes',
+      })
+      const now = Date.now()
+      const meta = {
+        ...sourceMeta,
+        id,
+        name: String(body?.name || sourceMeta.name || '未命名动效').slice(0, 120),
+        createdAt: now,
+        updatedAt: now,
+        ephemeral: false,
+      }
+      const duration = compositionDuration(dir)
+      if (duration > 0) meta.duration = duration
+      fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify(meta, null, 2))
+      return {
+        ...meta,
+        sourceReady: motionSourceReady(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), {
+          width: Number(meta.width) || 0,
+          height: Number(meta.height) || 0,
+          shotId: String(meta.shotId || ''),
+        }),
+        entryUrl: `/local/motion/view/${encodeURIComponent(id)}/index.html`,
+      }
+    } catch (error) {
+      fs.rmSync(dir, { recursive: true, force: true })
+      throw error
     }
   }
 
@@ -1347,20 +1416,21 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
   }
 
   const renderQueue = []
-  let activeRender = null
+  const activeRenders = new Set()
 
-  /** 渲染是重 CPU 任务：串行排队，避免两个工程各起一套 Chrome 互相拖慢。 */
+  /** 短动效固定单 worker，多个工程之间按 CPU 核数受控并行；长工程仍由内部多 worker 处理。 */
   function pumpRenderQueue() {
-    if (activeRender) return
-    const next = renderQueue.shift()
-    if (!next) return
-    activeRender = next
-    next.status = 'running'
-    next.startedRenderingAt = Date.now()
-    void runRender(next).finally(() => {
-      activeRender = null
-      pumpRenderQueue()
-    })
+    const limit = resolveRenderConcurrency()
+    while (activeRenders.size < limit && renderQueue.length) {
+      const next = renderQueue.shift()
+      activeRenders.add(next)
+      next.status = 'running'
+      next.startedRenderingAt = Date.now()
+      void runRender(next).finally(() => {
+        activeRenders.delete(next)
+        pumpRenderQueue()
+      })
+    }
   }
 
   function runRender(job) {
@@ -1463,7 +1533,13 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       : fullDuration
     const trimmed = duration > 0 && fullDuration > 0 && duration < fullDuration - 0.001
     // 文件名带上渲染区间，恢复旧项目时才能确认这份产物够不够长。
-    const output = path.join(exportRoot, `${id}-${Date.now()}${trimmed ? `-e${Math.round(duration * 1000)}` : ''}.mp4`)
+    // 并行渲染同一毫秒内可能产生同名文件，顺延时间戳直到文件名唯一。
+    let stamp = Date.now()
+    let output = path.join(exportRoot, `${id}-${stamp}${trimmed ? `-e${Math.round(duration * 1000)}` : ''}.mp4`)
+    while (fs.existsSync(output)) {
+      stamp += 1
+      output = path.join(exportRoot, `${id}-${stamp}${trimmed ? `-e${Math.round(duration * 1000)}` : ''}.mp4`)
+    }
     const { args, workers } = buildRenderArgs({
       cli,
       dir,
@@ -1655,6 +1731,11 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
         return
       }
 
+      if (pathname === '/local/motion/clone' && req.method === 'POST') {
+        sendJson(res, 200, { ok: true, project: cloneProject(await readBody()) })
+        return
+      }
+
       if (pathname === '/local/motion/discard' && req.method === 'POST') {
         const body = await readBody()
         const id = safeId(body.id)
@@ -1691,7 +1772,9 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
           const localized = localizeMotionScripts(body.id, content)
           content = localized.source
         }
-        fs.writeFileSync(target, content)
+        // 内容没变就不要改文件 mtime：否则一次无改动的保存会让已有渲染产物被判过期。
+        const unchanged = fs.existsSync(target) && fs.readFileSync(target, 'utf8') === content
+        if (!unchanged) fs.writeFileSync(target, content)
         const project = isEntry ? syncMetaFromSource(body.id, content) : writeMeta(body.id, {})
         sendJson(res, 200, { ok: true, project })
         return

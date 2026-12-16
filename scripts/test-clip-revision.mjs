@@ -1191,11 +1191,30 @@ try {
   assert.equal(tinyMenu?.maxWidth, '296px', '窗口比菜单还窄时按视口宽度收边')
 
   // 配音优先：素材比镜头短时按比例慢放，导出/预览都不冻结尾帧。
-  const { clipStretch } = await server.ssrLoadModule('/src/features/edit/exportVideo.ts')
+  const { clipStretch, videoFrameTimestamps } = await server.ssrLoadModule('/src/features/edit/exportVideo.ts')
   assert.equal(clipStretch({ kind: 'video', duration: 2.9, trimStart: 2.2 }, 5.167), 1)
   assert.ok(Math.abs(clipStretch({ kind: 'video', duration: 8.08, trimStart: 0 }, 5.167) - 1.5636) < 0.01)
   assert.ok(Math.abs(clipStretch({ kind: 'video', duration: 6.26, trimStart: 0.6 }, 5.167) - 1.37) < 0.02)
   assert.equal(clipStretch({ kind: 'video', duration: 6.26 }, 0), 1)
+  // 顺序解码游标的时间戳必须与逐帧取帧一致：只取片段可见帧、带 trimStart 偏移、慢放按倍率展开。
+  const normalStamps = videoFrameTimestamps(
+    { kind: 'video', start: 1, duration: 2, trimStart: 0.5 },
+    4.167,
+    10,
+    50,
+  )
+  assert.equal(normalStamps.length, 20, '只解码片段可见的帧')
+  assert.equal(normalStamps[0], 0.5)
+  assert.ok(Math.abs(normalStamps.at(-1) - 2.4) < 1e-6)
+  const slowStamps = videoFrameTimestamps(
+    { kind: 'video', start: 0, duration: 8.08, trimStart: 0 },
+    5.167,
+    10,
+    90,
+  )
+  assert.equal(slowStamps.length, 81)
+  assert.ok(slowStamps.every((value, index) => index === 0 || value > slowStamps[index - 1]), '慢放取帧时间戳单调递增')
+  assert.ok(slowStamps.at(-1) <= 5.167, '慢放不能读到素材尾帧之后')
 
   console.log('✓ 对话路由、固定目标回写、GIF 工厂模板/预览/Skill 与原素材优先级测试通过')
 } finally {

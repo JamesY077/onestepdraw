@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
+import { cloneMotionProject, discardMotionProject } from '@/api/motion'
 import {
   AUDIO_CLIP_SECONDS,
   IMAGE_CLIP_SECONDS,
@@ -1147,6 +1148,107 @@ export const useEditProjectStore = defineStore('editProject', () => {
     return count
   }
 
+  const motionForkTasks = new Map<string, Promise<string>>()
+
+  /** 片段是否已经切到源合成内部（后半段）；源被改写后要判断取景窗口是否还成立。 */
+  function motionWindowNeedsReset(clip: TimelineClip, sourceDuration: number): boolean {
+    const offset = clip.trimStart || 0
+    if (!(offset > 0) || !(sourceDuration > 0)) return false
+    // 骨架或追加中的源码比片段短很多，先别把取景偏移清掉。
+    if (sourceDuration + 0.01 < clip.duration - 0.2) return false
+    return sourceDuration <= offset + 0.01 ||
+      Math.abs(sourceDuration - clip.duration) <= 0.2
+  }
+
+  /**
+   * 确保选中动效片段持有独占的工程副本。
+   * 分割 / 复制产生的片段初始共用同一 motionId；首次改稿前或操作完成后
+   * 自动复制为独立工程，只重绑当前片段，其他片段继续使用原工程。
+   * 已独占的片段直接返回原 motionId，不产生额外磁盘复制。
+   */
+  async function ensureMotionClipIndependent(projectId: string, clipId: string): Promise<string> {
+    const project = getProject(projectId)
+    const found = project ? findClip(project, clipId) : null
+    const clip = found?.clip
+    if (!project || !clip || clip.kind !== 'motion' || !clip.motionId) return clip?.motionId || ''
+    const originalId = clip.motionId
+    const shared = project.tracks.some((track) =>
+      track.clips.some((item) =>
+        item.id !== clipId &&
+        item.kind === 'motion' &&
+        (item.motionId === originalId || (!!clip.url && item.url === clip.url)),
+      ),
+    )
+    if (!shared) return originalId
+    const key = `${projectId}:${clipId}:${originalId}`
+    const pending = motionForkTasks.get(key)
+    if (pending) return pending
+    const task = (async () => {
+      const cloned = await cloneMotionProject({ id: originalId, name: clip.name })
+      const latestProject = getProject(projectId)
+      const latestFound = latestProject ? findClip(latestProject, clipId) : null
+      const latestClip = latestFound?.clip
+      if (
+        !latestProject ||
+        !latestFound ||
+        !latestClip ||
+        latestClip.kind !== 'motion' ||
+        latestClip.motionId !== originalId
+      ) {
+        await discardMotionProject(cloned.id).catch(() => {})
+        return latestClip?.motionId || ''
+      }
+      recordHistory(latestProject)
+      const oldAsset = latestProject.assets.find((asset) => asset.id === latestClip.assetId)
+      const nextAsset: ProjectAsset = {
+        id: makeId('ast'),
+        name: oldAsset?.name || latestClip.name,
+        kind: 'motion',
+        url: motionEntryUrl(cloned.id),
+        motionId: cloned.id,
+        duration: cloned.duration || oldAsset?.duration,
+        source: oldAsset?.source || 'chat',
+        createdAt: Date.now(),
+      }
+      latestProject.assets.unshift(nextAsset)
+      latestClip.assetId = nextAsset.id
+      latestClip.motionId = cloned.id
+      latestClip.url = nextAsset.url
+      latestClip.thumbnail = undefined
+      // 历史遗留的共享工程可能已被改成与右半段取景偏移不匹配的时长；
+      // 分叉后若源已不再覆盖原取景窗口，从 0 秒开始显示这份独立副本。
+      if (motionWindowNeedsReset(latestClip, Number(cloned.duration) || 0)) latestClip.trimStart = 0
+      touch(latestProject)
+      return cloned.id
+    })().finally(() => {
+      motionForkTasks.delete(key)
+    })
+    motionForkTasks.set(key, task)
+    return task
+  }
+
+  /**
+   * 片段原本从工程内部 offset 开始取景（分割出的后半段）。
+   * 若模型把工程整段重写为与片段等长的新设计，源内起点归零，否则预览/导出会落在片尾之后。
+   */
+  function normalizeMotionClipWindow(projectId: string, motionId: string, duration: number): boolean {
+    const project = getProject(projectId)
+    const sourceDuration = Number(duration) || 0
+    if (!project || !motionId || !(sourceDuration > 0)) return false
+    const targets: TimelineClip[] = []
+    for (const track of project.tracks) {
+      for (const clip of track.clips) {
+        if (clip.kind !== 'motion' || clip.motionId !== motionId) continue
+        if (motionWindowNeedsReset(clip, sourceDuration)) targets.push(clip)
+      }
+    }
+    if (!targets.length) return false
+    recordHistory(project)
+    for (const clip of targets) clip.trimStart = 0
+    touch(project)
+    return true
+  }
+
   /** 在指定时间点把片段切成两段，返回右半段的 id。 */
   function splitClip(projectId: string, clipId: string, atTime: number): string | null {
     const project = getProject(projectId)
@@ -1614,6 +1716,8 @@ export const useEditProjectStore = defineStore('editProject', () => {
     removeClip,
     removeClips,
     splitClip,
+    ensureMotionClipIndependent,
+    normalizeMotionClipWindow,
     duplicateClip,
     insertClip,
     nudgeClip,

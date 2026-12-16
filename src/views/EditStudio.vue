@@ -1153,10 +1153,22 @@ async function handleMotionElementEdit(payload: {
   dy?: number
 }) {
   const clip = project.value?.tracks.flatMap((track) => track.clips).find((item) => item.id === payload.clipId)
-  const motionId = clip?.motionId
+  if (!clip || !project.value) {
+    showToast('这个片段已不存在')
+    return
+  }
+  let motionId = clip.motionId || ''
   if (!motionId) {
     showToast('这个片段没有动效工程，无法直接编辑元素')
     return
+  }
+  if (clip.kind === 'motion') {
+    try {
+      motionId = await projectStore.ensureMotionClipIndependent(project.value.id, clip.id)
+    } catch (error: any) {
+      showToast(error?.message || '创建独立动效工程失败')
+      return
+    }
   }
   const state = await motion.load(motionId, true)
   const source = state.source || ''
@@ -1333,6 +1345,7 @@ function pasteClipboard() {
     showToast('剪贴板里还没有片段')
     return
   }
+  const projectId = project.value.id
   const { clip, trackId } = clipboard.value
   const fits = (kind: string, trackKind: string) =>
     kind === 'audio' ? trackKind === 'audio' : trackKind !== 'audio'
@@ -1365,14 +1378,27 @@ function pasteClipboard() {
     showToast('播放头后面没有足够的空位')
     return
   }
-  const id = projectStore.insertClip(project.value.id, target.id, clip, start)
+  const id = projectStore.insertClip(projectId, target.id, clip, start)
   if (!id) {
     showToast('这个位置放不下片段')
     return
   }
   selectedClipId.value = id
   selectedClipIds.value = [id]
-  showToast(overlapped ? `已粘贴到 ${start.toFixed(1)}s（避开已有片段）` : `已粘贴到 ${start.toFixed(1)}s`)
+  void (async () => {
+    const inserted = project.value?.tracks.flatMap((track) => track.clips).find((item) => item.id === id)
+    if (inserted?.kind === 'motion') {
+      try {
+        await projectStore.ensureMotionClipIndependent(projectId, id)
+      } catch (error: any) {
+        projectStore.removeClips(projectId, [id])
+        clearTimelineSelection()
+        showToast(error?.message || '粘贴失败：无法创建独立动效工程')
+        return
+      }
+    }
+    showToast(overlapped ? `已粘贴到 ${start.toFixed(1)}s（避开已有片段）` : `已粘贴到 ${start.toFixed(1)}s`)
+  })()
 }
 
 function zoomBy(factor: number) {
@@ -1409,33 +1435,64 @@ function clipAtPlayhead(): string {
 
 function splitAtPlayhead() {
   if (!project.value) return
+  const projectId = project.value.id
   const target = clipAtPlayhead()
   if (!target) {
     showToast('把播放头放到片段中间再分割')
     return
   }
-  const rightId = projectStore.splitClip(project.value.id, target, playhead.value)
+  const rightId = projectStore.splitClip(projectId, target, playhead.value)
   if (!rightId) {
     showToast('这个位置没法分割')
     return
   }
   selectedClipId.value = rightId
   selectedClipIds.value = [rightId]
+  const right = project.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === rightId)
+  if (right?.kind === 'motion') {
+    void projectStore.ensureMotionClipIndependent(projectId, rightId).then(() => {
+      if (project.value?.tracks.some((track) => track.clips.some((clip) => clip.id === rightId))) {
+        showToast('已在播放头处分割，两段动效已独立')
+      }
+    }).catch((error: any) => {
+      projectStore.undo(projectId)
+      clearTimelineSelection()
+      showToast(error?.message || '分割失败：无法创建独立动效工程')
+    })
+    return
+  }
   showToast('已在播放头处分割')
 }
 
 function duplicateSelected() {
   if (!project.value || !selectedClipIds.value.length) return
+  const projectId = project.value.id
   const ids: string[] = []
   for (const clipId of selectedClipIds.value) {
-    const id = projectStore.duplicateClip(project.value.id, clipId)
+    const id = projectStore.duplicateClip(projectId, clipId)
     if (id) ids.push(id)
   }
-  if (ids.length) {
-    selectedClipIds.value = ids
-    selectedClipId.value = ids[ids.length - 1]
-    showToast(ids.length > 1 ? `已复制 ${ids.length} 个片段` : '已复制片段')
-  }
+  if (!ids.length) return
+  selectedClipIds.value = ids
+  selectedClipId.value = ids[ids.length - 1]
+  void (async () => {
+    let failed = false
+    for (const id of ids) {
+      const copy = project.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === id)
+      if (copy?.kind !== 'motion') continue
+      try {
+        await projectStore.ensureMotionClipIndependent(projectId, id)
+      } catch (error: any) {
+        projectStore.removeClips(projectId, [id])
+        failed = true
+        showToast(error?.message || '复制失败：无法创建独立动效工程')
+      }
+    }
+    const remaining = ids.filter((id) => project.value?.tracks.some((track) => track.clips.some((clip) => clip.id === id)))
+    selectedClipIds.value = remaining
+    selectedClipId.value = remaining[remaining.length - 1] || ''
+    if (!failed) showToast(remaining.length > 1 ? `已复制 ${remaining.length} 个片段` : '已复制片段')
+  })()
 }
 
 function nudgeSelected(delta: number) {
