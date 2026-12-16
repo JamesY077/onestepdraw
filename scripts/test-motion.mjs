@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { createServer } from 'vite'
-import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveMotionEsbuild, resolveRenderWorkers, resolveRenderConcurrency, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, localizeRemoteScripts, motionSourceReady, validateMotionCompositionSource, frameCoverage, frameDiff, frameChangedRatio } from '../server/local/motion.mjs'
+import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveMotionEsbuild, resolveRenderWorkers, resolveRenderConcurrency, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, localizeRemoteScripts, motionSourceReady, validateMotionCompositionSource, frameCoverage, frameDiff, frameChangedRatio, detectStaticTail, evaluateFrameCraft } from '../server/local/motion.mjs'
 import { analyzeFrameAesthetic, reviewAesthetic } from '../pipeline/core/aesthetic.mjs'
 import { prepareAnimationCompositionSource } from '../server/local/animationExport.mjs'
 
@@ -69,7 +69,7 @@ try {
   } = await vite.ssrLoadModule('/src/features/template/motionTemplateTypes.ts')
   const { parseMotionVariables } = await vite.ssrLoadModule('/src/stores/motionStore.ts')
   const { useMotionStore } = await vite.ssrLoadModule('/src/stores/motionStore.ts')
-  const { executeMotionTool, motionDimensions, motionSourceHasAsset } = await vite.ssrLoadModule('/src/features/agent/motionTools.ts')
+  const { executeMotionTool, motionDimensions, motionSourceHasAsset, motionTimingProblems } = await vite.ssrLoadModule('/src/features/agent/motionTools.ts')
   const { useEditProjectStore } = await vite.ssrLoadModule('/src/stores/editProjectStore.ts')
   assert.deepEqual(motionDimensions({ aspectRatio: '9:16', resolution: '768P' }), { width: 720, height: 1280 })
   assert.deepEqual(motionDimensions({ aspectRatio: '16:9', resolution: '2K' }), { width: 2560, height: 1440 })
@@ -372,6 +372,14 @@ try {
   assert.equal(portrait.payload.project.height, 1280)
   const portraitStarter = fs.readFileSync(path.join(dataDir, 'motion-projects', portrait.payload.project.id, 'index.html'), 'utf8')
   assert.ok(portraitStarter.includes('data-width="720" data-height="1280"'))
+  const timed = await request(service, '/local/motion/create', { name: '时长匹配工程', duration: 3.5 })
+  assert.equal(timed.status, 200)
+  assert.equal(timed.payload.project.duration, 3.5, '空白工程必须按请求时长生成根合成')
+  const timedStarter = fs.readFileSync(path.join(dataDir, 'motion-projects', timed.payload.project.id, 'index.html'), 'utf8')
+  assert.ok(timedStarter.includes('data-duration="3.5"'), '根合成与片段都要按请求时长写入')
+  assert.ok(timedStarter.includes('const DURATION = 3.5'), '默认时间线也要用请求时长')
+  assert.ok(!timedStarter.includes('__DURATION__'), '模板占位符必须全部替换')
+  await request(service, '/local/motion/discard', { id: timed.payload.project.id })
   const discarded = await request(service, '/local/motion/discard', { id: portrait.payload.project.id })
   assert.equal(discarded.status, 200)
   assert.ok(!fs.existsSync(path.join(dataDir, 'motion-projects', portrait.payload.project.id)), '回滚必须删除整个孤儿工程目录')
@@ -798,6 +806,7 @@ try {
     assert.equal(createBodies[0].shotId, 'S01', '逐镜创建必须把镜号传给服务端')
     assert.equal(createBodies[0].width, 1280)
     assert.equal(createBodies[0].height, 720)
+    assert.equal(createBodies[0].duration, 4, '逐镜创建必须把镜头时长传给工程模板')
     assert.equal(toolShot.motionWidth, 406, '必须记住模板真实画幅，写回时才能校验')
     assert.equal(toolShot.motionHeight, 720)
     assert.equal(toolShot.motionSourceReady, true, '完整模板副本无需再 write 也能记为可用')
@@ -934,6 +943,32 @@ try {
     editProjects.normalizeMotionClipWindow(legacyProject.id, legacyForkedId, 9)
     assert.equal(normalizeClip.trimStart, 3, '工程仍覆盖原取景窗口时不能擅自改偏移')
 
+    // 动效窗口约束：入轨、裁剪、改取景起点与改写源时都不能让片段超过工程源时长。
+    const clampProject = editProjects.createProject('动效窗口约束回归')
+    const clampClip = editProjects.appendAsset(clampProject.id, {
+      kind: 'motion', name: '短工程', url: '/local/motion/view/motion_short/index.html',
+      motionId: 'motion_short', duration: 5, source: 'library',
+    }, { at: 0, duration: 9 })
+    assert.ok(clampClip)
+    assert.equal(clampClip.duration, 5, '动效入轨不能超过工程源时长')
+    editProjects.updateClip(clampProject.id, clampClip.id, { duration: 8 })
+    assert.equal(clampClip.duration, 5, '拉长动效片段不能超过源时长')
+    editProjects.updateClip(clampProject.id, clampClip.id, { trimStart: 3, duration: 5 })
+    assert.equal(clampClip.duration, 2, '取景起点之后只剩源内余量')
+    editProjects.updateClip(clampProject.id, clampClip.id, { trimStart: 8 })
+    assert.equal(clampClip.trimStart, 0, '取景起点超出源时长必须归零')
+    assert.equal(clampClip.duration, 5)
+    assert.equal(editProjects.syncMotionAssetDuration(clampProject.id, 'motion_short', 8), true)
+    assert.equal(
+      editProjects.getProject(clampProject.id).assets.find((asset) => asset.id === clampClip.assetId)?.duration,
+      8,
+      '写回工程后必须同步素材源时长',
+    )
+    editProjects.updateClip(clampProject.id, clampClip.id, { duration: 8 })
+    assert.equal(clampClip.duration, 8)
+    editProjects.normalizeMotionClipWindow(clampProject.id, 'motion_short', 6)
+    assert.equal(clampClip.duration, 6, '源缩短后片段同步收回到源时长')
+
     const { describeClipContext } = await vite.ssrLoadModule('/src/features/agent/clipContext.ts')
     const trimContext = describeClipContext([{
       id: 'clip_trim', name: 'S12 右半段', kind: 'motion', trackId: 'trk', trackName: '轨道 1',
@@ -1045,8 +1080,45 @@ try {
   assert.ok(frameDiff(flat, smallChange) < 0.01, '小面积变化的全屏平均差确实很低')
   assert.ok(frameChangedRatio(flat, smallChange) > 0.005, '小面积变化必须仍被判定为有运动')
 
+  // 时长契约：根合成与片段轨道都要覆盖需要的秒数，多片段顺序排布按最远终点判断。
+  const multiClipSource = '<div id="root" data-composition-id="main" data-duration="6"></div><section class="clip" data-start="0" data-duration="3"></section><section class="clip" data-start="3" data-duration="3"></section>'
+  assert.deepEqual(motionTimingProblems(multiClipSource, 6), [], '顺序多片段覆盖到 6 秒时不能误报')
+  const shortRoot = motionTimingProblems(multiClipSource, 7)
+  assert.ok(shortRoot.some((item) => item.includes('根合成')), '根合成短于需求必须指出')
+  assert.ok(shortRoot.some((item) => item.includes('片段轨道')), '片段轨道短于需求必须指出')
+  assert.ok(
+    motionTimingProblems('<div data-composition-id="main" data-duration="6"></div><section class="clip" data-start="0" data-duration="4"></section>', 6)
+      .some((item) => item.includes('片段轨道')),
+    '根够长但片段轨道提前结束也要报错',
+  )
+  assert.ok(
+    motionTimingProblems('<section class="clip" data-start="0" data-duration="6"></section>', 6)[0].includes('缺少根合成'),
+    '缺少根合成必须报错',
+  )
+  assert.deepEqual(motionTimingProblems(multiClipSource, 0), [], '没有时长要求时不限制')
+
+  // 后段静止检测：最后一段采样帧几乎不变且整镜曾运动过，才是提前静止。
+  const craftFrame = (time, luma) => ({ time, luma, coverage: 0.5 })
+  const movingFrames = [
+    craftFrame(0, flat), craftFrame(1, halfInk), craftFrame(2, flat), craftFrame(3, halfInk),
+  ]
+  assert.equal(detectStaticTail(movingFrames, 3).staticTail, false, '片尾仍在运动不能误报')
+  const tailFrames = [
+    craftFrame(0, flat), craftFrame(1, halfInk), craftFrame(2, halfInk), craftFrame(3, halfInk),
+  ]
+  const tailReport = detectStaticTail(tailFrames, 3)
+  assert.equal(tailReport.staticTail, true, '动画提前结束后只剩静止尾帧必须识别')
+  assert.equal(tailReport.lastChanged, 0)
+  assert.equal(detectStaticTail(tailFrames.slice(0, 2), 3).staticTail, false, '两帧不足以判断尾段静止')
+  const craftFindings = evaluateFrameCraft(tailFrames, { rootDuration: 2, expectedDuration: 3.5 })
+  assert.ok(craftFindings.findings.some((item) => item.code === 'static_tail'), '帧判定必须给出 static_tail')
+  assert.ok(craftFindings.findings.some((item) => item.code === 'short_duration'), '工程短于片段必须给出 short_duration')
+  assert.ok(MOTION_FRAME_BLOCK_CODES.has('static_tail') && MOTION_FRAME_BLOCK_CODES.has('short_duration'), '后段静止与时长不足必须是拦截项')
+
   const animationPrompt = buildAgentSystemPrompt({ mode: 'create', creativeEngine: 'animation' })
   assert.ok(animationPrompt.includes('首帧已成立'), '动画模式系统提示词必须带成片契约')
+  assert.ok(animationPrompt.includes('撑满') && animationPrompt.includes('禁止提前结束'), '提示词必须强调动画撑满片段时长')
+  assert.ok(animationPrompt.includes('后段提前静止') && animationPrompt.includes('工程时长不足'), '提示词必须提醒复查后段提前静止与工程时长不足问题')
   assert.ok(animationPrompt.includes('至少一次看得见的尺度或状态变化'), '成片契约必须要求主体发生可感知变化')
   assert.ok(animationPrompt.includes('动效模板、内置风格模板'), '契约必须明确覆盖内置风格模板')
   assert.ok(animationPrompt.includes('首帧状态') && animationPrompt.includes('视觉事件'), '动画模式必须带分镜三要素要求')

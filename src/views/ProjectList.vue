@@ -10,6 +10,14 @@
           <p class="pl-sub">选一个项目进入剪辑台。项目之间互不打扰，想换片先回到这一页。</p>
         </div>
         <div class="pl-actions">
+          <button
+            type="button"
+            class="pl-btn"
+            :class="{ 'is-active': showTrash }"
+            @click="showTrash = !showTrash"
+          >
+            {{ showTrash ? '返回项目列表' : '回收站' }}{{ trashCount ? `（${trashCount}）` : '' }}
+          </button>
           <button type="button" class="pl-btn" @click="handleNew">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
               <path d="M12 5v14M5 12h14" />
@@ -19,6 +27,36 @@
         </div>
       </header>
 
+      <template v-if="showTrash">
+        <div v-if="!trashEntries.length" class="pl-empty">
+          <h2>回收站是空的。</h2>
+          <p>删除的项目会连同关联对话在这里保留 14 天，期间可以还原。</p>
+          <button type="button" class="pl-btn" @click="showTrash = false">返回项目列表</button>
+        </div>
+        <div v-else class="pl-trash">
+          <p class="pl-trash-hint">删除的项目与关联对话会保留 14 天，到期自动永久清理。</p>
+          <div class="pl-grid">
+            <article v-for="entry in trashEntries" :key="entry.id" class="pl-card is-trash">
+              <div class="pl-card-head">
+                <span class="pl-ratio">已删除</span>
+                <span class="pl-res">{{ trashDaysLeft(entry) }} 天后清理</span>
+              </div>
+              <h2>{{ entry.project.name }}</h2>
+              <p class="pl-workspace">{{ workspaceName(entry.project) }}</p>
+              <p class="pl-meta">
+                <span>删除于 {{ formatTime(entry.deletedAt) }}</span>
+                <span v-if="entry.conversation">含关联对话</span>
+              </p>
+              <div class="pl-card-actions">
+                <button type="button" class="pl-link" @click="handleRestore(entry)">还原</button>
+                <button type="button" class="pl-link is-danger" @click="handlePermanentDelete(entry)">永久删除</button>
+              </div>
+            </article>
+          </div>
+        </div>
+      </template>
+
+      <template v-else>
       <div v-if="!projects.length" class="pl-empty">
         <span class="pl-empty-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">
@@ -95,16 +133,17 @@
           <span class="pl-page-info">{{ page }} / {{ pageCount }}</span>
         </nav>
       </template>
+      </template>
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppTopNav from '@/components/AppTopNav.vue'
 import { confirmDialog } from '@/features/ui/dialog'
-import { projectDuration, useEditProjectStore } from '@/stores/editProjectStore'
+import { projectDuration, useEditProjectStore, type TrashProjectEntry } from '@/stores/editProjectStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import type { EditProject } from '@/types/edit'
 
@@ -116,6 +155,9 @@ const projectStore = useEditProjectStore()
 const workspaceStore = useWorkspaceStore()
 
 const projects = computed(() => projectStore.sortedProjects)
+const trashEntries = computed(() => projectStore.sortedTrash)
+const trashCount = computed(() => trashEntries.value.length)
+const showTrash = ref(false)
 const page = ref(1)
 const pageCount = computed(() => Math.max(1, Math.ceil(projects.value.length / PAGE_SIZE)))
 const pagedProjects = computed(() =>
@@ -139,6 +181,22 @@ const pageItems = computed<Array<number | 'gap'>>(() => {
 watch(pageCount, (count) => {
   if (page.value > count) page.value = count
 })
+
+let trashTimer: number | undefined
+
+onMounted(() => {
+  projectStore.purgeExpiredTrash()
+  // 页面长时间停留时也要按时清理超过 14 天的回收站项目。
+  trashTimer = window.setInterval(() => projectStore.purgeExpiredTrash(), 60 * 60 * 1000)
+})
+
+onBeforeUnmount(() => {
+  if (trashTimer !== undefined) window.clearInterval(trashTimer)
+})
+
+function trashDaysLeft(entry: TrashProjectEntry): number {
+  return Math.max(0, Math.ceil((entry.expiresAt - Date.now()) / (24 * 60 * 60 * 1000)))
+}
 
 function workspaceName(item: EditProject): string {
   if (!item.workspaceId) return '未分类'
@@ -187,12 +245,35 @@ function handleNew() {
 async function handleDelete(item: EditProject) {
   const ok = await confirmDialog({
     title: '删除项目',
-    message: `确定要删除「${item.name}」吗？该项目里的剪辑与素材引用会一起移除，已生成的素材文件不受影响。`,
-    confirmText: '删除',
+    message: `确定要删除「${item.name}」吗？项目和关联对话会一起移入回收站，14 天内可以还原；已生成的原始素材文件不受影响。`,
+    confirmText: '移入回收站',
     danger: true,
   })
   if (!ok) return
   projectStore.deleteProject(item.id)
+}
+
+function handleRestore(entry: TrashProjectEntry) {
+  const restored = projectStore.restoreTrashProject(entry.id)
+  if (restored) showTrash.value = false
+}
+
+async function handlePermanentDelete(entry: TrashProjectEntry) {
+  const first = await confirmDialog({
+    title: '永久删除项目',
+    message: `确定要永久删除「${entry.project.name}」吗？项目和归档对话将从回收站彻底移除。`,
+    confirmText: '继续',
+    danger: true,
+  })
+  if (!first) return
+  const second = await confirmDialog({
+    title: '再次确认永久删除',
+    message: `永久删除后无法恢复：「${entry.project.name}」及其关联对话将不再保留。`,
+    confirmText: '确认永久删除',
+    danger: true,
+  })
+  if (!second) return
+  projectStore.permanentlyDeleteTrash(entry.id)
 }
 </script>
 
@@ -296,6 +377,22 @@ async function handleDelete(item: EditProject) {
   color: var(--sf-ink-2);
   font-size: 13px;
   line-height: 1.7;
+}
+
+.pl-btn.is-active {
+  border-color: var(--sf-ink);
+  color: var(--sf-ink);
+}
+
+.pl-trash {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.pl-trash-hint {
+  margin: 0 0 14px;
+  color: var(--sf-ink-3);
+  font-size: 12px;
 }
 
 .pl-grid {

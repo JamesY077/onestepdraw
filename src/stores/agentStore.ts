@@ -106,6 +106,7 @@ import { usePipelineStore } from '@/stores/pipelineStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { createFlowSystemPrompt } from '@/features/agent/createSkill'
 import { useEditProjectStore, motionEntryUrl } from '@/stores/editProjectStore'
+import { registerAgentConversationBridge } from '@/stores/agentConversationBridge'
 import { useMotionStore } from '@/stores/motionStore'
 import { useChatModeStore, type AutomationMode, type ConversationMode, type CreativeEngineMode } from '@/stores/chatModeStore'
 import type { EditProject } from '@/types/edit'
@@ -494,6 +495,26 @@ export const useAgentStore = defineStore('agent', () => {
     }
   }
 
+  /** 落盘/回收站归档前的对话快照：截断消息并把附件与片段引用转成可持久化形式，避免占满 localStorage。 */
+  function conversationForStorage(conversation: AgentConversation): AgentConversation {
+    return {
+      ...conversation,
+      messages: conversation.messages.slice(-MAX_MESSAGES_PER_CONVERSATION).map((message) => ({
+        ...message,
+        attachments: message.attachments?.map(persistableAttachment),
+        templates: message.templates?.length
+          ? message.templates.map((template) => ({
+              ...template,
+              assets: template.assets?.map(persistableAttachment),
+            }))
+          : undefined,
+        clips: message.clips?.length
+          ? message.clips.map(persistableClip)
+          : undefined,
+      })),
+    }
+  }
+
   function persistNow() {
     if (saveTimer !== null) {
       window.clearTimeout(saveTimer)
@@ -501,24 +522,9 @@ export const useAgentStore = defineStore('agent', () => {
     }
     try {
       const payload = conversations.value
-        .filter((conversation) => conversation.messages.length > 0)
+        .filter((conversation) => conversation.messages.length > 0 || !!conversation.projectId)
         .slice(0, MAX_CONVERSATIONS)
-        .map((conversation) => ({
-          ...conversation,
-          messages: conversation.messages.slice(-MAX_MESSAGES_PER_CONVERSATION).map((message) => ({
-            ...message,
-            attachments: message.attachments?.map(persistableAttachment),
-            templates: message.templates?.length
-              ? message.templates.map((template) => ({
-                  ...template,
-                  assets: template.assets?.map(persistableAttachment),
-                }))
-              : undefined,
-            clips: message.clips?.length
-              ? message.clips.map(persistableClip)
-              : undefined,
-          })),
-        }))
+        .map(conversationForStorage)
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
     } catch (error) {
       // 存储失败不应打断对话，但保留诊断信息，避免桌面端静默丢失记录。
@@ -580,6 +586,17 @@ export const useAgentStore = defineStore('agent', () => {
       activeId.value = sortedConversations.value[0]?.id || null
     }
     persistNow()
+  }
+
+  /** 从回收站还原归档对话：保留原消息与关联，不新建空会话。 */
+  function restoreConversation(input: AgentConversation): AgentConversation {
+    const existing = findConversation(input.id)
+    if (existing) return existing
+    const restored = JSON.parse(JSON.stringify(input)) as AgentConversation
+    conversations.value.unshift(restored)
+    if (!activeId.value) activeId.value = restored.id
+    persistNow()
+    return restored
   }
 
   function clearAll() {
@@ -2472,7 +2489,7 @@ export const useAgentStore = defineStore('agent', () => {
       let frameReport: Awaited<ReturnType<typeof captureMotionFrames>> | null = null
       let frameError = ''
       try {
-        frameReport = await captureMotionFrames(shot.motionId, 5)
+        frameReport = await captureMotionFrames(shot.motionId, 5, Number(shot.duration) || 0)
       } catch (error) {
         frameError = String((error as Error)?.message || error)
       }
@@ -2675,7 +2692,7 @@ export const useAgentStore = defineStore('agent', () => {
         const dimensions = motionDimensions(production)
         const prompt = [
           `执行已确认动画制作单中的 ${shot.id}，只制作这一镜。`,
-          `固定参数：timeline at=${shot.timelineStart ?? 0}，duration=${shot.duration}；create_motion_project 必须原样传入。`,
+          `固定参数：timeline at=${shot.timelineStart ?? 0}，duration=${shot.duration}；create_motion_project 必须原样传入。根合成 data-duration、片段 data-duration 与 GSAP 时间线总长都必须 ≥ ${shot.duration} 秒，可见运动或状态推进必须持续到片尾，禁止提前结束、淡出到空白或用静止帧补时长。`,
           `目标画幅为 ${production.aspectRatio} · ${production.resolution}：自建工程主 composition 用 data-width="${dimensions.width}" data-height="${dimensions.height}"；若复用可编辑模板，应保留模板原画幅（预览与导出会按 contain 等比留边），只允许这两种画幅，禁止拉伸变形。`,
           resumeExisting
             ? `本镜已有独立工程 motionId=${shot.motionId}、clipId=${shot.clipId}。直接 read_motion_project / write_motion_project 修复并写回完整源码，禁止重复 create_motion_project。`
@@ -3146,6 +3163,7 @@ export const useAgentStore = defineStore('agent', () => {
           name: request.name || meta.name,
           url: meta.entryUrl || motionEntryUrl(meta.id),
           motionId: meta.id,
+          duration: meta.duration || undefined,
           source: 'chat',
         },
         {
@@ -4444,6 +4462,24 @@ export const useAgentStore = defineStore('agent', () => {
     persistNow()
   }
 
+  registerAgentConversationBridge({
+    archiveProjectConversation(projectId, conversationId) {
+      const conversation = (conversationId ? findConversation(conversationId) : null) ||
+        conversations.value.find((item) => item.projectId === projectId) ||
+        null
+      if (!conversation) return null
+      const snapshot = JSON.parse(JSON.stringify(conversationForStorage(conversation))) as AgentConversation
+      deleteConversation(conversation.id)
+      return snapshot
+    },
+    restoreArchivedConversation(input, projectId) {
+      const restored = findConversation(input.id) || restoreConversation(input)
+      restored.projectId = projectId
+      persistNow()
+      return restored
+    },
+  })
+
   return {
     conversations,
     sortedConversations,
@@ -4466,6 +4502,8 @@ export const useAgentStore = defineStore('agent', () => {
     clearQueuedMessages,
     authExpired,
     createConversation,
+    restoreConversation,
+    findConversation,
     attachProject,
     selectConversation,
     setCreativeEngine,

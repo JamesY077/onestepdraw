@@ -96,6 +96,8 @@ export async function createMotionProject(input: {
   fps?: number
   /** 动画逐镜生产时注入，模板副本会写入镜号标记。 */
   shotId?: string
+  /** 时间轴片段时长（秒）；空白工程按它生成根合成与默认时间线。 */
+  duration?: number
 }): Promise<MotionProject> {
   const payload = await request<{ project: MotionProject }>('/local/motion/create', input)
   return payload.project
@@ -233,6 +235,10 @@ export interface MotionFrameReport {
     motionRange: number
     /** 采样帧之间发生变化的像素占比；判断「整镜静止」用的是它。 */
     changedRatio?: number
+    /** 最后一段采样帧之间的变化像素占比；判断后段是否提前静止。 */
+    tailChanged?: number
+    /** 根合成 data-duration 实测值。 */
+    duration?: number
   }
 }
 
@@ -240,8 +246,16 @@ export interface MotionFrameReport {
  * 抓取真实画面帧并做成片级判定（首帧空白、开场信息量不足、整镜静止、结尾空白）。
  * check 查的是代码层问题，这里查的是观众真正看到的画面。
  */
-export async function captureMotionFrames(projectId: string, frames = 5): Promise<MotionFrameReport> {
-  return request<MotionFrameReport>('/local/motion/frames', { id: projectId, frames })
+export async function captureMotionFrames(
+  projectId: string,
+  frames = 5,
+  duration?: number,
+): Promise<MotionFrameReport> {
+  return request<MotionFrameReport>('/local/motion/frames', {
+    id: projectId,
+    frames,
+    ...(duration && duration > 0 ? { duration } : {}),
+  })
 }
 
 export async function getMotionRenderJob(jobId: string): Promise<MotionRenderJob> {

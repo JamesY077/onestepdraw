@@ -907,8 +907,13 @@ function sourceLengthLeft(clip: TimelineClip): number {
   if (clip.kind === 'image') return Number.POSITIVE_INFINITY
   const asset = clip.assetId
     ? props.project.assets.find((item) => item.id === clip.assetId)
-    : props.project.assets.find((item) => item.url === clip.url)
-  if (!asset?.duration) return Number.POSITIVE_INFINITY
+    : props.project.assets.find((item) =>
+        item.url === clip.url || (clip.kind === 'motion' && !!clip.motionId && item.motionId === clip.motionId),
+      )
+  if (!asset?.duration) {
+    // 动效工程时长未知时不允许把片段拉长，避免导出时才发现工程撑不满。
+    return clip.kind === 'motion' ? clip.duration : Number.POSITIVE_INFINITY
+  }
   return Math.max(MIN_CLIP_SECONDS, asset.duration - (clip.trimStart || 0))
 }
 

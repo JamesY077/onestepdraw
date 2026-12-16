@@ -97,7 +97,7 @@ export function motionSourceHasAsset(source: string, path: string): boolean {
  */
 export function motionRootComposition(source: string) {
   const html = String(source || '')
-  const candidates: Array<{ tag: string; width: number; height: number; id: string }> = []
+  const candidates: Array<{ tag: string; width: number; height: number; id: string; duration: number }> = []
   for (const match of html.matchAll(/<([a-z][\w:-]*)\b[^>]*\bdata-composition-id\s*=\s*["']([^"']+)["'][^>]*>/gi)) {
     const tag = match[0]
     const attr = (name: string) => tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i'))?.[1] || ''
@@ -106,11 +106,42 @@ export function motionRootComposition(source: string) {
       id: match[2],
       width: Number(attr('data-width')) || 0,
       height: Number(attr('data-height')) || 0,
+      duration: Number(attr('data-duration')) || 0,
     })
   }
   return candidates.find((item) => item.id.toLowerCase() === 'main') ||
     candidates.find((item) => item.width && item.height) ||
     candidates[0]
+}
+
+/**
+ * 校验根合成与片段声明的时长是否覆盖镜头需要的时间。
+ * 动画必须撑满整个小节：根合成 data-duration、clip data-duration 与时间线
+ * 都要至少覆盖 requiredSeconds，不能在片段还没结束时提前收束。
+ */
+export function motionTimingProblems(source: string, requiredSeconds: number): string[] {
+  const required = Number(requiredSeconds) || 0
+  if (!(required > 0)) return []
+  const html = String(source || '').replace(/<!--[\s\S]*?-->/g, '')
+  const root = motionRootComposition(html)
+  const problems: string[] = []
+  if (!root) return ['缺少根合成 data-composition-id。']
+  if ((root.duration || 0) + 0.05 < required) {
+    problems.push(`根合成 data-duration=${root.duration || 0} 秒，短于需要的 ${required} 秒`)
+  }
+  const clipTags = html.match(/<[a-z][^>]*\bclass\s*=\s*['"][^'"]*\bclip\b[^'"]*['"][^>]*>/gi) || []
+  if (clipTags.length) {
+    let clipEnd = 0
+    for (const tag of clipTags) {
+      const start = Number(tag.match(/\bdata-start\s*=\s*["']([^"']+)["']/i)?.[1]) || 0
+      const duration = Number(tag.match(/\bdata-duration\s*=\s*["']([^"']+)["']/i)?.[1]) || 0
+      clipEnd = Math.max(clipEnd, start + duration)
+    }
+    if (clipEnd + 0.05 < required) {
+      problems.push(`片段轨道只覆盖到 ${clipEnd} 秒，短于需要的 ${required} 秒`)
+    }
+  }
+  return problems
 }
 
 function activeAnimationShot(conversation: AgentConversation) {
@@ -142,6 +173,10 @@ function validateShotSource(
     if (!matchesProduction && !matchesTemplate) {
       throw new Error(`${shot.id} 主 composition 必须为 data-width="${expected.width}" data-height="${expected.height}"（${production.aspectRatio} · ${production.resolution}），或沿用本镜模板画幅 ${nativeWidth || '?'}×${nativeHeight || '?'}。`)
     }
+  }
+  const timingProblems = motionTimingProblems(source, Number(shot.duration) || 0)
+  if (timingProblems.length) {
+    throw new Error(`${shot.id} 动效时长不足（${shot.duration}s）：${timingProblems.join('；')}。请把根合成、片段 data-duration 与 GSAP 时间线延长到本镜时长，并让画面活动持续到片尾；当前内容未保存。`)
   }
   const missing = (shot.requiredAssetPaths || []).filter((path) => !motionSourceHasAsset(source, path))
   if (missing.length) throw new Error(`${shot.id} 未在真实媒体元素中引用用户原始素材：${missing.join('、')}。禁止近似重绘 Logo。`)
@@ -225,10 +260,36 @@ export async function executeMotionTool(
       projects.revisionOf(conversation.projectId) !== revisionBefore
     ) return
     const changed = projects.normalizeMotionClipWindow(conversation.projectId, motionId, duration)
-    if (changed && timeline.revision === revisionBefore) {
+    const synced = projects.syncMotionAssetDuration(conversation.projectId, motionId, duration)
+    if ((changed || synced) && timeline.revision === revisionBefore) {
       timeline.revision = projects.revisionOf(conversation.projectId)
     }
   }
+  /** 当前工程在时间轴上需要覆盖的最长秒数（来自镜头或绑定片段窗口）。 */
+  function requiredSecondsFor(motionId: string, shot?: ReturnType<typeof activeAnimationShot>): number {
+    let need = shot && shot.motionId === motionId ? Number(shot.duration) || 0 : 0
+    const project = conversation.projectId ? projects.getProject(conversation.projectId) : null
+    if (project) {
+      for (const track of project.tracks) {
+        for (const clip of track.clips) {
+          if (clip.kind !== 'motion' || clip.motionId !== motionId) continue
+          need = Math.max(need, (clip.trimStart || 0) + clip.duration)
+        }
+      }
+    }
+    return Math.round(need * 1000) / 1000
+  }
+
+  function validateRequiredDuration(motionId: string, source: string, shot?: ReturnType<typeof activeAnimationShot>) {
+    const required = requiredSecondsFor(motionId, shot)
+    if (!(required > 0)) return
+    const problems = motionTimingProblems(source, required)
+    if (!problems.length) return
+    throw new Error(
+      `源码时长不足：${problems.join('；')}。时间轴片段需要 ${required} 秒，请把根合成、片段 data-duration 与时间线延长到至少 ${required} 秒并让动画持续到片尾；当前内容未保存。`,
+    )
+  }
+
   if (
     timeline.allowedMotionIds &&
     ['read_motion_project', 'write_motion_project', 'import_motion_asset', 'review_motion_project', 'render_motion_project'].includes(call.name) &&
@@ -332,12 +393,14 @@ export async function executeMotionTool(
     const rawName = String(call.args.name || template?.name || '未命名动效').slice(0, 72)
     const name = shot ? `${shot.id} · ${rawName}` : rawName
     const dimensions = shot && conversation.production ? motionDimensions(conversation.production) : undefined
+    const slotDuration = shot?.duration || (typeof call.args.duration === 'number' ? call.args.duration : 0) || template?.duration || 6
     const project = await motion.create({
       name,
       template,
       width: dimensions?.width || template?.width,
       height: dimensions?.height || template?.height,
       shotId: shot?.id,
+      duration: slotDuration,
     })
     const requiredAssetPaths: string[] = []
     let clipId = ''
@@ -351,14 +414,24 @@ export async function executeMotionTool(
           requiredAssetPaths.push(String(imported.path))
         }
         shot.requiredAssetPaths = requiredAssetPaths
-        // 可编辑模板副本已经是完整工程（画幅、镜号都注入过）；先记为可用，
-        // 后续 write 会再校验一次，避免「只 create 没 write」被误判失败。
-        if (project.sourceReady) shot.motionSourceReady = true
+        // 可编辑模板副本已经是完整工程（画幅、镜号都注入过）；但模板时长短于本镜时
+        // 仍需写回延长到镜头时长，不能只 create 就记为可用。
+        const readyDuration = Number(project.duration) || Number(template?.duration) || 0
+        if (project.sourceReady && readyDuration + 0.05 >= (Number(shot.duration) || 0)) {
+          shot.motionSourceReady = true
+        }
       }
       const source = typeof call.args.source === 'string' ? call.args.source.trim() : ''
       if (source) {
         validateShotSource(source, shot, conversation)
-        await motion.saveSource(project.id, source)
+        if (!shot) {
+          const problems = motionTimingProblems(source, Number(slotDuration) || 0)
+          if (problems.length) {
+            throw new Error(`动效时长不足：${problems.join('；')}。请把根合成、片段 data-duration 与时间线延长到片段时长，并让画面活动持续到片尾；当前内容未保存。`)
+          }
+        }
+        const saved = await motion.saveSource(project.id, source)
+        project.duration = Number(saved.meta?.duration) || Number(project.duration) || slotDuration
         if (shot) shot.motionSourceReady = true
       }
       const shotTrack = shot ? projects.createTrack(conversation.projectId, 'video') : null
@@ -369,12 +442,14 @@ export async function executeMotionTool(
           name,
           url: project.entryUrl || '',
           motionId: project.id,
+          duration: Number(project.duration) || slotDuration,
           source: 'chat',
         },
         {
           at: shot?.timelineStart ?? (typeof call.args.at === 'number' ? call.args.at : undefined),
-          duration: shot?.duration || template?.duration || (typeof call.args.duration === 'number' ? call.args.duration : undefined),
+          duration: shot?.duration || slotDuration,
           trackId: shotTrack?.id,
+          allowBeyondSource: !!shot,
         },
       )
       if (!clip) throw new Error('时间轴片段创建失败。')
@@ -390,7 +465,9 @@ export async function executeMotionTool(
         missingFiles: project.missingFiles || [],
         message: requiredAssetPaths.length
           ? `工程已入轨。用户原始素材已复制到 ${requiredAssetPaths.join('、')}；write_motion_project 的源码必须真实引用这些路径，禁止重绘或改色。`
-          : '动效工程已入轨。改文案与动效用 read_motion_project / write_motion_project；要出片再 render_motion_project。',
+          : shot && Number(project.duration) + 0.05 < Number(shot.duration)
+            ? `工程已入轨，但当前时长只有 ${Number(project.duration) || 0} 秒，短于本镜 ${shot.duration} 秒；write_motion_project 必须把根合成、片段 data-duration 与时间线延长到 ${shot.duration} 秒并让动画撑满全镜。`
+            : '动效工程已入轨。改文案与动效用 read_motion_project / write_motion_project；要出片再 render_motion_project。',
       }
     } catch (error) {
       // 创建、素材导入、源码写回和入轨是一个事务；任何一步失败都不留下孤儿工程或半入轨片段。
@@ -501,6 +578,7 @@ export async function executeMotionTool(
         throw new Error(`修改后源码 ${next.length} 字符，超过 ${MAX_SOURCE_CHARS} 上限。请精简内容，不要内嵌大文件。`)
       }
       validateShotSource(next, shot, conversation)
+      validateRequiredDuration(motionId, next, shot)
       const revisionBefore = conversation.projectId ? projects.revisionOf(conversation.projectId) : undefined
       const saved = await motion.saveSource(motionId, next)
       normalizeWindowAfterWrite(motionId, Number(saved.meta?.duration) || 0, revisionBefore)
@@ -530,6 +608,7 @@ export async function executeMotionTool(
         )
       }
       validateShotSource(source, shot, conversation)
+      validateRequiredDuration(motionId, source, shot)
       const revisionBefore = conversation.projectId ? projects.revisionOf(conversation.projectId) : undefined
       const state = await motion.saveSource(motionId, source)
       normalizeWindowAfterWrite(motionId, Number(state.meta?.duration) || 0, revisionBefore)
@@ -551,7 +630,10 @@ export async function executeMotionTool(
     if (combined.length > MAX_SOURCE_CHARS) {
       throw new Error(`工程源码已达到 ${combined.length} 字符，超过 ${MAX_SOURCE_CHARS} 上限。请精简内容，不要继续追加内嵌大文件。`)
     }
-    if (final) validateShotSource(combined, shot, conversation)
+    if (final) {
+      validateShotSource(combined, shot, conversation)
+      validateRequiredDuration(motionId, combined, shot)
+    }
     const revisionBefore = conversation.projectId ? projects.revisionOf(conversation.projectId) : undefined
     const saved = await motion.saveSource(motionId, combined)
     normalizeWindowAfterWrite(motionId, Number(saved.meta?.duration) || 0, revisionBefore)
@@ -575,10 +657,12 @@ export async function executeMotionTool(
     if (!motionId) throw new Error('缺少 motionId。')
     // 代码层复查（lint / 字体 / 安全区 / 重叠 / 对比度）与画面层复查（真实帧）分开：
     // 只有后者能发现「开场一片空白」「整镜没动」这类观众第一眼就看见的问题。
+    const reviewShot = activeAnimationShot(conversation)
+    const requiredSeconds = requiredSecondsFor(motionId, reviewShot)
     const checkResult = await checkMotionProject(motionId, Number(call.args.samples) || 5)
       .then((report) => ({ report, error: '' }))
       .catch((error) => ({ report: null, error: String((error as Error)?.message || error) }))
-    const frameResult = await captureMotionFrames(motionId, Number(call.args.frames) || 5)
+    const frameResult = await captureMotionFrames(motionId, Number(call.args.frames) || 5, requiredSeconds)
       .then((report) => ({ report, error: '' }))
       .catch((error) => ({ report: null, error: String((error as Error)?.message || error) }))
     const report = checkResult.report
@@ -615,8 +699,8 @@ export async function executeMotionTool(
     const baseMessage = errors.some((finding) => finding.code === 'remote_asset')
       ? '复查发现远程资源：离线环境里字体/动效库会静默失败，先把它们本地化（import_motion_asset 或改成系统字体/本机脚本），再复查。'
       : errors.length
-        ? errors.some((finding) => ['blank_opening', 'faint_opening', 'static_shot', 'blank_ending'].includes(finding.code))
-          ? '复查发现成片级问题（首帧空白 / 开场太晚 / 整镜静止 / 结尾空白）：按提示改画面节奏与入场时机，然后重新写回源码再复查；不要只改 lint 报错。'
+        ? errors.some((finding) => MOTION_FRAME_BLOCK_CODES.has(finding.code))
+          ? '复查发现成片级问题（首帧空白 / 开场太晚 / 整镜静止 / 结尾空白 / 后段提前静止 / 工程时长不足）：按提示延长动作与时间线并修正画面节奏，然后重新写回源码再复查；不要只改 lint 报错。'
           : '复查发现 error 级问题：请只在最新源码上修正对应元素（字体、安全区、重叠、对比度、离线资源），修完再调用 review_motion_project；禁止重做整份工程或回退此前的修改。'
         : passed
           ? aestheticWarnings.length
@@ -661,8 +745,10 @@ export async function executeMotionTool(
     const motionId = String(call.args.motionId || '').trim()
     if (!motionId) throw new Error('缺少 motionId。')
     // 成片规范门禁：渲染是不可逆的交付动作，先看真实帧再决定能不能出片。
+    const renderShot = activeAnimationShot(conversation)
+    const gateSeconds = requiredSecondsFor(motionId, renderShot)
     if (call.args.force !== true) {
-      const frames = await captureMotionFrames(motionId, 5).catch((error) => {
+      const frames = await captureMotionFrames(motionId, 5, gateSeconds).catch((error) => {
         const message = String((error as Error)?.message || error)
         if (isMotionRuntimeUnavailableMessage(message)) {
           throw new Error(`动效运行环境暂不可用（${message}）：这是检测/渲染组件问题，不是源码问题；不要修改源码或重复调用，先如实告知用户。`)
@@ -676,7 +762,7 @@ export async function executeMotionTool(
     }
     // 模板工程可能长达几十秒；本镜只占时间轴的 duration 秒，
     // 只渲染这一段，避免为 5 秒镜头整段渲染 48 秒模板。
-    const shot = activeAnimationShot(conversation)
+    const shot = renderShot
     const end = shot && shot.motionId === motionId ? Number(shot.duration) || 0 : 0
     const url = await motion.render(motionId, end || undefined)
     // 时间轴固定使用 动效实时预览：渲染只是导出产物，

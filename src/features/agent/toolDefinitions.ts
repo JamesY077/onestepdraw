@@ -195,7 +195,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
               required: ['id', 'prompt', 'duration'],
               properties: {
                 id: { type: 'string', description: '唯一镜号，如 S01、S02。' },
-                prompt: { type: 'string', description: '该镜完整画面、动效或生成提示词，并写明与前后镜的承接。动画模式必须写清「首帧状态 / 视觉事件 / 落点」：第 0 秒观众看到什么、这一镜唯一要表演的变化发生在哪个主体上、变化完成后停在哪里。' },
+                prompt: { type: 'string', description: '该镜完整画面、动效或生成提示词，并写明与前后镜的承接。动画模式必须写清「首帧状态 / 视觉事件与持续时长 / 落点」：第 0 秒观众看到什么、这一镜唯一要表演的变化发生在哪个主体上并如何持续到片尾、变化推进到哪里结束；根合成与时间线总长必须覆盖本镜完整时长。' },
                 reference_svg: { type: 'string', description: '动画模式：本次画面有改动的镜头必传该镜代表帧的完整自包含 SVG 源码，直接表现主体、构图与字幕；画的就是首帧应有的样子（主体与主标题已在位），不要画「即将淡入的空画面」。禁止脚本、外链和位图。单镜重做只返回目标镜时，不要重发其他镜头的 SVG。AIGC 不传。' },
                 duration: { type: 'integer', minimum: 4, maximum: 15 },
               },
@@ -237,7 +237,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
               required: ['id', 'prompt', 'duration'],
               properties: {
                 id: { type: 'string', description: '唯一镜号，如 S01、S02。' },
-                prompt: { type: 'string', description: '该镜完整提示词，重复必要的外观/场景/风格锚点，并写明与前后镜的承接。动画模式必须写清「首帧状态 / 视觉事件 / 落点」。' },
+                prompt: { type: 'string', description: '该镜完整提示词，重复必要的外观/场景/风格锚点，并写明与前后镜的承接。动画模式必须写清「首帧状态 / 视觉事件与持续时长 / 落点」，并保证根合成与时间线覆盖本镜完整时长。' },
                 reference_svg: { type: 'string', description: '动画模式：本次画面有改动的镜头必传该镜代表帧的完整自包含 SVG 源码；画首帧应有的样子，不要画「即将淡入的空画面」。禁止脚本、外链和位图。单镜重做只返回目标镜时不要重发其他镜头。AIGC 不传。' },
                 duration: { type: 'integer', minimum: 4, maximum: 15 },
               },

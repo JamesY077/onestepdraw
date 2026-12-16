@@ -749,8 +749,8 @@ function createNewProject() {
 async function removeProject(id: string) {
   const ok = await confirmDialog({
     title: '删除项目',
-    message: '删除这个项目？项目里的时间轴和素材会被移除，已生成的原始文件不受影响。',
-    confirmText: '删除',
+    message: '删除这个项目？项目和关联对话会一起移入回收站，14 天内可在剪辑项目页的回收站还原；已生成的原始文件不受影响。',
+    confirmText: '移入回收站',
     danger: true,
   })
   if (!ok) return
@@ -932,6 +932,7 @@ function addMotionToTimeline(item: MotionProject) {
     name: item.name,
     url: motionFileUrl(item.id),
     motionId: item.id,
+    duration: item.duration || undefined,
     source: 'library',
   })
   if (clip) showToast(`已加入动效工程「${item.name}」，选中后可改参数与渲染。`)

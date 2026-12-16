@@ -284,6 +284,7 @@ export function buildMotionEditSystemPrompt(
 ${readWriteRules.join('\n')}
 - 同一工程允许连续、多次、多元素修改：本轮可以同时收到多个目标元素和多条修改意见，逐条叠加到最新源码上，保留此前已经完成的所有修改；禁止只保留最后一条、禁止恢复到初始版本、禁止整份重写。
 - window.__timelines 只能注册根合成的 data-composition-id（通常是 main）这一个 key；不得再注册镜号（如 S02）别名，否则播放器会找不到主时间轴。
+- 动效必须撑满对应时间轴片段：根合成 data-duration、片段 data-duration 与 GSAP 时间线总长都要 ≥ 片段需要的时长；可见运动或状态推进要持续到片尾，不得提前结束、淡出到空白或停在静止帧。
 - 文案类修改优先改 data-composition-variables 里的默认值，保持参数契约不变。
 - 文案与主体必须留在安全区内：动作安全区为画面内缩 5%，文字安全区为内缩 10%；不要让元素贴边或互相重叠、过近。
 - 需要交付 MP4 时才渲染；渲染耗时长，先确认用户要出片。
@@ -332,7 +333,7 @@ export function buildLocalMotionRuntimePrompt(): string {
 - 读取：POST ${base}/local/motion/read    {"id":"motion_xxx"} → {"content":"完整 HTML"}
 - 写回：POST ${base}/local/motion/write   {"id":"motion_xxx","content":"完整 HTML"}
 - 复查：POST ${base}/local/motion/check   {"id":"motion_xxx","samples":5}
-- 抓帧：POST ${base}/local/motion/frames  {"id":"motion_xxx","count":5}
+- 抓帧：POST ${base}/local/motion/frames  {"id":"motion_xxx","count":5,"duration":本镜时长}
 - 渲染：POST ${base}/local/motion/render  {"id":"motion_xxx"}
 
 新建或改完后，如果这一镜还不在时间轴上，在回复最后单独输出一个块，宿主会真的插片：
@@ -340,6 +341,7 @@ export function buildLocalMotionRuntimePrompt(): string {
 {"motionId":"motion_xxx","name":"S01 标题","start":0,"duration":6}
 \`\`\`
 - 一个工程只放一镜；禁止把多个镜号写进同一份工程。
+- 每个小节都要撑满：根合成 data-duration、片段 data-duration 与 GSAP 时间线总长不低于时间轴片段时长；抓帧只覆盖到工程时长，短于片段会直接报 short_duration。
 - 时间轴只认 live 工程，渲染出的 MP4 只用于导出，不要试图把 MP4 换上轨道。
 - 改完必须自己抓帧确认画面真的成立，不要只声称已完成。
 

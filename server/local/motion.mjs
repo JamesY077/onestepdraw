@@ -548,6 +548,120 @@ export function frameChangedRatio(a, b, threshold = 6) {
   return changed / a.length
 }
 
+/**
+ * 检查尾段是否仍在变化：最后一段采样帧几乎不变，说明动画提前结束或只剩静止帧。
+ * 判定用「变化像素占比」而不是平均差，和 static_shot 口径一致；阈值比整镜静止更低，
+ * 因为结尾允许收束为稳定可读的落点，但仍应有克制的持续运动。
+ */
+export function detectStaticTail(frames, duration = 0, threshold = 0.0015) {
+  const list = Array.isArray(frames) ? [...frames].sort((a, b) => Number(a.time || 0) - Number(b.time || 0)) : []
+  // 至少需要 3 帧才能比较「最后一段」，两帧只能判断整镜是否变化。
+  if (list.length < 3) return { staticTail: false, lastChanged: 0, tailStart: 0 }
+  const total = Number(duration) > 0 ? Number(duration) : Number(list[list.length - 1].time) || 0
+  const previous = list[list.length - 2]
+  const last = list[list.length - 1]
+  const lastChanged = previous?.luma && last?.luma
+    ? frameChangedRatio(previous.luma, last.luma)
+    : Number(last.changedFromPrevious) || 0
+  const tailStart = Number(previous.time) || 0
+  // 除非前一段本来就在最后 20% 以内，否则采样跨度至少覆盖结尾这一拍。
+  const meaningfulSpan = total <= 0 || last.time - previous.time >= Math.min(0.4, total * 0.15)
+  return {
+    staticTail: meaningfulSpan && lastChanged < threshold && total > 0.8,
+    lastChanged,
+    tailStart,
+  }
+}
+
+/**
+ * 成片级帧判定：首帧空白、开场信息量不足、整镜静止、结尾空白、工程时长不足与后段提前静止。
+ * 抽成纯函数便于单测；captureFrames 解码真实帧后直接调用它。
+ */
+export function evaluateFrameCraft(frames, options = {}) {
+  const list = Array.isArray(frames) ? frames : []
+  const rootDuration = Math.max(0, Number(options.rootDuration) || 0)
+  const expectedDuration = Math.max(0, Number(options.expectedDuration) || 0)
+  const findings = []
+  if (!list.length) return { findings, maxDiff: 0, maxChanged: 0, tail: { staticTail: false, lastChanged: 0, tailStart: 0 } }
+  const first = list[0]
+  const last = list[list.length - 1]
+  if (first.time <= 0.05 && first.coverage < 0.03) {
+    findings.push({
+      stage: 'craft',
+      severity: 'error',
+      code: 'blank_opening',
+      message: `首帧几乎是空背景（有效像素 ${(first.coverage * 100).toFixed(1)}%）：观众看到的第 0 帧什么都没有。`,
+      selector: '[data-composition-id]',
+      sourceFile: 'index.html',
+      time: 0,
+    })
+  }
+  const maxCoverage = Math.max(...list.map((frame) => frame.coverage))
+  if (first.time <= 0.05 && first.coverage >= 0.03 && first.coverage < maxCoverage * 0.35) {
+    findings.push({
+      stage: 'craft',
+      severity: 'warning',
+      code: 'faint_opening',
+      message: `开场信息量只有后段的 ${Math.round((first.coverage / maxCoverage) * 100)}%：主体和标题出现得太晚。`,
+      selector: '[data-composition-id]',
+      sourceFile: 'index.html',
+      time: 0,
+    })
+  }
+  let maxChanged = 0
+  let maxDiff = 0
+  for (let index = 1; index < list.length; index += 1) {
+    maxChanged = Math.max(maxChanged, frameChangedRatio(list[index - 1].luma, list[index].luma))
+    maxDiff = Math.max(maxDiff, frameDiff(list[index - 1].luma, list[index].luma))
+  }
+  if (maxChanged < 0.006) {
+    findings.push({
+      stage: 'craft',
+      severity: 'error',
+      code: 'static_shot',
+      message: `整镜几乎静止：任意两个采样帧之间只有 ${(maxChanged * 100).toFixed(1)}% 的像素发生变化。`,
+      selector: '[data-composition-id]',
+      sourceFile: 'index.html',
+      time: 0,
+    })
+  }
+  if (last.coverage < 0.03) {
+    findings.push({
+      stage: 'craft',
+      severity: 'error',
+      code: 'blank_ending',
+      message: `末帧几乎是空背景（有效像素 ${(last.coverage * 100).toFixed(1)}%）：片子结束在空白上。`,
+      selector: '[data-composition-id]',
+      sourceFile: 'index.html',
+      time: last.time,
+    })
+  }
+  if (expectedDuration > 0 && rootDuration + 0.05 < expectedDuration) {
+    findings.push({
+      stage: 'craft',
+      severity: 'error',
+      code: 'short_duration',
+      message: `工程根合成 data-duration 只有 ${rootDuration.toFixed(2)} 秒，短于当前片段需要的 ${expectedDuration.toFixed(2)} 秒：延长工程与时间线，让动画撑满整个小节。`,
+      selector: '[data-composition-id]',
+      sourceFile: 'index.html',
+      time: Math.max(0, rootDuration),
+    })
+  }
+  const tail = detectStaticTail(list, rootDuration)
+  if (tail.staticTail && maxChanged >= 0.006) {
+    findings.push({
+      stage: 'craft',
+      severity: 'error',
+      code: 'static_tail',
+      message: `后段动画提前结束：最后 ${Math.max(0, rootDuration - tail.tailStart).toFixed(1)} 秒画面变化只有 ${(tail.lastChanged * 100).toFixed(2)}%，观众会看到静止帧。把动作推进或克制的持续运动延长到片尾。`,
+      selector: '[data-composition-id]',
+      sourceFile: 'index.html',
+      time: tail.tailStart,
+    })
+  }
+  return { findings, maxDiff, maxChanged, tail }
+}
+
 /** 相邻采样帧的平均像素差，只作为强度参考，不用于判静止。 */
 export function frameDiff(a, b) {
   if (!a || !b || a.length !== b.length) return 0
@@ -689,7 +803,14 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     return fs
       .readdirSync(projectRoot, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
-      .map((entry) => readMeta(entry.name))
+      .map((entry) => {
+        const meta = readMeta(entry.name)
+        if (meta && !(Number(meta.duration) > 0)) {
+          const duration = compositionDuration(projectDir(entry.name))
+          if (duration > 0) meta.duration = duration
+        }
+        return meta
+      })
       .filter((meta) => Boolean(meta) && !meta.ephemeral)
       .sort((a, b) => b.updatedAt - a.updatedAt)
   }
@@ -703,25 +824,30 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
 <meta charset="utf-8" />
 <title>Stepframe 动效工程</title>
 <style>
-  html, body { margin: 0; background: #111214; color: #fff; font-family: -apple-system, "PingFang SC", sans-serif; }
+  html, body { margin: 0; background: #111214; color: #fff; font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif; }
   .clip { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 18px; align-items: center; justify-content: center; }
   h1 { margin: 0; font-size: 66px; letter-spacing: -0.02em; }
   span { font-size: 20px; color: var(--accent); }
 </style>
 </head>
 <body>
-<div id="root" data-composition-id="main" data-start="0" data-duration="6" data-width="1280" data-height="720">
-  <section class="clip" data-start="0" data-duration="6" data-track-index="1">
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-width="1280" data-height="720">
+  <section class="clip" data-start="0" data-duration="__DURATION__" data-track-index="1">
     <h1 id="headline" data-var-text="title">把这一屏换成你的故事</h1>
     <span>Stepframe · Motion</span>
   </section>
 </div>
 <script src="assets/gsap.min.js"></script>
 <script>
+  const DURATION = __DURATION__
   const tl = gsap.timeline({ paused: true })
-  tl.fromTo('#headline', { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 1.2, ease: 'power3.out' }, 0)
-  tl.fromTo('span', { opacity: 0 }, { opacity: 1, duration: 0.8 }, 0.5)
-  tl.to('#headline', { opacity: 0, y: -30, duration: 0.8, ease: 'power2.in' }, 4.6)
+  // 首帧已成立：标题与副标题一开始就在画面里，且全程保持可见。
+  tl.fromTo('#headline', { scale: 0.96 }, { scale: 1, duration: Math.min(1.1, DURATION * 0.35), ease: 'power3.out' }, 0)
+  tl.fromTo('span', { letterSpacing: '0.18em', opacity: 0.75 }, { letterSpacing: '0.04em', opacity: 1, duration: Math.min(0.9, DURATION * 0.3), ease: 'power2.out' }, 0)
+  // 克制的持续运动铺满整镜，避免后段回到静止帧。
+  tl.to('#headline', { y: -6, duration: DURATION, ease: 'sine.inOut' }, 0)
+  tl.to('span', { y: 4, duration: DURATION, ease: 'sine.inOut' }, 0)
+  tl.set({}, {}, DURATION)
   window.__timelines = { main: tl }
 </script>
 </body>
@@ -770,6 +896,9 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     const requestedHeight = Number(body?.height) || template?.height || 720
     let width = requestedWidth
     let height = requestedHeight
+    const requestedDuration = Number(body?.duration) > 0
+      ? Math.min(600, Math.round(Number(body.duration) * 1000) / 1000)
+      : 6
     const shotId = String(body?.shotId || '').slice(0, 40)
     const indexFile = path.join(dir, 'index.html')
     const fromTemplate = Boolean(template?.editable && fs.existsSync(indexFile))
@@ -777,6 +906,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       const starter = STARTER_HTML
         .replace('data-width="1280"', `data-width="${width}"`)
         .replace('data-height="720"', `data-height="${height}"`)
+        .replaceAll('__DURATION__', String(requestedDuration))
       fs.writeFileSync(indexFile, starter)
     } else if (fromTemplate) {
       // 模板副本保留原画幅。时间轴预览的动效播放器与整片导出的
@@ -817,6 +947,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       }
     }
 
+    const compositionSeconds = compositionDuration(dir)
     const meta = {
       id,
       name,
@@ -828,6 +959,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       sourceUrl: typeof template?.sourceUrl === 'string' ? template.sourceUrl : '',
       width,
       height,
+      duration: compositionSeconds || requestedDuration,
       fps: Number(body?.fps) || 30,
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -1217,6 +1349,8 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     const id = safeId(body?.id)
     if (!id || !readMeta(id)) throw new Error('动效工程不存在')
     const count = Math.max(2, Math.min(8, Number(body?.frames) || 5))
+    const expectedDuration = Math.max(0, Number(body?.duration) || 0)
+    const rootDuration = compositionDuration(projectDir(id))
     const outDir = path.join(projectDir(id), '.hyperframes', 'frames')
     fs.rmSync(outDir, { recursive: true, force: true })
     fs.mkdirSync(outDir, { recursive: true })
@@ -1247,60 +1381,9 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     }
     if (!frames.length) throw new Error('画面帧解码失败：本机 ffmpeg 不可用。')
 
-    const findings = []
-    const first = frames[0]
-    const last = frames[frames.length - 1]
-    if (first.time <= 0.05 && first.coverage < 0.03) {
-      findings.push({
-        stage: 'craft',
-        severity: 'error',
-        code: 'blank_opening',
-        message: `首帧几乎是空背景（有效像素 ${(first.coverage * 100).toFixed(1)}%）：观众看到的第 0 帧什么都没有。`,
-        selector: '[data-composition-id]',
-        sourceFile: 'index.html',
-        time: 0,
-      })
-    }
-    const maxCoverage = Math.max(...frames.map((frame) => frame.coverage))
-    if (first.time <= 0.05 && first.coverage >= 0.03 && first.coverage < maxCoverage * 0.35) {
-      findings.push({
-        stage: 'craft',
-        severity: 'warning',
-        code: 'faint_opening',
-        message: `开场信息量只有后段的 ${Math.round((first.coverage / maxCoverage) * 100)}%：主体和标题出现得太晚。`,
-        selector: '[data-composition-id]',
-        sourceFile: 'index.html',
-        time: 0,
-      })
-    }
-    let maxChanged = 0
-    let maxDiff = 0
-    for (let index = 1; index < frames.length; index += 1) {
-      maxChanged = Math.max(maxChanged, frameChangedRatio(frames[index - 1].luma, frames[index].luma))
-      maxDiff = Math.max(maxDiff, frameDiff(frames[index - 1].luma, frames[index].luma))
-    }
-    if (maxChanged < 0.006) {
-      findings.push({
-        stage: 'craft',
-        severity: 'error',
-        code: 'static_shot',
-        message: `整镜几乎静止：任意两个采样帧之间只有 ${(maxChanged * 100).toFixed(1)}% 的像素发生变化。`,
-        selector: '[data-composition-id]',
-        sourceFile: 'index.html',
-        time: 0,
-      })
-    }
-    if (last.coverage < 0.03) {
-      findings.push({
-        stage: 'craft',
-        severity: 'error',
-        code: 'blank_ending',
-        message: `末帧几乎是空背景（有效像素 ${(last.coverage * 100).toFixed(1)}%）：片子结束在空白上。`,
-        selector: '[data-composition-id]',
-        sourceFile: 'index.html',
-        time: last.time,
-      })
-    }
+    const craft = evaluateFrameCraft(frames, { rootDuration, expectedDuration })
+    const findings = [...craft.findings]
+    const { maxDiff, maxChanged, tail } = craft
 
     // 画面层审美体检：色簇过多、强调色铺太满。与源码层（字体/字号/缓动）互补。
     const meta = readMeta(id) || {}
@@ -1330,6 +1413,8 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
         warningCount: findings.filter((item) => item.severity === 'warning').length,
         motionRange: Number(maxDiff.toFixed(4)),
         changedRatio: Number(maxChanged.toFixed(4)),
+        tailChanged: Number(tail.lastChanged.toFixed(4)),
+        duration: rootDuration,
       },
     }
   }
@@ -1528,6 +1613,11 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     // 时间轴片段只用前 N 秒：只渲染这一段，48s 模板不必整段出片。
     // 片段从合成 0 秒开始读，所以 end = trimStart + clip.duration 即可。
     const requestedEnd = Math.max(0, Number(body?.end) || 0)
+    if (requestedEnd > 0 && fullDuration > 0 && requestedEnd > fullDuration + 0.05) {
+      throw new Error(
+        `时间轴片段需要 ${requestedEnd.toFixed(2)} 秒，但工程根合成只有 ${fullDuration.toFixed(2)} 秒；请先延长动效工程与时间线，让动画撑满片段时长后再导出。`,
+      )
+    }
     const duration = requestedEnd > 0 && fullDuration > 0
       ? Math.min(requestedEnd, fullDuration)
       : fullDuration

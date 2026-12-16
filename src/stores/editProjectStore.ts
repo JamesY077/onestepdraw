@@ -2,6 +2,8 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { cloneMotionProject, discardMotionProject } from '@/api/motion'
+import { archiveProjectConversation, restoreArchivedConversation } from '@/stores/agentConversationBridge'
+import type { AgentConversation } from '@/types/agent'
 import {
   AUDIO_CLIP_SECONDS,
   IMAGE_CLIP_SECONDS,
@@ -24,8 +26,57 @@ import {
 } from '@/types/edit'
 
 const STORAGE_KEY = 'onestep_edit_projects_v1'
+const TRASH_STORAGE_KEY = 'onestep_edit_trash_v1'
 const MAX_PROJECTS = 30
 const DEFAULT_DURATION = 5
+/** 回收站保留 14 天，到期自动永久清理。 */
+export const TRASH_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
+
+export interface TrashProjectEntry {
+  id: string
+  project: EditProject
+  /** 删除项目时一并归档的关联对话，用于还原时重建双向关联。 */
+  conversation: AgentConversation | null
+  deletedAt: number
+  expiresAt: number
+}
+
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+function loadTrash(): TrashProjectEntry[] {
+  try {
+    const raw = localStorage.getItem(TRASH_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const now = Date.now()
+    const loaded = parsed
+      .filter((entry) => entry && typeof entry.id === 'string' && entry.project && isProject(entry.project))
+      .map((entry) => ({
+        id: entry.id,
+        project: normalizeProject(entry.project),
+        conversation: entry.conversation && typeof entry.conversation.id === 'string'
+          ? entry.conversation as AgentConversation
+          : null,
+        deletedAt: Number(entry.deletedAt) || now,
+        expiresAt: Number(entry.expiresAt) || (Number(entry.deletedAt) || now) + TRASH_RETENTION_MS,
+      }))
+    const active = loaded.filter((entry) => entry.expiresAt > now)
+    // 加载时把已超过 14 天的条目真正从存储里清掉，而不只是内存里过滤。
+    if (active.length !== loaded.length) {
+      try {
+        localStorage.setItem(TRASH_STORAGE_KEY, JSON.stringify(active))
+      } catch {
+        // 清理写失败不阻塞加载；后续操作会再次持久化。
+      }
+    }
+    return active.sort((a, b) => b.deletedAt - a.deletedAt)
+  } catch {
+    return []
+  }
+}
 
 function makeId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -82,6 +133,32 @@ export function restoreLiveMotionClip(clip: TimelineClip): TimelineClip {
     url: motionEntryUrl(motionId),
     thumbnail: undefined,
     trimStart: 0,
+  }
+}
+
+/** 动效片段的工程时长（秒）；旧数据没有记录素材时长时返回 0。 */
+export function motionSourceDuration(project: EditProject, clip: TimelineClip): number {
+  if (clip.kind !== 'motion') return 0
+  const asset = clip.assetId
+    ? project.assets.find((item) => item.id === clip.assetId)
+    : project.assets.find((item) => item.motionId === clip.motionId || item.url === clip.url)
+  return Number(asset?.duration) || 0
+}
+
+/** 动效片段不能超过工程时长：超出部分没有画面，导出会失败或停在尾帧。 */
+function clampMotionClipWindow(project: EditProject, clip: TimelineClip) {
+  if (clip.kind !== 'motion') return
+  const source = motionSourceDuration(project, clip)
+  if (!(source > 0)) return
+  const offset = Math.max(0, clip.trimStart || 0)
+  const available = source - offset
+  if (available <= 0) {
+    clip.trimStart = 0
+    clip.duration = Math.max(MIN_CLIP_SECONDS, source)
+    return
+  }
+  if (clip.duration > available + 0.001) {
+    clip.duration = Math.max(MIN_CLIP_SECONDS, Math.min(clip.duration, available))
   }
 }
 
@@ -247,7 +324,7 @@ function normalizeProject(value: EditProject): EditProject {
   list.forEach((track, index) => {
     track.name = `轨道 ${index + 1}`
   })
-  return {
+  const normalized: EditProject = {
     ...value,
     fps: Number(value.fps) || 30,
     aspectRatio: value.aspectRatio || '16:9',
@@ -274,6 +351,12 @@ function normalizeProject(value: EditProject): EditProject {
       : [],
     versions: Array.isArray(value.versions) ? value.versions.filter((item) => item?.snapshot).slice(0, 8) : [],
   }
+  // 历史项目里动效片段可能长于工程源时长：加载时与编辑时用同一套窗口约束，
+  // 避免预览停在尾帧、导出到渲染阶段才被拒绝。
+  for (const track of normalized.tracks) {
+    for (const clip of track.clips) clampMotionClipWindow(normalized, clip)
+  }
+  return normalized
 }
 
 function loadProjects(): EditProject[] {
@@ -355,6 +438,9 @@ export const useEditProjectStore = defineStore('editProject', () => {
   const activeProjectId = ref<string>(projects.value[0]?.id || '')
   /** 本地存储写满时置为 true，页面据此提示可能未保存。 */
   const storageError = ref(false)
+  /** 回收站：删除的项目连同关联对话保留 14 天，可还原或提前永久删除。 */
+  const trash = ref<TrashProjectEntry[]>(loadTrash())
+  const sortedTrash = computed(() => [...trash.value].sort((a, b) => b.deletedAt - a.deletedAt))
   /** 撤销栈变化时递增，页面用它来刷新按钮可用状态。 */
   const historyTick = ref(0)
   const history = new Map<string, { undo: string[]; redo: string[] }>()
@@ -431,6 +517,24 @@ export const useEditProjectStore = defineStore('editProject', () => {
     }
   }
 
+  function persistTrash() {
+    try {
+      localStorage.setItem(TRASH_STORAGE_KEY, JSON.stringify(trash.value))
+    } catch {
+      // 回收站写入失败不影响项目本身；再次删除/还原时会重试。
+    }
+  }
+
+  /** 清理超过 14 天的回收站项目；返回清理条数。 */
+  function purgeExpiredTrash(now = Date.now()): number {
+    const before = trash.value.length
+    const kept = trash.value.filter((entry) => entry.expiresAt > now)
+    if (kept.length === before) return 0
+    trash.value = kept
+    persistTrash()
+    return before - kept.length
+  }
+
   function getProject(id: string | null | undefined): EditProject | null {
     if (!id) return null
     return projects.value.find((project) => project.id === id) || null
@@ -466,9 +570,63 @@ export const useEditProjectStore = defineStore('editProject', () => {
   }
 
   function deleteProject(id: string) {
+    const target = getProject(id)
+    if (!target) return
+    purgeExpiredTrash()
+    // 先把关联对话从会话列表/存储移除并归档，保证项目和对话同步进入回收站，不会出现只删一边。
+    const conversation = archiveProjectConversation(id, target.conversationId)
+    const snapshot = cloneJson(target)
+    snapshot.conversationId = conversation?.id || undefined
+    const now = Date.now()
+    trash.value = [
+      {
+        id: snapshot.id,
+        project: snapshot,
+        conversation: conversation ? cloneJson(conversation) : null,
+        deletedAt: now,
+        expiresAt: now + TRASH_RETENTION_MS,
+      },
+      ...trash.value.filter((entry) => entry.id !== snapshot.id),
+    ]
     projects.value = projects.value.filter((project) => project.id !== id)
     if (activeProjectId.value === id) activeProjectId.value = projects.value[0]?.id || ''
     persist()
+    persistTrash()
+  }
+
+  /** 从回收站还原项目；关联对话一并恢复并重建双向关系。 */
+  function restoreTrashProject(id: string): EditProject | null {
+    purgeExpiredTrash()
+    const index = trash.value.findIndex((entry) => entry.id === id)
+    if (index < 0) return null
+    const entry = trash.value[index]
+    trash.value = trash.value.filter((_, itemIndex) => itemIndex !== index)
+    const project = normalizeProject(cloneJson(entry.project))
+    if (entry.conversation) {
+      const restored = restoreArchivedConversation(cloneJson(entry.conversation), project.id)
+      restored.projectId = project.id
+      project.conversationId = restored.id
+    } else {
+      // 归档时没有找到关联对话，还原时不能留下指向已删除对话的悬空 id。
+      project.conversationId = undefined
+    }
+    const alreadyExists = projects.value.some((item) => item.id === project.id)
+    if (!alreadyExists) projects.value.unshift(project)
+    if (!alreadyExists) activeProjectId.value = project.id
+    project.updatedAt = Date.now()
+    persist()
+    persistTrash()
+    return alreadyExists ? projects.value.find((item) => item.id === project.id) || null : project
+  }
+
+  /** 回收站里再删一次：彻底移除快照，不再保留。 */
+  function permanentlyDeleteTrash(id: string): boolean {
+    purgeExpiredTrash()
+    const before = trash.value.length
+    trash.value = trash.value.filter((entry) => entry.id !== id)
+    if (trash.value.length === before) return false
+    persistTrash()
+    return true
   }
 
   function renameProject(id: string, name: string) {
@@ -616,6 +774,8 @@ export const useEditProjectStore = defineStore('editProject', () => {
       batchId?: string
       storyOrder?: number
       generationId?: string
+      /** 逐镜制作创建模板工程时允许片段先按镜头时长入轨，写完源码后再同步工程时长。 */
+      allowBeyondSource?: boolean
     } = {},
   ): TimelineClip | null {
     const project = getProject(projectId)
@@ -634,10 +794,16 @@ export const useEditProjectStore = defineStore('editProject', () => {
     }
     if (!existing) project.assets.unshift(asset)
 
-    const duration = Math.min(
+    let duration = Math.min(
       MAX_PROJECT_SECONDS,
       Math.max(MIN_CLIP_SECONDS, options.duration || asset.duration || defaultClipSeconds(asset.kind)),
     )
+    if (asset.kind === 'motion' && !options.allowBeyondSource) {
+      const sourceDuration = Number(asset.duration) || 0
+      if (sourceDuration > 0) {
+        duration = Math.min(duration, Math.max(MIN_CLIP_SECONDS, sourceDuration))
+      }
+    }
     const picked = options.trackId
       ? project.tracks.find((track) => track.id === options.trackId)
       : undefined
@@ -772,6 +938,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
       clip.duration = bounded.duration
     }
     if (typeof patch.trimStart === 'number') clip.trimStart = Math.max(0, patch.trimStart)
+    clampMotionClipWindow(project, clip)
     if (typeof patch.volume === 'number') clip.volume = Math.max(0, Math.min(1, patch.volume))
     if (typeof patch.opacity === 'number') clip.opacity = Math.max(0, Math.min(1, patch.opacity))
     if (typeof patch.name === 'string' && patch.name.trim()) clip.name = patch.name.trim().slice(0, 80)
@@ -1216,8 +1383,12 @@ export const useEditProjectStore = defineStore('editProject', () => {
       latestClip.url = nextAsset.url
       latestClip.thumbnail = undefined
       // 历史遗留的共享工程可能已被改成与右半段取景偏移不匹配的时长；
-      // 分叉后若源已不再覆盖原取景窗口，从 0 秒开始显示这份独立副本。
-      if (motionWindowNeedsReset(latestClip, Number(cloned.duration) || 0)) latestClip.trimStart = 0
+      // 分叉后若源已不再覆盖原取景窗口，从 0 秒开始显示这份独立副本，并把片段夹到源时长内。
+      const clonedDuration = Number(cloned.duration) || 0
+      if (motionWindowNeedsReset(latestClip, clonedDuration)) latestClip.trimStart = 0
+      if (clonedDuration > 0 && latestClip.duration > clonedDuration + 0.001) {
+        latestClip.duration = Math.max(MIN_CLIP_SECONDS, Math.min(latestClip.duration, clonedDuration))
+      }
       touch(latestProject)
       return cloned.id
     })().finally(() => {
@@ -1239,12 +1410,41 @@ export const useEditProjectStore = defineStore('editProject', () => {
     for (const track of project.tracks) {
       for (const clip of track.clips) {
         if (clip.kind !== 'motion' || clip.motionId !== motionId) continue
-        if (motionWindowNeedsReset(clip, sourceDuration)) targets.push(clip)
+        const needsReset = motionWindowNeedsReset(clip, sourceDuration)
+        const overruns = (clip.trimStart || 0) + clip.duration > sourceDuration + 0.05
+        if (needsReset || overruns) targets.push(clip)
       }
     }
     if (!targets.length) return false
     recordHistory(project)
-    for (const clip of targets) clip.trimStart = 0
+    for (const clip of targets) {
+      if (motionWindowNeedsReset(clip, sourceDuration) ||
+        (clip.trimStart || 0) + clip.duration > sourceDuration + 0.05) {
+        clip.trimStart = 0
+      }
+      if (clip.duration > sourceDuration + 0.05) {
+        clip.duration = Math.max(MIN_CLIP_SECONDS, sourceDuration)
+      }
+    }
+    touch(project)
+    return true
+  }
+
+  /** 写回/延长动效工程后同步素材库里的源时长，后续裁剪/导出都按真实工程时长判断。 */
+  function syncMotionAssetDuration(projectId: string, motionId: string, duration: number): boolean {
+    const project = getProject(projectId)
+    const sourceDuration = Math.round((Number(duration) || 0) * 1000) / 1000
+    if (!project || !motionId || !(sourceDuration > 0)) return false
+    let changed = false
+    const entryUrl = motionEntryUrl(motionId)
+    for (const asset of project.assets) {
+      if (asset.kind !== 'motion') continue
+      if (asset.motionId !== motionId && asset.url !== entryUrl) continue
+      if (Math.abs((Number(asset.duration) || 0) - sourceDuration) <= 0.001) continue
+      asset.duration = sourceDuration
+      changed = true
+    }
+    if (!changed) return false
     touch(project)
     return true
   }
@@ -1505,6 +1705,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
           clip.duration = bounded.duration
         }
         if (typeof patch.trimStart === 'number') clip.trimStart = Math.max(0, patch.trimStart)
+        clampMotionClipWindow(project, clip)
         if (typeof patch.volume === 'number') clip.volume = Math.max(0, Math.min(1, patch.volume))
         if (typeof patch.opacity === 'number') clip.opacity = Math.max(0, Math.min(1, patch.opacity))
       }
@@ -1634,6 +1835,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
         if (Number.isFinite(start) && clip.kind !== 'image') {
           clip.trimStart = Math.max(0, (clip.trimStart || 0) + (clip.start - previousStart))
         }
+        clampMotionClipWindow(project, clip)
         if (Number.isFinite(start) || Number.isFinite(duration)) applied += 1
         else skipped += 1
         continue
@@ -1682,6 +1884,8 @@ export const useEditProjectStore = defineStore('editProject', () => {
   return {
     projects,
     sortedProjects,
+    trash,
+    sortedTrash,
     activeProjectId,
     activeProject,
     storageError,
@@ -1690,6 +1894,9 @@ export const useEditProjectStore = defineStore('editProject', () => {
     findProjectByConversation,
     createProject,
     deleteProject,
+    restoreTrashProject,
+    permanentlyDeleteTrash,
+    purgeExpiredTrash,
     renameProject,
     updateProject,
     createTrack,
@@ -1718,6 +1925,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
     splitClip,
     ensureMotionClipIndependent,
     normalizeMotionClipWindow,
+    syncMotionAssetDuration,
     duplicateClip,
     insertClip,
     nudgeClip,

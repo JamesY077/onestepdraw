@@ -10,6 +10,8 @@ import {
   startMotionRender,
 } from '@/api/motion'
 import { clipOpacityAt, clipVolumeAt } from '@/features/edit/keyframes'
+import { clipStretch } from '@/features/edit/clipTiming'
+export { clipStretch } from '@/features/edit/clipTiming'
 
 /**
  * mediabunny 只在真正导出时下载，避免剪辑台首屏多背几百 KB。
@@ -349,14 +351,6 @@ interface FrameSource {
   sourceDuration?: number
   /** 位图或 blob URL，导出结束后释放。 */
   dispose?: () => void
-}
-
-/** 片段超出素材可用长度时返回慢放倍率（≥1），否则 1。 */
-export function clipStretch(clip: TimelineClip, sourceDuration: number): number {
-  const offset = Math.max(0, clip.trimStart || 0)
-  const available = Number(sourceDuration) - offset
-  if (!Number.isFinite(available) || available <= 0.05) return 1
-  return Math.max(1, clip.duration / available)
 }
 
 async function loadImage(url: string): Promise<{ image: CanvasImageSource; dispose: () => void } | null> {

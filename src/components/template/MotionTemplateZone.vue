@@ -356,9 +356,10 @@ async function createProject() {
         name: `${template.name}.动效工程`,
         url: project.entryUrl || '',
         motionId: project.id,
+        duration: project.duration || template.duration || undefined,
         source: 'library',
       },
-      { duration: template.duration || undefined },
+      { duration: project.duration || template.duration || undefined },
     )
     closeDetail()
     void router.push(`/edit/${editProject.id}`)

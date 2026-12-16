@@ -212,6 +212,7 @@ import {
 } from '@/features/edit/motionElements'
 import { playhead } from '@/features/edit/playhead'
 import { clipOpacityAt, clipVolumeAt } from '@/features/edit/keyframes'
+import { clipStretch } from '@/features/edit/clipTiming'
 
 const props = withDefaults(defineProps<{
   project: EditProject
@@ -443,9 +444,14 @@ function syncMotion(clip: TimelineClip, force = false) {
   const item = clipIndex.value.get(clip.id)
   const active = visibleSet.value.has(clip.id)
   const trimStart = clip.trimStart || 0
-  const rangeEnd = trimStart + clip.duration
+  const source = sourceDurationOf(clip)
+  const rangeEnd = source > 0
+    ? Math.min(trimStart + clip.duration, source)
+    : trimStart + clip.duration
+  const rate = clipRate(clip)
   if (player.rangeStart !== trimStart) player.rangeStart = trimStart
   if (player.rangeEnd !== rangeEnd) player.rangeEnd = rangeEnd
+  if (Math.abs((player.playbackRate || 1) - rate) > 0.001) player.playbackRate = rate
   player.volume = item?.track.muted ? 0 : clipVolumeAt(clip, playhead.value - clip.start)
 
   if (!active) {
@@ -462,13 +468,20 @@ function syncMotion(clip: TimelineClip, force = false) {
   else if (!props.playing && !player.paused) player.pause()
 }
 
+/** 素材/动效工程的源时长（秒）；图片或旧数据缺失时返回 0。 */
+function sourceDurationOf(clip: TimelineClip): number {
+  if (clip.kind !== 'video' && clip.kind !== 'motion') return 0
+  const source = props.project.assets?.find((asset) =>
+    asset.id === clip.assetId ||
+    (clip.kind === 'motion' && !!clip.motionId && asset.motionId === clip.motionId),
+  )
+  return Number(source?.duration || 0)
+}
+
 /** 片段超出素材可用长度时按比例慢放；预览和导出用同一套倍率。 */
-function clipStretch(clip: TimelineClip): number {
-  if (clip.kind !== 'video') return 1
-  const source = props.project.assets?.find((asset) => asset.id === clip.assetId)
-  const available = Number(source?.duration || 0) - Math.max(0, clip.trimStart || 0)
-  if (!Number.isFinite(available) || available <= 0.05) return 1
-  return Math.max(1, clip.duration / available)
+function clipRate(clip: TimelineClip): number {
+  if (clip.kind !== 'video' && clip.kind !== 'motion') return 1
+  return 1 / clipStretch(clip, sourceDurationOf(clip))
 }
 
 function targetTime(clip: TimelineClip): number {
@@ -476,7 +489,13 @@ function targetTime(clip: TimelineClip): number {
   const frame = 1 / Math.max(1, props.project.fps || 30)
   const end = Math.max(0, clip.duration - frame)
   const offset = Math.min(end, Math.max(0, playhead.value - clip.start))
-  return (clip.trimStart || 0) + offset / clipStretch(clip)
+  const rate = clipRate(clip)
+  const time = (clip.trimStart || 0) + offset * rate
+  const source = sourceDurationOf(clip)
+  if (clip.kind === 'motion' && source > 0) {
+    return Math.min(Math.max(0, source - frame), time)
+  }
+  return time
 }
 
 let previousActive: string[] = []
@@ -513,7 +532,7 @@ function syncMedia() {
     if (!el) continue
     el.volume = track.muted ? 0 : clipVolumeAt(clip, playhead.value - clip.start)
     if (clip.kind === 'video') {
-      const rate = 1 / clipStretch(clip)
+      const rate = clipRate(clip)
       if (Math.abs(el.playbackRate - rate) > 0.001) el.playbackRate = rate
     }
     const target = targetTime(clip)

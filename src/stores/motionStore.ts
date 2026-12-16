@@ -175,7 +175,7 @@ export const useMotionStore = defineStore('motion', () => {
     return payload.project as MotionProject
   }
 
-  async function create(input: { name: string; template?: unknown; width?: number; height?: number; shotId?: string }) {
+  async function create(input: { name: string; template?: unknown; width?: number; height?: number; shotId?: string; duration?: number }) {
     const project = await createMotionProject(input as Parameters<typeof createMotionProject>[0])
     projects.value = [project, ...projects.value.filter((item) => item.id !== project.id)]
     return project

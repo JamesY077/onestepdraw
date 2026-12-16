@@ -74,7 +74,8 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
       '- 用户说「改这一部分，同时整片用新模板重做」时，先把指定修改合并进新方案，再按新模板的说明与参考图重建全部镜头；不得只 patch 指定部分，也不得保留旧模板的镜头。',
       '- 换风格、换模板或用户中途改方向时，你始终有 list_motion_templates / read_motion_template（选中片段时也保留）。先检索模板库再重建，不要声称“没有模板检索工具”或直接凭空改配色。',
       '- 动画使用 paused GSAP 时间轴并注册 window.__timelines，不自动 play()。时间轴 key 必须与根合成的 data-composition-id 完全一致（通常是 main），不要额外注册镜号别名，否则播放器找不到时间轴。用户确认出片后才 render_motion_project。',
-      '- 写回后用 review_motion_project 复查字体、安全区、元素重叠/过近、对比度与运行时错误；只修正问题元素，不要重做整份工程。复查会顺带抓取真实画面帧检查成片问题（首帧空白、整镜静止、结尾空白），有这类问题时按提示改画面节奏，不要当成 lint 报错忽略。',
+      '- 每个小节必须撑满对应片段时长：根合成 data-duration、片段 data-duration 与 GSAP 时间线总长都要 ≥ 本镜时长；可见运动或状态推进要持续到片尾，禁止提前结束、淡出到空白或停在静止帧补时长。增加/延长片段时同步延长工程，写回校验会拒绝短于片段窗口的源码。',
+      '- 写回后用 review_motion_project 复查字体、安全区、元素重叠/过近、对比度与运行时错误；只修正问题元素，不要重做整份工程。复查会顺带抓取真实画面帧检查成片问题（首帧空白、开场太晚、整镜静止、结尾空白、后段提前静止、工程时长不足），有这类问题时按提示延长动作与时间线并改画面节奏，不要当成 lint 报错忽略。',
       '',
       ANIMATION_PIPELINE_SOP,
       '',
@@ -232,7 +233,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - create_motion_project：分镜确认后，复制模板或创建独立 动效工程并放入时间轴。
 - import_motion_asset：把本轮上传的 Logo、截图、音视频从素材地址复制到工程，返回 assets/ 相对路径；写 HTML 前完成导入。
 - read_motion_project / write_motion_project：读取并写回工程源码。read 支持 offset/limit 分页和 query 关键字定位，工具结果过长只会返回带 truncated 标记的预览，不会给你半截 JSON；小改动一律用 write 的 mode=patch 替换原文，不要为了改一句文案重写整份文件。用户点选元素时上下文已带所属模块、画面位置、源码行号和原文片段：优先直接 patch，禁止再把整份工程读一遍。图片使用 <img src="assets/..."> 或 data-var-src 绑定，不把 Logo 交给 generate_image。
-- review_motion_project：收尾检查。用官方 动效检查 复查字体、安全区、元素重叠/过近、对比度与运行时错误；同时跑通用审美体检（字体族/字号档位/正文下限、源码配色数量、缓动数量、远程资源、画面色簇与强调色面积，规范见 pipeline/core/aesthetic-spec.json），并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白。按问题修改对应元素，不重写整份工程。
+- review_motion_project：收尾检查。用官方 动效检查 复查字体、安全区、元素重叠/过近、对比度与运行时错误；同时跑通用审美体检（字体族/字号档位/正文下限、源码配色数量、缓动数量、远程资源、画面色簇与强调色面积，规范见 pipeline/core/aesthetic-spec.json），并抓取真实画面帧检查首帧空白、开场太晚、整镜静止、结尾空白、后段提前静止与工程时长不足。按问题延长动作与时间线并修改对应元素，不重写整份工程。
 - render_motion_project：把单镜工程渲染成 MP4 素材，用于检查或给流水线当输入；它本身不是整片交付。
 - run_animation_pipeline：整片必须走这条流水线（分镜 → 语音转写与旁白对齐 → 按旁白时长准备画面 → video-use 粗剪调色 → Remotion 字幕与基础动画 → video-shotcraft 动效 → 成片视觉审查）。提交时用 shotNarration 传逐镜旁白；有逐句开口时间就传 voiceStart，配音优先，画面跟着旁白走。提交全部镜头、时长、素材路径与字幕文案，并把你已知的旁白全文放进 narration（只用于校正同音字，不改时间戳）；返回 final.mp4、逐字稿、EDL、自检与视觉审查报告。视觉审查会复核文字错位、图像扭曲、黑边与空帧，发现问题自动裁黑边或收紧字号重渲一次；回复里要转述审查分数与未解决项。逐镜渲染完成后不要直接宣布完成，必须再跑流水线；AIGC 镜头也作为素材进入同一条链。
 - generate_voiceover：用户同意后，用账号内语音模型把旁白文本合成音频，返回本地 path 与 /generated 链接；宿主会自动加入时间轴音频轨，run_animation_pipeline 可省略 audio（显式传入时以参数为准）。注意它是付费合成，未得到同意不得调用。

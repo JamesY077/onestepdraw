@@ -12,6 +12,23 @@ const storage = {
 }
 globalThis.localStorage = storage
 globalThis.sessionStorage = storage
+// editProjectStore 删除项目时需要同步归档/还原 agent 对话，间接引入 router；Node 回归给最小浏览器壳。
+globalThis.window = {
+  history: { state: null, pushState: () => {}, replaceState: () => {}, go: () => {} },
+  location: { href: 'http://localhost/', origin: 'http://localhost', pathname: '/', search: '', hash: '' },
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  setTimeout: globalThis.setTimeout,
+  clearTimeout: globalThis.clearTimeout,
+}
+globalThis.location = globalThis.window.location
+globalThis.history = globalThis.window.history
+globalThis.document = {
+  documentElement: { classList: { contains: () => false } },
+  querySelector: () => null,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+}
 
 const server = await createServer({
   server: { middlewareMode: true, watch: null },
@@ -897,6 +914,77 @@ try {
     1,
     '撤销要恢复片段',
   )
+
+  // 项目删除必须连同关联对话进入回收站；14 天内可还原并重建双向关联，过期/永久删除彻底清理。
+  const { TRASH_RETENTION_MS } = await server.ssrLoadModule('/src/stores/editProjectStore.ts')
+  const { useAgentStore } = await server.ssrLoadModule('/src/stores/agentStore.ts')
+  const agent = useAgentStore()
+  const trashProject = store.createProject('回收站回归测试')
+  const trashConversation = agent.createConversation(true)
+  trashConversation.title = '回收站关联对话'
+  trashConversation.messages.push({
+    id: 'msg-trash', role: 'user', content: '这段对话要跟着项目一起回收', createdAt: Date.now(),
+  })
+  agent.flush()
+  store.updateProject(trashProject.id, { conversationId: trashConversation.id })
+  agent.attachProject(trashConversation.id, trashProject.id)
+  store.deleteProject(trashProject.id)
+  assert.equal(store.getProject(trashProject.id), null, '删除项目后项目应从列表移除')
+  assert.equal(agent.findConversation(trashConversation.id), null, '删除项目必须同步删除关联对话')
+  const trashEntry = store.sortedTrash.find((entry) => entry.id === trashProject.id)
+  assert.ok(trashEntry, '删除的项目必须进入回收站')
+  assert.equal(trashEntry.conversation?.id, trashConversation.id, '关联对话必须一并归档')
+  assert.equal(trashEntry.expiresAt - trashEntry.deletedAt, TRASH_RETENTION_MS, '回收站保留 14 天')
+  const conversationsAfterDelete = JSON.parse(localStorage.getItem('onestep_agent_conversations_v1') || '[]')
+  assert.ok(!conversationsAfterDelete.some((item) => item.id === trashConversation.id), '对话存储中也不得残留')
+  const restoredProject = store.restoreTrashProject(trashProject.id)
+  assert.ok(restoredProject, '回收站项目必须可以还原')
+  assert.equal(store.getProject(trashProject.id)?.conversationId, trashConversation.id, '还原后项目重新绑定对话')
+  const restoredConversation = agent.findConversation(trashConversation.id)
+  assert.equal(restoredConversation?.projectId, trashProject.id, '还原后对话重新绑定项目')
+  assert.equal(restoredConversation?.messages[0]?.content, '这段对话要跟着项目一起回收', '归档对话内容完整还原')
+  assert.ok(!store.sortedTrash.some((entry) => entry.id === trashProject.id), '还原后移出回收站')
+  store.deleteProject(trashProject.id)
+  const expiredAt = store.sortedTrash.find((entry) => entry.id === trashProject.id).expiresAt + 1
+  assert.equal(store.purgeExpiredTrash(expiredAt), 1, '超过 14 天的回收站项目必须自动清理')
+  assert.equal(store.getProject(trashProject.id), null)
+  assert.equal(agent.findConversation(trashConversation.id), null)
+  assert.ok(
+    !JSON.parse(localStorage.getItem('onestep_edit_trash_v1') || '[]').some((item) => item.id === trashProject.id),
+    '过期条目必须从回收站存储里清除',
+  )
+
+  const permanentProject = store.createProject('回收站永久删除测试')
+  const permanentConversation = agent.createConversation(true)
+  permanentConversation.messages.push({
+    id: 'msg-permanent', role: 'user', content: '永久删除测试', createdAt: Date.now(),
+  })
+  agent.flush()
+  store.updateProject(permanentProject.id, { conversationId: permanentConversation.id })
+  agent.attachProject(permanentConversation.id, permanentProject.id)
+  store.deleteProject(permanentProject.id)
+  assert.equal(store.permanentlyDeleteTrash(permanentProject.id), true, '回收站支持永久删除')
+  assert.equal(store.restoreTrashProject(permanentProject.id), null, '永久删除后不可还原')
+  assert.equal(agent.findConversation(permanentConversation.id), null)
+  assert.ok(
+    !JSON.parse(localStorage.getItem('onestep_edit_trash_v1') || '[]').some((item) => item.id === permanentProject.id),
+    '永久删除必须从回收站存储里彻底移除',
+  )
+
+  const danglingProject = store.createProject('悬空对话还原测试')
+  store.updateProject(danglingProject.id, { conversationId: 'conv_missing' })
+  store.deleteProject(danglingProject.id)
+  const restoredDangling = store.restoreTrashProject(danglingProject.id)
+  assert.equal(restoredDangling?.conversationId, undefined, '归档时找不到对话，还原不能留下悬空 conversationId')
+
+  const projectListSource = readFileSync(new URL('../src/views/ProjectList.vue', import.meta.url), 'utf8')
+  assert.match(projectListSource, /回收站/, '项目页必须提供回收站入口')
+  assert.match(
+    projectListSource,
+    /handlePermanentDelete[\s\S]*?confirmDialog[\s\S]*?confirmDialog/,
+    '永久删除必须二次确认',
+  )
+  assert.match(projectListSource, /天后清理/, '回收站必须显示剩余可还原天数')
 
   const { verifyExport } = await server.ssrLoadModule('/src/features/edit/exportVerification.ts')
   const checkProject = store.createProject('导出校验测试')
