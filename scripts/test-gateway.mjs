@@ -121,11 +121,16 @@ try {
   assert.match(manifest.data.agentPrompt.join('\n'), /1→9/)
   assert.match(manifest.data.agentPrompt.join('\n'), /flow\.stages/)
   assert.ok(manifest.data.flow.some((step) => step.id === 'creation-flow'))
+  assert.equal(manifest.data.motionStandard.id, 'stepframe-motion/v1', '外部网关 manifest 必须携带同一份成片规范')
+  assert.match(manifest.data.motionStandard.contract, /成片契约/)
+  assert.match(manifest.data.motionStandard.selfCheck, /写回前自查/)
+  assert.match(manifest.data.agentPrompt.join('\n'), /stepframe-motion\/v1/)
 
   const currentFlow = await request('/local/v1/creation-flow')
   assert.equal(currentFlow.status, 200)
   assert.equal(currentFlow.data.stages.length, 9)
   assert.equal(currentFlow.data.fingerprint, manifest.data.creationFlow.fingerprint)
+  assert.equal(currentFlow.data.motionStandard.id, 'stepframe-motion/v1', 'creation-flow 也必须附带同一份成片规范')
 
   // 设置页发布自定义 Skill 后，外部入口立即读到同一份配置与指纹。
   const customStages = currentFlow.data.stages.map((stage) =>

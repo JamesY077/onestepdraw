@@ -694,6 +694,21 @@ try {
   assert.match(animationLocalPrompt, /不要主动发起付费生成/)
   assert.match(animationLocalPrompt, /\/local\/motion\/create/, '本机动画 Agent 必须拿到真实动效接口')
   assert.match(animationLocalPrompt, /\/local\/motion\/templates/, '换风格时必须能检索模板库')
+  assert.match(animationLocalPrompt, /动画成片规范（stepframe-motion\/v1/, '本机 CLI 提示词必须注入与内置一致的成片规范')
+  assert.match(animationLocalPrompt, /写回前自查/, '本机 CLI 必须注入写回前自查清单')
+  assert.match(animationLocalPrompt, /动画成片流水线 · stepframe-flow\/v2/, '本机 CLI 必须注入同一条动画流水线 SOP')
+  assert.match(animationLocalPrompt, /通用审美规范/, '本机 CLI 必须拿到通用审美规范')
+  assert.match(animationLocalPrompt, /本机 CLI 动画交付闭环/, '本机 CLI 必须按与内置宿主等价的制作闭环执行')
+  assert.match(animationLocalPrompt, /requiredDuration/, '写回必须带目标时长以便服务端硬校验')
+  assert.match(animationLocalPrompt, /\{"id":"motion_xxx","frames":5,"duration":6\}/, '抓帧必须带真实 duration')
+  const animationPromptWithProject = buildRunPrompt({
+    mode: 'create',
+    creativeEngine: 'animation',
+    rootDir: process.cwd(),
+    projectSummary: '时间轴：S01 6 秒；S02 7 秒',
+  })
+  assert.match(animationPromptWithProject, /## 当前剪辑项目（执行事实/, '动画模式本机 CLI 必须看到项目与分镜摘要')
+  assert.match(animationPromptWithProject, /S01 6 秒；S02 7 秒/)
   assert.match(createLocalPrompt, /\/local\/motion\/templates/, 'AIGC 模式的 CLI 点名动效工程时也要能检索模板')
   assert.match(createLocalPrompt, /不要声称只能切换动画模式/)
   const blockedLocalGeneration = spawnSync(process.execPath, ['scripts/onestep-generate.mjs', 'image', '--prompt', 'mock'], {

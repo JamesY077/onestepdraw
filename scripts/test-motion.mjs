@@ -218,9 +218,14 @@ try {
   const fullBuiltin = await request(service, '/local/motion/templates?id=builtin:C7')
   assert.equal(fullBuiltin.payload.source, 'builtin')
   assert.match(fullBuiltin.payload.template.guide, /网点纸/)
+  assert.match(fullBuiltin.payload.aesthetic.brief, /通用审美规范/, '模板完整条目必须附带与内置一致的通用审美规范')
+  assert.equal(fullBuiltin.payload.motionStandard.id, 'stepframe-motion/v1')
+  assert.match(fullBuiltin.payload.motionStandard.contract, /成片契约/)
+  assert.match(fullBuiltin.payload.motionStandard.selfCheck, /写回前自查/)
   const fullMotionTemplate = await request(service, `/local/motion/templates?id=${encodeURIComponent(MOTION_TEMPLATES[0].id)}`)
   assert.equal(fullMotionTemplate.payload.source, 'motion')
   assert.ok(Array.isArray(fullMotionTemplate.payload.template.files), '完整条目必须带工程文件清单')
+  assert.equal(fullMotionTemplate.payload.aesthetic.spec, 'stepframe-aesthetic-v1')
   const missingTemplate = await request(service, '/local/motion/templates?id=builtin:missing')
   assert.equal(missingTemplate.status, 404)
   // 目录落盘：服务重启后 CLI 仍能检索，不必等前端重新登记。
@@ -390,6 +395,23 @@ try {
     '非法源码必须写回失败，不能成功保存后只显示播放器占位页',
   )
   assert.equal(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), starter, '校验失败不得覆盖上一份可用工程')
+  // 写入带 requiredDuration / duration 时必须校验动画撑满目标镜头时长，与内置 write_motion_project 一致。
+  await assert.rejects(
+    () => request(service, '/local/motion/write', { id: project.id, content: starter, shotId: 'S01', requiredDuration: 8 }),
+    /动效时长不足（需要 8 秒）/,
+    '写回短于目标镜头时长的源码必须被拒绝',
+  )
+  assert.equal(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), starter, '时长校验失败不得覆盖上一份可用工程')
+  const timedWrite = await request(service, '/local/motion/write', {
+    id: project.id,
+    content: starter,
+    shotId: 'S01',
+    requiredDuration: 6,
+  })
+  assert.equal(timedWrite.status, 200)
+  assert.equal(timedWrite.payload.standard, 'stepframe-motion/v1')
+  assert.equal(timedWrite.payload.timing.requiredDuration, 6)
+  assert.equal(timedWrite.payload.timing.rootDuration, 6)
   assert.equal((await request(service, '/local/motion/write', { id: project.id, content: starter })).status, 200)
 
   const updated = await request(service, '/local/motion/update', { id: project.id, params: { title: '新标题', accent: '#123456' } })

@@ -15,8 +15,9 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { isZip, readZipEntries, findMotionDocument } from './zip.mjs'
-import { AESTHETIC_SPEC, analyzeFrameAesthetic, reviewAesthetic } from '../../pipeline/core/aesthetic.mjs'
+import { AESTHETIC_SPEC, aestheticBrief, analyzeFrameAesthetic, reviewAesthetic } from '../../pipeline/core/aesthetic.mjs'
 import { reviewSourceBounds } from '../../pipeline/core/bounds.mjs'
+import { MOTION_FRAME_BLOCK_CODES, MOTION_SHOT_BRIEF_REQUIREMENTS, MOTION_STANDARD_ID, MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, ANIMATION_PIPELINE_SOP, isMotionRuntimeUnavailableMessage, motionRenderBlockMessage, motionTimingProblems } from '../../pipeline/core/motion-standard.mjs'
 import { filterMotionTemplates, findMotionTemplate, normalizeTemplateCatalog } from './motionTemplates.mjs'
 import { prepareAnimationCompositionSource } from './animationExport.mjs'
 
@@ -475,6 +476,26 @@ function probeVideo(file, bin, timeoutMs = 20000) {
       }
     })
   })
+}
+
+/** /local/motion/write 与 /local/motion/render 共用的目标时长读取。 */
+function requestedRequiredDuration(body) {
+  const value = Number(body?.requiredDuration ?? body?.duration ?? 0)
+  return Number.isFinite(value) && value > 0 ? Math.round(value * 1000) / 1000 : 0
+}
+
+/**
+ * 写入时按目标镜头时长校验成片规范：根合成与片段轨道必须覆盖完整时长。
+ * 与内置 Agent 的 write_motion_project / motionTimingProblems 共用同一份实现。
+ */
+function assertMotionTimingCovers(source, requiredDuration) {
+  const required = Number(requiredDuration) || 0
+  if (!(required > 0)) return
+  const problems = motionTimingProblems(source, required)
+  if (!problems.length) return
+  throw new Error(
+    `动效时长不足（需要 ${required} 秒）：${problems.join('；')}。请把根合成、片段 data-duration 与 GSAP 时间线延长到本镜时长，并让画面活动持续到片尾；当前内容未保存。`,
+  )
 }
 
 /**
@@ -1348,7 +1369,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
   async function captureFrames(body) {
     const id = safeId(body?.id)
     if (!id || !readMeta(id)) throw new Error('动效工程不存在')
-    const count = Math.max(2, Math.min(8, Number(body?.frames) || 5))
+    const count = Math.max(2, Math.min(8, Number(body?.frames ?? body?.count) || 5))
     const expectedDuration = Math.max(0, Number(body?.duration) || 0)
     const rootDuration = compositionDuration(projectDir(id))
     const outDir = path.join(projectDir(id), '.hyperframes', 'frames')
@@ -1473,6 +1494,19 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
           height: Number(metaBounds.height) || 1080,
         }),
       )
+      const required = requestedRequiredDuration(body)
+      const timingProblems = motionTimingProblems(html.content, required)
+      for (const problem of timingProblems) {
+        findings.push({
+          stage: 'motion',
+          severity: 'error',
+          code: 'short_duration',
+          message: `${problem}（需要 ${required} 秒）`,
+          selector: '[data-composition-id]',
+          sourceFile: 'index.html',
+          time: 0,
+        })
+      }
     }
     return {
       // 传输成功固定为 ok:true；是否通过复查用 passed，避免前端把“有 error”误判成接口失败。
@@ -1613,10 +1647,30 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     // 时间轴片段只用前 N 秒：只渲染这一段，48s 模板不必整段出片。
     // 片段从合成 0 秒开始读，所以 end = trimStart + clip.duration 即可。
     const requestedEnd = Math.max(0, Number(body?.end) || 0)
-    if (requestedEnd > 0 && fullDuration > 0 && requestedEnd > fullDuration + 0.05) {
+    const requiredDuration = requestedRequiredDuration(body)
+    const requiredSpan = Math.max(requestedEnd, requiredDuration)
+    if (requiredSpan > 0 && fullDuration > 0 && requiredSpan > fullDuration + 0.05) {
       throw new Error(
-        `时间轴片段需要 ${requestedEnd.toFixed(2)} 秒，但工程根合成只有 ${fullDuration.toFixed(2)} 秒；请先延长动效工程与时间线，让动画撑满片段时长后再导出。`,
+        `时间轴片段需要 ${requiredSpan.toFixed(2)} 秒，但工程根合成只有 ${fullDuration.toFixed(2)} 秒；请先延长动效工程与时间线，让动画撑满片段时长后再导出。`,
       )
+    }
+    // 成片规范门禁：与内置 render_motion_project 一致，出片前先看真实帧。
+    // 只有用户明确要求跳过规范时才允许传 force=true。
+    if (body?.force !== true) {
+      const expectedDuration = requestedEnd > 0 ? Math.min(requestedEnd, fullDuration || requestedEnd) : fullDuration
+      let framesReport = null
+      try {
+        framesReport = await captureFrames({ id, frames: 5, duration: expectedDuration })
+      } catch (error) {
+        const message = String(error?.message || error)
+        if (isMotionRuntimeUnavailableMessage(message)) {
+          throw new Error(`动效运行环境暂不可用（${message}）：这是检测/渲染组件问题，不是源码问题；请先修复运行环境。`)
+        }
+      }
+      const blocking = (framesReport?.findings || []).filter(
+        (finding) => finding.severity === 'error' && MOTION_FRAME_BLOCK_CODES.has(finding.code),
+      )
+      if (blocking.length) throw new Error(motionRenderBlockMessage(blocking))
     }
     const duration = requestedEnd > 0 && fullDuration > 0
       ? Math.min(requestedEnd, fullDuration)
@@ -1795,7 +1849,19 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
             sendJson(res, 404, { ok: false, error: '模板目录里没有这个 id，请先 GET /local/motion/templates?query= 检索。' })
             return
           }
-          sendJson(res, 200, { ok: true, ...found })
+          sendJson(res, 200, {
+            ok: true,
+            ...found,
+            // 与内置 read_motion_template 一致：读取模板时附带同一份通用审美规范与成片标准。
+            aesthetic: { spec: AESTHETIC_SPEC.id, brief: aestheticBrief() },
+            motionStandard: {
+              id: MOTION_STANDARD_ID,
+              shotBrief: MOTION_SHOT_BRIEF_REQUIREMENTS,
+              contract: MOTION_CRAFT_CONTRACT,
+              selfCheck: MOTION_CRAFT_SELF_CHECK,
+              pipelineSop: ANIMATION_PIPELINE_SOP,
+            },
+          })
           return
         }
         sendJson(res, 200, {
@@ -1855,7 +1921,10 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
         const target = resolveInside(body.id, body.path || 'index.html')
         if (!target) throw new Error('路径不合法')
         const isEntry = (body.path || 'index.html') === 'index.html'
-        if (isEntry) validateMotionCompositionSource(body.content)
+        if (isEntry) {
+          validateMotionCompositionSource(body.content)
+          assertMotionTimingCovers(body.content, requestedRequiredDuration(body))
+        }
         fs.mkdirSync(path.dirname(target), { recursive: true })
         let content = String(body.content ?? '')
         if (isEntry) {
@@ -1866,7 +1935,20 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
         const unchanged = fs.existsSync(target) && fs.readFileSync(target, 'utf8') === content
         if (!unchanged) fs.writeFileSync(target, content)
         const project = isEntry ? syncMetaFromSource(body.id, content) : writeMeta(body.id, {})
-        sendJson(res, 200, { ok: true, project })
+        const requiredDuration = isEntry ? requestedRequiredDuration(body) : 0
+        sendJson(res, 200, {
+          ok: true,
+          project,
+          standard: MOTION_STANDARD_ID,
+          ...(isEntry
+            ? {
+                timing: {
+                  requiredDuration,
+                  rootDuration: Number(project?.duration) || compositionDuration(projectDir(body.id)),
+                },
+              }
+            : {}),
+        })
         return
       }
 

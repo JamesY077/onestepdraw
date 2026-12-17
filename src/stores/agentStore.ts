@@ -62,7 +62,8 @@ import {
 } from '@/features/agent/clipRevision'
 import { buildTemplateStyleContract, STYLE_CONTRACT_MARK } from '@/features/template/styleContract'
 import { isRetiredImageModel } from '@/models/image'
-import { ANIMATION_PIPELINE_SOP, MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_FRAME_BLOCK_CODES, isMotionRuntimeUnavailableFinding, isMotionRuntimeUnavailableMessage, motionFrameFixPrompt } from '@/features/agent/motionCraft'
+import { ANIMATION_PIPELINE_SOP, MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_FRAME_BLOCK_CODES, MOTION_SHOT_BRIEF_REQUIREMENTS, isMotionRuntimeUnavailableFinding, isMotionRuntimeUnavailableMessage, motionFrameFixPrompt } from '@/features/agent/motionCraft'
+import { aestheticBrief } from '@/features/template/aestheticSpec'
 import {
   AGENT_IMAGE_MODEL,
   AGENT_IMAGE_MODEL_LABEL,
@@ -925,8 +926,9 @@ export const useAgentStore = defineStore('agent', () => {
       }
       if (animationMode && !selectedMotionToAigc) {
         // 成片规范覆盖模板、自建工程和改稿：本机 Agent 也必须先看真实帧再交付。
-        protocols.push(`[成片规范]\n${MOTION_CRAFT_CONTRACT}\n\n${MOTION_CRAFT_SELF_CHECK}`)
+        protocols.push(`[成片规范]\n${MOTION_SHOT_BRIEF_REQUIREMENTS}\n\n${MOTION_CRAFT_CONTRACT}\n\n${MOTION_CRAFT_SELF_CHECK}`)
         protocols.push(`[成片流水线]\n${ANIMATION_PIPELINE_SOP}`)
+        protocols.push(`[通用审美规范]\n${aestheticBrief()}`)
         if (clipRoute !== 'animation') protocols.push(`[本机运行环境]\n${buildLocalMotionRuntimePrompt()}`)
       } else if (conversation.mode === 'create' && !selectedMotionToAigc) {
         // AIGC 模式默认走生成；用户本轮明确点名动效工程时，本机 Agent 也需要端点才能动手。
@@ -2452,6 +2454,69 @@ export const useAgentStore = defineStore('agent', () => {
       )
       projects.updateClipKeyframes(conversation.projectId!, shot.clipId!, 'opacity', points)
     })
+  }
+
+  /**
+   * 本机 CLI Agent 交付物复查：与内置 reviewAnimationShot / review_motion_project 使用同一套
+   * check + 真实帧判定。检测环境自身故障不误判为源码不合格；其余 error 必须修到 0。
+   */
+  async function reviewLocalDeliveredMotion(
+    motionId: string,
+    requiredSeconds: number,
+    label: string,
+  ): Promise<{ ok: boolean; reason?: string; fixPrompt?: string }> {
+    if (!motionId) return { ok: true }
+    let report: Awaited<ReturnType<typeof checkMotionProject>>
+    try {
+      report = await checkMotionProject(motionId, 5)
+    } catch (error) {
+      const message = String((error as Error)?.message || error)
+      if (isMotionRuntimeUnavailableMessage(message)) return { ok: true }
+      return { ok: true }
+    }
+    let frameReport: Awaited<ReturnType<typeof captureMotionFrames>> | null = null
+    let frameError = ''
+    try {
+      frameReport = await captureMotionFrames(motionId, 5, requiredSeconds)
+    } catch (error) {
+      frameError = String((error as Error)?.message || error)
+    }
+    const runtimeFindings = [
+      ...report.findings.filter(isMotionRuntimeUnavailableFinding),
+      ...((frameReport?.findings || []).filter(isMotionRuntimeUnavailableFinding)),
+    ]
+    if (runtimeFindings.length || isMotionRuntimeUnavailableMessage(frameError)) return { ok: true }
+    const lintErrors = report.findings.filter((finding) => finding.severity === 'error' && !isMotionRuntimeUnavailableFinding(finding))
+    const frameFindings = (frameReport?.findings || []).filter((finding) => !isMotionRuntimeUnavailableFinding(finding))
+    const frameErrors = frameFindings.filter((finding) => finding.severity === 'error')
+    const craftFindings = frameErrors.filter((finding) => MOTION_FRAME_BLOCK_CODES.has(finding.code))
+    if (!lintErrors.length && !frameErrors.length) return { ok: true }
+    const blocks: string[] = []
+    if (craftFindings.length) blocks.push(motionFrameFixPrompt(label, craftFindings))
+    if (lintErrors.length) {
+      blocks.push(
+        `复查 ${label}（工程 ${motionId}）时发现 error 级问题，请只修正下面这些元素并保留此前全部修改：\n${lintErrors
+          .slice(0, 10)
+          .map((finding) => `- [${finding.code}] ${finding.message}${finding.selector ? `（${finding.selector}）` : ''}`)
+          .join('\n')}`,
+      )
+    }
+    const otherFrameErrors = frameErrors.filter((finding) => !MOTION_FRAME_BLOCK_CODES.has(finding.code))
+    if (otherFrameErrors.length) {
+      blocks.push(
+        `真实画面帧复查 ${label}（工程 ${motionId}）还有以下 error：\n${otherFrameErrors
+          .slice(0, 10)
+          .map((finding) => `- [${finding.code}] ${finding.message}`)
+          .join('\n')}`,
+      )
+    }
+    const reasons = [...lintErrors, ...frameErrors].map((finding) => `[${finding.code}] ${finding.message}`)
+    blocks.push(
+      `修正后用 POST /local/motion/write 写回完整源码，并传 requiredDuration=${requiredSeconds || '本镜时长'}；再跑 POST /local/motion/check 与 POST /local/motion/frames（frames=5，duration=${requiredSeconds || '本镜时长'}）确认无 error。`,
+      MOTION_CRAFT_CONTRACT,
+      MOTION_CRAFT_SELF_CHECK,
+    )
+    return { ok: false, reason: reasons.join('；'), fixPrompt: blocks.join('\n\n') }
   }
 
   /**
@@ -3990,7 +4055,147 @@ export const useAgentStore = defineStore('agent', () => {
               startRevision,
               allowedClipIds,
             )
-            const added = await attachMotionClipsFromReply(conversation, extractAgentMotionClips(raw))
+            const motionRequests = extractAgentMotionClips(raw)
+            const added = await attachMotionClipsFromReply(conversation, motionRequests)
+            let localReviewFailure = ''
+            // 本机 CLI 交付物走与内置 Agent 相同的验收门禁：check + 真实画面帧。
+            // 完全模式下不合格镜头最多自动退回修稿两轮，仍不通过就如实标记失败，不把问题镜头当完成。
+            if (
+              conversation.mode === 'create' &&
+              creativeEngine === 'animation' &&
+              !requestedAigcConversion
+            ) {
+              const localMotion = useMotionStore()
+              const localProjects = useEditProjectStore()
+              let localList = localMotion.projects
+              try {
+                localList = await localMotion.refreshProjects()
+              } catch {
+                // 列表刷新失败时仍按已有请求校验。
+              }
+              const targets = new Map<string, { duration: number; label: string }>()
+              const projectNow = conversation.projectId ? localProjects.getProject(conversation.projectId) : null
+              for (const request of motionRequests) {
+                if (!request.motionId) continue
+                const clip = projectNow?.tracks.flatMap((track) => track.clips)
+                  .find((item) => item.motionId === request.motionId)
+                const meta = localList.find((item) => item.id === request.motionId)
+                const duration = Math.max(
+                  Number(request.duration) || 0,
+                  clip ? (clip.trimStart || 0) + (Number(clip.duration) || 0) : 0,
+                  Number(meta?.duration) || 0,
+                )
+                targets.set(request.motionId, {
+                  duration,
+                  label: request.name || meta?.name || request.motionId,
+                })
+              }
+              if (selectedRoute === 'motion') {
+                for (const clip of selectedClips) {
+                  if (clip.kind !== 'motion' || !clip.motionId) continue
+                  const currentClip = projectNow?.tracks.flatMap((track) => track.clips)
+                    .find((item) => item.id === clip.id)
+                  const duration = Math.max(
+                    Number(currentClip?.duration) || 0,
+                    Number(clip.duration) || 0,
+                  )
+                  if (!targets.has(clip.motionId)) {
+                    targets.set(clip.motionId, { duration, label: clip.name || clip.motionId })
+                  }
+                }
+              }
+              if (targets.size && (conversation.automation || 'default') === 'auto') {
+                let transcript = raw
+                const baseContext = buildLocalContext(conversation)
+                const baseSummary = [
+                  project ? projects.projectSummary(project) : '',
+                  describeStoryboardPlan(conversation.storyboard),
+                  describeProduction(conversation.production),
+                ].filter(Boolean).join('\n\n')
+                let reviewFailure = ''
+                for (let round = 0; round < 3; round += 1) {
+                  const failures: Array<{ motionId: string; label: string; reason: string; fixPrompt: string }> = []
+                  for (const [motionId, target] of targets) {
+                    const review = await reviewLocalDeliveredMotion(motionId, target.duration, target.label)
+                    if (!review.ok && review.fixPrompt) {
+                      failures.push({
+                        motionId,
+                        label: target.label,
+                        reason: review.reason || '未通过成片规范复查',
+                        fixPrompt: review.fixPrompt,
+                      })
+                    }
+                  }
+                  if (!failures.length) {
+                    reviewFailure = ''
+                    break
+                  }
+                  if (round === 2) {
+                    reviewFailure = failures.map((item) => `${item.label}：${item.reason}`).join('；')
+                    break
+                  }
+                  assistant.logs = `${assistant.logs || ''}成片规范自动复查未通过，正在退回 ${engine.name} 修稿（第 ${round + 1}/2 轮）…\n`
+                  const fixPrompt = [
+                    `宿主已按成片规范自动复查你刚才交付的动画工程，下面这些镜头未通过，请只修正问题并保留其他已完成内容：`,
+                    ...failures.map((item) => `### ${item.label}（${item.motionId}）\n${item.fixPrompt}`),
+                    '修正后重新写回并复查，最后仍按原格式输出 onestep-motion-clip 块。',
+                  ].join('\n\n')
+                  let fixRaw = ''
+                  await streamLocalAgent({
+                    agentId: engine.id,
+                    messages: [
+                      ...baseContext,
+                      { role: 'assistant', content: transcript },
+                      { role: 'user', content: fixPrompt },
+                    ],
+                    apiKey: apiStore.apiKey || '',
+                    apiBaseUrl: apiStore.apiBaseUrl || '',
+                    model: modelStore.selectedId,
+                    mode: conversation.mode || 'chat',
+                    automation: conversation.automation || 'default',
+                    creativeEngine,
+                    projectSummary: baseSummary,
+                    skills: skillsText,
+                    pipelineSkills,
+                    custom:
+                      engine.id === CUSTOM_ENGINE_ID
+                        ? { name: localAgentStore.custom.name, command: localAgentStore.custom.command }
+                        : undefined,
+                    signal: controller.signal,
+                    onDelta: (text) => {
+                      fixRaw += text
+                      conversation.updatedAt = Date.now()
+                      schedulePersist()
+                    },
+                    onLog: (text) => {
+                      const next = (assistant.logs || '') + text
+                      assistant.logs = next.length > 8000 ? next.slice(-8000) : next
+                      conversation.updatedAt = Date.now()
+                      schedulePersist()
+                    },
+                  })
+                  if (fixRaw.trim()) {
+                    assistant.content = `${assistant.content.trim()}\n\n${fixRaw.trim()}`
+                    transcript = fixRaw
+                  }
+                  const newRequests = extractAgentMotionClips(fixRaw)
+                  const fresh = newRequests.filter((request) => request.motionId && !targets.has(request.motionId))
+                  if (fresh.length) {
+                    await attachMotionClipsFromReply(conversation, fresh)
+                    for (const request of fresh) {
+                      targets.set(request.motionId, {
+                        duration: Number(request.duration) || 0,
+                        label: request.name || request.motionId,
+                      })
+                    }
+                  }
+                }
+                if (reviewFailure) {
+                  localReviewFailure = reviewFailure
+                  assistant.logs = `${assistant.logs || ''}自动修稿两轮后仍未通过：${reviewFailure}\n`
+                }
+              }
+            }
             applyAskFromReply(assistant)
             applyCreativeHandoffFromReply(conversation, assistant)
             assistant.content = stripAgentControlBlocks(assistant.content)
@@ -4001,6 +4206,10 @@ export const useAgentStore = defineStore('agent', () => {
               conversation.mode === 'chat' ? [] : toolCalls,
               timelineHandled,
             )
+            if (localReviewFailure) {
+              assistant.status = 'error'
+              assistant.error = `成片规范复查未通过：${localReviewFailure}`
+            }
             if (added) {
               assistant.content = `${assistant.content}${assistant.content ? '\n\n' : ''}已把 ${added} 个动效工程放上时间轴。`
             }

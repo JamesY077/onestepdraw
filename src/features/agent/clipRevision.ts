@@ -269,7 +269,7 @@ export function buildMotionEditSystemPrompt(
     ? [
         '- 你没有 write_motion_project 这类工具：用本地 /local/motion/read 读取、/local/motion/write 写回（端点见本机运行环境），只改目标元素，其余内容原样保留。',
         '- 上下文已经给出选中元素的源码行号与原文片段时，直接定点替换这一段，不要整份重读；缺少上下文时才补读目标附近 1-2 段。',
-        '- 写回后用 /local/motion/check 与 /local/motion/frames 复查，有 error 时只修对应元素再复查。',
+        '- 写回时在 body 里传 requiredDuration=片段需要覆盖的秒数；写回后用 /local/motion/check 与 /local/motion/frames（frames=5、duration=片段需要覆盖的秒数）复查，有 error 时只修对应元素再复查，修到无 error 才允许交付。',
       ]
     : [
         '- 上下文已经给出选中元素的源码行号与原文片段时，直接用 write_motion_project 的 mode=patch 替换这一段，不要再整份读取工程；确实缺少上下文时，才用 read_motion_project 的 query / offset+limit 定点补读目标附近 1-2 段。',
@@ -329,19 +329,21 @@ export function buildLocalMotionRuntimePrompt(): string {
       ? location.origin
       : 'http://127.0.0.1:41739'
   return `你没有 create_motion_project / write_motion_project 这类宿主工具，动效工程一律走本地服务：
-- 新建：POST ${base}/local/motion/create  {"name":"S01 标题","width":1280,"height":720}
+- 新建：POST ${base}/local/motion/create  {"name":"S01 标题","width":1280,"height":720,"shotId":"S01","duration":本镜时长}
 - 读取：POST ${base}/local/motion/read    {"id":"motion_xxx"} → {"content":"完整 HTML"}
-- 写回：POST ${base}/local/motion/write   {"id":"motion_xxx","content":"完整 HTML"}
-- 复查：POST ${base}/local/motion/check   {"id":"motion_xxx","samples":5}
-- 抓帧：POST ${base}/local/motion/frames  {"id":"motion_xxx","count":5,"duration":本镜时长}
-- 渲染：POST ${base}/local/motion/render  {"id":"motion_xxx"}
+- 写回：POST ${base}/local/motion/write   {"id":"motion_xxx","content":"完整 HTML","shotId":"S01","requiredDuration":本镜时长}
+- 复查：POST ${base}/local/motion/check   {"id":"motion_xxx","samples":5,"requiredDuration":本镜时长}
+- 抓帧：POST ${base}/local/motion/frames  {"id":"motion_xxx","frames":5,"duration":本镜时长}
+- 渲染：POST ${base}/local/motion/render  {"id":"motion_xxx","end":本镜时长,"duration":本镜时长}（真实帧门禁不通过会阻止渲染；只有用户明确要求跳过规范时才可传 force:true）
+- 模板：GET ${base}/local/motion/templates?query=… 检索，再 ?id=builtin:xxx 或 ?id=motion-xxx 读取完整条目（含 aesthetic.brief 通用审美规范与 motionStandard 成片标准）。
 
 新建或改完后，如果这一镜还不在时间轴上，在回复最后单独输出一个块，宿主会真的插片：
 \`\`\`onestep-motion-clip
 {"motionId":"motion_xxx","name":"S01 标题","start":0,"duration":6}
 \`\`\`
 - 一个工程只放一镜；禁止把多个镜号写进同一份工程。
-- 每个小节都要撑满：根合成 data-duration、片段 data-duration 与 GSAP 时间线总长不低于时间轴片段时长；抓帧只覆盖到工程时长，短于片段会直接报 short_duration。
+- 每个小节都要撑满：根合成 data-duration、片段 data-duration 与 GSAP 时间线总长不低于时间轴片段时长；写回带 requiredDuration 时短于目标时长会直接拒绝保存，抓帧 duration 短于片段会报 short_duration。
+- 成片规范（${MOTION_EDIT_RULES}）同样适用于本机 CLI：首帧已成立、一镜一个视觉事件、结尾不空白、后段不静止；每镜写完必须跑 check + frames，把 error 级问题修到 0 才算完成，宿主还会再次自动复查。
 - 时间轴只认 live 工程，渲染出的 MP4 只用于导出，不要试图把 MP4 换上轨道。
 - 改完必须自己抓帧确认画面真的成立，不要只声称已完成。
 

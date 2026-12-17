@@ -12,6 +12,8 @@ import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { creationFlowPrompt, normalizeCreationFlowStages, readCreationFlow } from './creationFlow.mjs'
+import { aestheticBrief } from '../../pipeline/core/aesthetic.mjs'
+import { ANIMATION_PIPELINE_SOP, MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_SHOT_BRIEF_REQUIREMENTS, MOTION_STANDARD_ID } from '../../pipeline/core/motion-standard.mjs'
 
 const isWindows = process.platform === 'win32'
 const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -413,6 +415,15 @@ export function buildRunPrompt({
           ...(automation === 'auto'
             ? ['- 当前是完全模式：不向用户提问，所有未定细节按推荐值决定，直接出完整分镜并制作。']
             : ['- 当前是默认模式：先按 grill-me 一次只问一个会改变整支片方向的前提，最多 2 问，问完直接出完整分镜；已答信息不重复问，能推断的不问。']),
+          ...(projectSummary
+            ? [
+                '',
+                '## 当前剪辑项目（执行事实，优先级高于记忆）',
+                projectSummary,
+                '- 重做或新增镜头时必须保留用户要求的镜号、每镜秒数与时间轴顺序；每镜一个独立工程，工程名含镜号。',
+                '- 已有分镜/制作单里的秒数就是本镜的目标时长，写入与复查时必须按该时长校验，不得缩短或让动画提前结束。',
+              ]
+            : []),
         ]
       : mode === 'create'
       ? [
@@ -458,15 +469,43 @@ export function buildRunPrompt({
 
   // 本机 CLI 没有宿主工具，跨模式动效能力必须把端点写进提示词，否则模型只会说“没有工具”。
   const motionRuntimeLines = [
-    `- 新建工程：POST ${baseUrl}/local/motion/create  {"name":"S01 标题","width":1280,"height":720}`,
+    `- 新建工程：POST ${baseUrl}/local/motion/create  {"name":"S01 标题","width":1280,"height":720,"shotId":"S01","duration":6}；每镜一个独立工程，duration 传本镜秒数。`,
     `- 读取工程：POST ${baseUrl}/local/motion/read    {"id":"motion_xxx"} → {"content":"完整 HTML"}`,
-    `- 写回工程：POST ${baseUrl}/local/motion/write   {"id":"motion_xxx","content":"完整 HTML"}`,
-    `- 复查工程：POST ${baseUrl}/local/motion/check   {"id":"motion_xxx","samples":5}`,
-    `- 抓取真帧：POST ${baseUrl}/local/motion/frames  {"id":"motion_xxx","count":5}`,
-    `- 渲染成片：POST ${baseUrl}/local/motion/render  {"id":"motion_xxx","end":6}，再用 GET /local/motion/render/status?jobId= 轮询`,
-    `- 模板检索：GET ${baseUrl}/local/motion/templates?query=美漫&limit=6，再用 ?id=builtin:xxx 或 ?id=motion-xxx 取完整条目；动效模板库 条目可作 template 传给 /local/motion/create，内置模板按 guide 从空白工程实现。不要声称没有模板检索工具`,
+    `- 写回工程：POST ${baseUrl}/local/motion/write   {"id":"motion_xxx","content":"完整 HTML","shotId":"S01","requiredDuration":6}；服务端会按成片规范校验结构与时长，短于 requiredDuration 会拒绝保存。`,
+    `- 复查工程：POST ${baseUrl}/local/motion/check   {"id":"motion_xxx","samples":5,"requiredDuration":6} → 代码层 lint / 字体 / 安全区 / 对比度 / 审美体检`,
+    `- 抓取真帧：POST ${baseUrl}/local/motion/frames  {"id":"motion_xxx","frames":5,"duration":6} → findings 中 error 级问题（blank_opening / static_shot / static_tail / blank_ending / short_duration 等）必须修到 0 才算通过`,
+    `- 渲染成片：POST ${baseUrl}/local/motion/render  {"id":"motion_xxx","end":6,"duration":6}，再用 GET /local/motion/render/status?jobId= 轮询；渲染前会跑与内置一致的真实帧门禁，成片规范未通过会阻止渲染，只有用户明确要求跳过规范时才可传 "force":true`,
+    `- 模板检索：GET ${baseUrl}/local/motion/templates?query=美漫&limit=6，再用 ?id=builtin:xxx 或 ?id=motion-xxx 取完整条目（含 aesthetic.brief 通用审美规范与 motionStandard 成片标准）；动效模板库 条目可作 template 传给 /local/motion/create，内置模板按 guide 从空白工程实现。不要声称没有模板检索工具`,
     '- 新建或改完后需要入轨时，在回复最后单独输出 ```onestep-motion-clip 块：{"motionId":"motion_xxx","name":"S01 标题","start":0,"duration":6}',
   ]
+
+  const animationStandardBlock =
+    mode === 'create' && creativeEngine === 'animation'
+      ? [
+          '',
+          `## 动画成片规范（${MOTION_STANDARD_ID} · 与内置 Agent 完全一致，必须全部执行）`,
+          '下面是内置 Agent 宿主闭环逐镜下发、并在交付前强制复查的同一份标准。本机 CLI 没有宿主逐镜流水线，但必须自行按同样的顺序与门槛完成，不得降级。',
+          '',
+          MOTION_SHOT_BRIEF_REQUIREMENTS,
+          '',
+          MOTION_CRAFT_CONTRACT,
+          '',
+          MOTION_CRAFT_SELF_CHECK,
+          '',
+          ANIMATION_PIPELINE_SOP,
+          '',
+          aestheticBrief(),
+          '',
+          '## 本机 CLI 动画交付闭环（等价于内置宿主制作单）',
+          '- 第 1 步 · 需求与分镜：先按设置页 9 环与项目摘要确定逐镜方案（镜号、每镜秒数、画幅、模板、每镜首帧状态 / 视觉事件 / 落点）。完全模式下不反问，直接按用户给定秒数与推荐值执行。',
+          '- 第 2 步 · 模板与风格：需要模板时先 GET /local/motion/templates?query= 检索，再 GET /local/motion/templates?id= 读取完整条目；读取返回的 aesthetic.brief 与 motionStandard 必须遵守，动效模板用作 create 的 template，内置模板按 guide 从空白工程实现。同一支片沿用同一套风格契约，逐镜保持一致。',
+          '- 第 3 步 · 逐镜制作：每镜严格按 create → write(带 shotId、requiredDuration) → check → frames(带 duration) → 按 findings 修稿再复查。写回前逐条过 MOTION_CRAFT_SELF_CHECK；任何 error 级问题（含首帧空白、整镜静止、后段提前静止、结尾空白、时长不足）都必须修到 0 才算这一镜完成。',
+          '- 第 4 步 · 交付：所有镜头独立工程都复查通过后，再逐镜输出 onestep-motion-clip 块（start 为累计时间点，duration 为本镜时长，name 含镜号）。宿主会在你返回后再次自动复查工程，未通过会退回修稿，不得把未通过的镜头说成已完成。',
+          '- 第 5 步 · 出片：只有用户明确要求导出成片时才调用 /local/motion/render；渲染门禁与内置 render_motion_project 一致，成片规范未通过会直接阻止渲染，不要绕过 force 参数。',
+          '- 用户明确要求「16:9 预留框 / 无字框」时：保留干净的 16:9 画面，不塞解释文字或模拟后台，但仍必须有克制的持续运动并撑满时长，不能是一张静止图。',
+          '- 用户给定逐镜秒数时不得改动：镜号、顺序与每一镜的秒数都是硬约束；宁可精简画面内容，也要让画面活动完整覆盖该镜秒数。',
+        ].join('\n')
+      : ''
 
   const generationBlock = mode === 'create' && creativeEngine === 'animation'
     ? [
@@ -519,6 +558,7 @@ export function buildRunPrompt({
         '- 旁白文本已经存在且片中没有旁白音频时：默认模式先问一次要不要直接生成旁白，同意后用上面的 voice 命令，把 Audio Path 作为流水线 audio；逐镜旁白放进 shotNarration（全部镜头都有值才启用配音优先）。用户不要就只留字幕，不要强行转写。',
         '- 成片后改稿涉及字幕对时、换旁白或补录：有音频用本机语音模型重新转写对齐，没有音频先生成旁白再重跑流水线；不要凭感觉改字幕时间。',
         '- 默认不运行 generate_image / generate_video / generate_storyboard，只有用户明确要求 AIGC 素材时才作为跨模式补充；不声称工程已经渲染，只有真实 CLI 成功后才报告 MP4 完成。',
+        '- 每镜交付前必须按「动画成片规范」自行跑完 check + frames 真实帧复查并修到无 error；只写回源码不复查、或复查有 error 仍声称完成，都视为未完成。',
       ]
     : mode === 'create'
     ? [
@@ -556,6 +596,7 @@ export function buildRunPrompt({
     ...workPrinciples,
     '- 只修改与当前任务相关的文件，不要执行删除类命令，不要提交 git。',
     '- 用中文回答，先说结果，再简要说明改了什么。',
+    ...(animationStandardBlock ? [animationStandardBlock] : []),
     ...(pipelineFlowBlock ? [pipelineFlowBlock] : []),
     ...(activeSkills
       ? [
@@ -578,8 +619,9 @@ export function buildRunPrompt({
       ? [
           '',
           '## 动画工程工作流',
-          '按上面的 动效模板库 / 可编辑动效工程 工作流执行；默认不运行 AIGC 生成脚本，只有用户本轮明确点名要 AIGC 素材时才作为补充。',
-          '保留可编辑工程；用户确认出片后才渲染。',
+          '按上面的 动效模板库 / 可编辑动效工程 工作流与「动画成片规范 / 本机 CLI 动画交付闭环」执行；默认不运行 AIGC 生成脚本，只有用户本轮明确点名要 AIGC 素材时才作为补充。',
+          '每镜独立工程：create → write(requiredDuration=本镜时长) → check → frames(duration=本镜时长)，把 error 级问题修到 0 后才算完成；全部通过后再输出 onestep-motion-clip 块入轨。',
+          '保留可编辑工程；用户确认出片后才渲染，渲染前会跑真实帧门禁。',
         ]
       : []),
     '',

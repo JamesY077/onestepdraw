@@ -32,6 +32,7 @@ import {
   creationFlowMeta,
   readCreationFlow,
 } from './creationFlow.mjs'
+import { ANIMATION_PIPELINE_SOP, MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_SHOT_BRIEF_REQUIREMENTS, MOTION_STANDARD_ID } from '../../pipeline/core/motion-standard.mjs'
 
 const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const VERSION = (() => {
@@ -641,6 +642,7 @@ export function createGatewayService({
       '6) 先用 POST /local/v1/plans 预演，确认 storyboard/EDL 后再 POST /local/v1/films。',
       '7) 渲染完成后检查 verdict：visual 不通过或 degradedStages 非空时，如实告诉用户，不要当成完全成功。',
       '8) 用 Idempotency-Key 防重复提交；取消用 POST /local/v1/jobs/{id}/cancel。',
+      `8.1) 所有动效镜头与模板产出还必须遵守 ${MOTION_STANDARD_ID} 成片规范（见 manifest.motionStandard）：首帧已成立、一镜一个视觉事件、动画撑满每镜时长、结尾不淡出到空白；模板检索读取完整条目并遵守附带的通用审美规范。`, 
       ...(knowledgeService
         ? ['9) 写旁白/文案前可先 POST /local/v1/knowledge/search 取证；只引用真实返回的内容，并在「参考来源」里写条目标题。']
         : []),
@@ -668,6 +670,13 @@ export function createGatewayService({
         ...flow,
         requiredStages: [...CREATION_FLOW_PREPRODUCTION_IDS],
         requiredBriefField: 'flow.stages',
+      },
+      motionStandard: {
+        id: MOTION_STANDARD_ID,
+        shotBrief: MOTION_SHOT_BRIEF_REQUIREMENTS,
+        contract: MOTION_CRAFT_CONTRACT,
+        selfCheck: MOTION_CRAFT_SELF_CHECK,
+        pipelineSop: ANIMATION_PIPELINE_SOP,
       },
       flow: [
         { id: 'creation-flow', endpoint: 'GET /local/v1/creation-flow', output: '设置页 9 环 Skill、顺序与门禁要求' },
@@ -997,7 +1006,18 @@ export function createGatewayService({
 
     if (pathname === '/local/v1/creation-flow' && req.method === 'GET') {
       const flow = currentCreationFlow()
-      sendJson(res, 200, { ok: true, ...flow, requiredStages: [...CREATION_FLOW_PREPRODUCTION_IDS] })
+      sendJson(res, 200, {
+        ok: true,
+        ...flow,
+        requiredStages: [...CREATION_FLOW_PREPRODUCTION_IDS],
+        motionStandard: {
+          id: MOTION_STANDARD_ID,
+          shotBrief: MOTION_SHOT_BRIEF_REQUIREMENTS,
+          contract: MOTION_CRAFT_CONTRACT,
+          selfCheck: MOTION_CRAFT_SELF_CHECK,
+          pipelineSop: ANIMATION_PIPELINE_SOP,
+        },
+      })
       return
     }
 
