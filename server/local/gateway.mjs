@@ -27,6 +27,11 @@ import {
   toPipelineBody,
 } from './gatewayPolicy.mjs'
 import { synthesizeSpeech, SpeechError } from './speech.mjs'
+import {
+  CREATION_FLOW_PREPRODUCTION_IDS,
+  creationFlowMeta,
+  readCreationFlow,
+} from './creationFlow.mjs'
 
 const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const VERSION = (() => {
@@ -93,6 +98,23 @@ export function createGatewayService({
   let motionCache = { at: 0, ids: null }
 
   fs.mkdirSync(jobsRoot, { recursive: true })
+
+  /** 设置页发布的创作流程每次现读，配置变更后外部入口立即生效。 */
+  function currentCreationFlow() {
+    return readCreationFlow({ rootDir, dataDir })
+  }
+
+  function preproductionStages(plan) {
+    const stages = plan?.creationFlow?.stages || []
+    return stages
+      .filter((stage) => stage.status === 'done')
+      .map((stage) => ({
+        id: stage.stageId,
+        name: stage.name,
+        status: 'done',
+        detail: stage.skillName || '',
+      }))
+  }
 
   function ensureToken() {
     const fromEnv = String(process.env.ONESTEP_GATEWAY_TOKEN || '').trim()
@@ -261,6 +283,7 @@ export function createGatewayService({
           }
         : null,
       stages: job.stages || [],
+      creationFlow: job.creationFlow || null,
       artifacts,
       verdict: job.verdict || null,
       warnings: job.warnings || [],
@@ -339,6 +362,7 @@ export function createGatewayService({
   async function validateBody(rawBrief, { requireVoice, hasApiKey }) {
     const ids = await templateIds()
     const motions = await motionIds()
+    const creationFlow = currentCreationFlow()
     // 相对路径要按应用数据目录与仓库根分别试一次：外部 Agent 常写 generated/uploads/...
     const sourceExists = (value) => {
       const raw = String(value || '').trim()
@@ -352,6 +376,7 @@ export function createGatewayService({
       requireVoice,
       hasApiKey,
       sourceExists,
+      creationFlow,
       ...(ids ? { templateExists: (id) => ids.has(id) } : {}),
       ...(motions ? { motionExists: (id) => motions.has(id) } : {}),
     })
@@ -408,6 +433,7 @@ export function createGatewayService({
       status: 'queued',
       title: title || plan?.title || '',
       plan: plan || null,
+      creationFlow: plan?.creationFlow || null,
       dryRun: !!dryRun,
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -444,6 +470,7 @@ export function createGatewayService({
         { name: 'brief.json', kind: 'plan' },
       ]
       job.stages = [
+        ...preproductionStages(job.plan),
         { id: 'storyboard', name: '分镜规范化', status: 'done', detail: `${job.plan.shotCount} 镜 / ${job.plan.duration}s` },
         { id: 'voice', name: '旁白计划', status: job.plan.voice.mode === 'none' ? 'skipped' : 'pending', detail: job.plan.voice.mode },
       ]
@@ -501,7 +528,7 @@ export function createGatewayService({
       const body = toPipelineBody(job.plan, { audio })
       const submitted = pipelineService.submit(body)
       job.pipelineId = submitted.id
-      job.stages = submitted.stages
+      job.stages = [...preproductionStages(job.plan), ...(submitted.stages || [])]
       saveJob(job)
 
       // 镜像流水线状态；阶段变一次写一次，外部 Agent 的 SSE 才能跟上。
@@ -510,8 +537,9 @@ export function createGatewayService({
         await new Promise((resolve) => setTimeout(resolve, 1200))
         const pipe = pipelineService.getJob(submitted.id)
         if (!pipe) continue
-        const changed = JSON.stringify(pipe.stages || []) !== JSON.stringify(job.stages || [])
-        job.stages = pipe.stages || job.stages
+        const nextStages = [...preproductionStages(job.plan), ...(pipe.stages || [])]
+        const changed = JSON.stringify(nextStages) !== JSON.stringify(job.stages || [])
+        job.stages = nextStages
         job.warnings = pipe.warnings || job.warnings
         if (changed) {
           saveJob(job)
@@ -598,13 +626,32 @@ export function createGatewayService({
   // ---------------------------------------------------------------- HTTP
 
   function manifest(baseUrl) {
+    const flow = currentCreationFlow()
+    const stageSummary = flow.stages
+      .map((stage) => `${stage.order}. ${stage.name}（${stage.skillName}${stage.isDefault ? '' : '，用户替换'}）`)
+      .join('；')
+    const agentPrompt = [
+      '你在调用步帧出片。必须遵循「设置 · 创作流程」的 9 环流程，所有入口（内置 Agent / 本机 CLI Agent / 外部网关 / CLI / MCP）一致，不能绕过：',
+      `0) 先 GET /local/v1/creation-flow（CLI flow / MCP stepframe_flow）读取当前逐环 Skill；当前配置：${stageSummary}。`,
+      '1) 必须按 1→9 顺序执行第 1–5 环（需求澄清 → 导演构思 → 剧本与分镜 → 视觉设定 → 关键帧预演），并在 brief.flow.stages 按相同顺序提交 [{ id, status:"done", output:"该环产物" }]；缺环、乱序、skipped 或 skipCreationFlow / bypassFlow 等绕过参数会被 E_CREATION_FLOW_INCOMPLETE / E_STAGE_SKIP 直接拒绝。',
+      '2) 第 6–9 环（视频生成 → 声音与旁白 → 剪辑与字幕 → 成片审查）由步帧渲染执行并写入任务阶段与 verdict，外部不得跳过、关闭或替换。',
+      '3) 先 POST /local/v1/validate，按 violations[].fix 改完再继续；不要自己猜参数。',
+      '4) 每个镜头都必须有 narration（不想配音就 voice.mode=none 并给 caption）。',
+      '5) 不要传 model / quantize / skipReview；分辨率用 2K 或 4K。',
+      '6) 先用 POST /local/v1/plans 预演，确认 storyboard/EDL 后再 POST /local/v1/films。',
+      '7) 渲染完成后检查 verdict：visual 不通过或 degradedStages 非空时，如实告诉用户，不要当成完全成功。',
+      '8) 用 Idempotency-Key 防重复提交；取消用 POST /local/v1/jobs/{id}/cancel。',
+      ...(knowledgeService
+        ? ['9) 写旁白/文案前可先 POST /local/v1/knowledge/search 取证；只引用真实返回的内容，并在「参考来源」里写条目标题。']
+        : []),
+    ]
     return {
       name: 'Stepframe',
       version: VERSION,
       policy: FILM_POLICY_VERSION,
       baseUrl,
       summary:
-        '步帧是「文案 → 配音 → 动画」的成片工具。外部 Agent 提供逐镜结论与素材，步帧负责配音、分镜规范化、粗剪、字幕、动效与成片审查，并返回可下载产物与 verdict。',
+        '步帧是「文案 → 配音 → 动画」的成片工具，并强制遵循设置页的 9 环创作流程。外部 Agent 提供逐镜结论与素材，步帧负责校验流程阶段、配音、分镜规范化、粗剪、字幕、动效与成片审查，并返回可下载产物与 verdict。',
       entrypoints: {
         http: `${baseUrl}/local/v1`,
         cli: 'node scripts/stepframe.mjs',
@@ -617,8 +664,14 @@ export function createGatewayService({
         tokenFile,
         note: 'Token 只存在本机；服务只监听 127.0.0.1。',
       },
+      creationFlow: {
+        ...flow,
+        requiredStages: [...CREATION_FLOW_PREPRODUCTION_IDS],
+        requiredBriefField: 'flow.stages',
+      },
       flow: [
-        { id: 'validate', endpoint: 'POST /local/v1/validate', output: 'violations / warnings / plan' },
+        { id: 'creation-flow', endpoint: 'GET /local/v1/creation-flow', output: '设置页 9 环 Skill、顺序与门禁要求' },
+        { id: 'validate', endpoint: 'POST /local/v1/validate', output: 'violations / warnings / plan（含创作流程进度校验）' },
         { id: 'plan', endpoint: 'POST /local/v1/plans', output: 'storyboard.json / edl.json / subtitles.srt' },
         { id: 'voice', endpoint: 'POST /local/v1/voice', output: 'voiceover.mp3（voice.mode=auto 时自动内嵌）' },
         { id: 'render', endpoint: 'POST /local/v1/films', output: 'final.mp4 / subtitles.srt / report.json' },
@@ -631,7 +684,7 @@ export function createGatewayService({
       knowledge: knowledgeService
         ? {
             purpose:
-              '写旁白 / 文案前的事实依据。只读，不参与渲染；有知识库内容也不能跳过「文案 → 配音 → 动画」。',
+              '写旁白 / 文案前的事实依据。只读，不参与渲染；有知识库内容也不能跳过「文案 → 配音 → 动画」和设置页 9 环创作流程。',
             status: 'GET /local/v1/knowledge/status',
             bases: 'GET /local/v1/knowledge/bases?query=…',
             search: 'POST /local/v1/knowledge/search {"query":"…","baseId":"可选","limit":8,"read":1}',
@@ -639,7 +692,7 @@ export function createGatewayService({
             rules: [
               '只引用返回条目里的原文；检索为空就明说没有找到依据，不要用模型知识假装引用。',
               '旁白里不要念 URL、mediaId 或知识库名；来源标题放在回复末尾的「参考来源」。',
-              '知识库只影响文案与事实，成片仍必须走 validate → plan → render。',
+              '知识库只影响文案与事实，不能跳过设置页创作流程，成片仍必须走 validate → plan → render。',
             ],
           }
         : { enabled: false, fix: '在 ima 客户端获取 Client ID / API Key 后配置，详见 docs/knowledge.md。' },
@@ -659,22 +712,11 @@ export function createGatewayService({
         subtitles: 'subtitles.srt（逐字时间来自真实音频）',
         report: 'report.json（含 visual 审查与 issues）',
       },
-      agentPrompt: [
-        '你在调用步帧出片。遵守：',
-        '1) 先 POST /local/v1/validate，按 violations[].fix 改完再继续；不要自己猜参数。',
-        '2) 每个镜头都必须有 narration（不想配音就 voice.mode=none 并给 caption）。',
-        '3) 不要传 model / quantize / skipReview；分辨率用 2K 或 4K。',
-        '4) 先用 POST /local/v1/plans 预演，确认 storyboard/EDL 后再 POST /local/v1/films。',
-        '5) 渲染完成后检查 verdict：visual 不通过或 degradedStages 非空时，如实告诉用户，不要当成完全成功。',
-        '6) 用 Idempotency-Key 防重复提交；取消用 POST /local/v1/jobs/{id}/cancel。',
-        ...(knowledgeService
-          ? ['7) 写旁白/文案前可先 POST /local/v1/knowledge/search 取证；只引用真实返回的内容，并在「参考来源」里写条目标题。']
-          : []),
-      ],
+      agentPrompt,
       examples: {
-        validate: `curl -s ${baseUrl}/local/v1/validate -H "Authorization: Bearer $STEPFRAME_TOKEN" -H 'Content-Type: application/json' -d '{"title":"…","shots":[{"id":"S01","narration":"…","duration":5}]}'`,
+        validate: `curl -s ${baseUrl}/local/v1/validate -H "Authorization: Bearer $STEPFRAME_TOKEN" -H 'Content-Type: application/json' -d '{"title":"…","flow":{"stages":[{"id":"intake","status":"done","output":"创作简报…"},{"id":"director","status":"done","output":"导演阐述…"},{"id":"script","status":"done","output":"逐镜分镜…"},{"id":"lookbook","status":"done","output":"视觉设定…"},{"id":"keyframes","status":"done","output":"关键帧方案…"}]},"shots":[{"id":"S01","narration":"…","duration":5}]}'`,
         render: `curl -s "${baseUrl}/local/v1/films?wait=300" -H "Authorization: Bearer $STEPFRAME_TOKEN" -H 'Content-Type: application/json' -H 'Idempotency-Key: my-run-1' -d @brief.json`,
-        cli: `node scripts/stepframe.mjs render --brief brief.json --wait 600`,
+        cli: `node scripts/stepframe.mjs flow && node scripts/stepframe.mjs render --brief brief.json --wait 600`,
       },
     }
   }
@@ -953,6 +995,12 @@ export function createGatewayService({
       return
     }
 
+    if (pathname === '/local/v1/creation-flow' && req.method === 'GET') {
+      const flow = currentCreationFlow()
+      sendJson(res, 200, { ok: true, ...flow, requiredStages: [...CREATION_FLOW_PREPRODUCTION_IDS] })
+      return
+    }
+
     if (pathname === '/local/v1/templates' && req.method === 'GET') {
       const base = baseUrl || 'http://127.0.0.1'
       const query = url.searchParams.get('query') || ''
@@ -1085,15 +1133,17 @@ export function createGatewayService({
       }
       const apiKey = apiKeyFrom(req, body)
       const validation = await validateBody(body, { requireVoice: false, hasApiKey: !!apiKey })
+      const flowMeta = creationFlowMeta(currentCreationFlow())
       sendJson(res, validation.ok ? 200 : 422, {
         ok: validation.ok,
         policy: FILM_POLICY_VERSION,
         plan: validation.plan,
+        creationFlow: flowMeta,
         violations: validation.violations,
         warnings: validation.warnings,
         next: validation.ok
           ? '先用 POST /local/v1/plans 预演，再 POST /local/v1/films 渲染。'
-          : '按 violations[].fix 修改后重试。',
+          : '按 violations[].fix 修改后重试；flow.stages 必须按设置页创作流程 1→9 顺序完成第 1–5 环。',
       })
       return
     }

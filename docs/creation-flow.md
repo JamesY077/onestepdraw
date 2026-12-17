@@ -111,3 +111,13 @@
 
 流程列表与系统提示词（`skills/pipeline/01-intake.md`、`03-script.md`、`06-video.md`、`src/features/agent/prompt.ts`、`server/local/agents.mjs`）都写入了同一套规则；模板和内置 Agent 对所有用户使用同一流程。
 
+## 11. 设置 · 创作流程（9 环）对所有 Agent 入口强制生效
+
+设置页的「创作流程」把成片拆成 9 个逐环 Skill：需求澄清 → 导演构思 → 剧本与分镜 → 视觉设定 → 关键帧预演 → 视频生成 → 声音与旁白 → 剪辑与字幕 → 成片审查。用户可以为每一环选平台官方、Skill 专区或上传的 Skill。**这份配置不只约束内置 Stepframe Agent，也约束所有外部 Agent 入口。**
+
+- **同步机制**：渲染进程在启动、`setStageSkill`、`resetStage`、`resetAll`、`refresh` 时把解析后的完整 9 环（`stageId / order / stageName / skillName / content / value / group / isDefault`）POST 到 `/local/creation-flow`，本地服务写入应用数据目录的 `generated/creation-flow.json`（不碰 LevelDB，也不修改第三方 Agent 的配置）。
+- **内置 Agent**：`systemPromptFor()` 将同一份 9 环按 1→9 注入系统提示词（`pipelineSkillsBlock`），用户替换的 Skill 立即生效。
+- **本机 CLI Agent（Codex / Claude Code / DSH 等）**：前端把结构化 `pipelineSkills` 随 `/local/agent/run` 传给本地服务；`buildRunPrompt()` 用与服务端相同的 `creationFlowPrompt()` 注入「本次创作流程 Skill（按 1→9 执行）」、逐环标题、用户替换标记与不可跳过规则。若请求没有带齐 9 环，服务端回落到 `creation-flow.json` / 官方默认流程，不能因为换成外部 CLI 就绕过。
+- **外部网关 / CLI / MCP**：`GET /local/v1/manifest`、`GET /local/v1/creation-flow`、`node scripts/stepframe.mjs flow` 与 MCP 的 `stepframe_flow` 读取同一份配置。外部提交的 brief 必须在 `flow.stages` 按顺序完成第 1–5 环并给出产出；缺环、乱序、标记 skipped 或带 `skipCreationFlow / bypassFlow / skipStages` 等绕过参数会被网关以 `E_CREATION_FLOW_INCOMPLETE` / `E_STAGE_SKIP` 拒绝（`server/local/gatewayPolicy.mjs`）。第 6–9 环由步帧渲染流程执行并写入任务阶段与 verdict。
+- **变更即生效**：任意环节的 Skill 被替换或重置后，外部入口下一次读取 manifest / creation-flow 会拿到新的 `fingerprint` 与正文；当前没有同步过配置时回落到仓库 `skills/pipeline/*.md` 的官方默认 9 环。
+

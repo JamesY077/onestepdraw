@@ -13,6 +13,11 @@ import path from 'node:path'
 import { normalizeStoryboard, splitWordsWithTiming } from '../../pipeline/core/storyboard.mjs'
 import { buildEdl } from '../../pipeline/core/edl.mjs'
 import { cuesToSrt } from '../../pipeline/core/media.mjs'
+import {
+  CREATION_FLOW_PREPRODUCTION_IDS,
+  CREATION_FLOW_STAGE_DEFINITIONS,
+  CREATION_FLOW_VERSION,
+} from './creationFlow.mjs'
 
 export const FILM_POLICY_VERSION = 'stepframe-film/v1'
 
@@ -39,10 +44,18 @@ export const FILM_RULES = [
     why: '创作顺序固定为「文案 → 配音 → 动画」，镜头时长由真实旁白决定。',
   },
   {
+    id: 'creation-flow-required',
+    code: 'E_CREATION_FLOW_INCOMPLETE',
+    rule:
+      '必须先按「设置 · 创作流程」的 9 环顺序完成第 1–5 环（需求澄清、导演构思、剧本与分镜、视觉设定、关键帧预演），并在 brief.flow.stages 按顺序提交每环产出。',
+    why: '设置页的创作流程对内置 Agent、本机 CLI Agent、外部网关、CLI 与 MCP 同样生效，外部 Agent 不能绕过前置阶段直接提交分镜或出片。',
+  },
+  {
     id: 'no-stage-skip',
     code: 'E_STAGE_SKIP',
-    rule: '不允许跳过转写/审查阶段，也不接受 skipTranscript / skipReview 之类的参数。',
-    why: '逐字高亮与切点必须有真实时间依据，成片审查是交付的一部分。',
+    rule:
+      '不允许跳过或绕开创作流程任一环，也不接受 skipTranscript / skipReview / skipStages / skipCreationFlow / bypassFlow 之类的参数；外部只能提交第 1–5 环完成进度，第 6–9 环由步帧渲染执行。',
+    why: '逐字高亮、切点、成片审查与设置页的 9 环创作流程都是交付的一部分；缺环、乱序或标记 skipped 的 brief 会被直接拒绝。',
   },
   {
     id: 'no-model-swap',
@@ -124,6 +137,215 @@ function resolveVoiceMode(input, narration, audio) {
   return 'none'
 }
 
+const FLOW_DONE_STATUSES = new Set(['done', 'completed', 'complete', 'passed', 'confirmed', 'finished'])
+const FLOW_SKIP_STATUSES = new Set(['skip', 'skipped', 'omitted', 'bypass', 'bypassed', 'ignored'])
+const FLOW_SKIP_KEYS = [
+  'skipTranscript',
+  'skipReview',
+  'skipStages',
+  'skipCreationFlow',
+  'skipPipeline',
+  'skipFlow',
+  'bypassFlow',
+  'bypassPipeline',
+  'bypassCreationFlow',
+  'ignorePipeline',
+  'ignoreCreationFlow',
+  'directRender',
+  'fastTrack',
+]
+
+function configuredFlowStages(options) {
+  const stages = Array.isArray(options?.creationFlow?.stages) ? options.creationFlow.stages : null
+  if (stages && stages.length) {
+    return [...stages]
+      .map((stage, index) => ({
+        stageId: String(stage.stageId || stage.id || '').trim(),
+        order: Number(stage.order) || index + 1,
+        name: String(stage.name || stage.stageName || stage.stageId || `第 ${index + 1} 环`),
+        skillName: String(stage.skillName || stage.name || ''),
+      }))
+      .filter((stage) => stage.stageId)
+      .sort((a, b) => a.order - b.order)
+  }
+  return CREATION_FLOW_STAGE_DEFINITIONS.map((stage) => ({
+    stageId: stage.id,
+    order: stage.order,
+    name: stage.name,
+    skillName: stage.name,
+  }))
+}
+
+function flowOutputText(value) {
+  if (value === undefined || value === null) return ''
+  if (typeof value === 'string') return value.trim()
+  if (Array.isArray(value)) return value.map(flowOutputText).filter(Boolean).join('\n')
+  if (typeof value === 'object') {
+    try {
+      return Object.keys(value).length ? JSON.stringify(value) : ''
+    } catch {
+      return ''
+    }
+  }
+  return String(value).trim()
+}
+
+/**
+ * 校验「设置 · 创作流程」在第 1–5 环的前置进度。
+ * 兼容 flow.stages 为有序字符串数组或 { id/stageId, status, output } 对象数组。
+ */
+function validateCreationFlowProgress(brief, options, violations) {
+  const configured = configuredFlowStages(options)
+  const byOrder = new Map(configured.map((stage) => [stage.order, stage]))
+  const configuredById = new Map(configured.map((stage) => [stage.stageId, stage]))
+  const preproduction = configured.filter((stage) => CREATION_FLOW_PREPRODUCTION_IDS.includes(stage.stageId))
+  const flowValue = brief.flow ?? brief.creationFlow ?? brief.pipelineFlow
+  const flowInput = Array.isArray(flowValue) ? { stages: flowValue } : flowValue
+  const rawList = Array.isArray(flowInput?.stages)
+    ? flowInput.stages
+    : Array.isArray(flowInput?.completedStages)
+      ? flowInput.completedStages
+      : Array.isArray(flowInput?.steps)
+        ? flowInput.steps
+        : null
+
+  if (flowValue && typeof flowInput === 'object' && (flowInput.skip || flowInput.skipStages || flowInput.bypass)) {
+    violations.push(
+      violation(
+        'E_STAGE_SKIP',
+        'flow',
+        '不允许在 flow 里声明跳过创作流程。',
+        '删掉 skip / skipStages / bypass；按设置页 9 环顺序完成第 1–5 环后提交 flow.stages。',
+      ),
+    )
+  }
+
+  if (!rawList) {
+    const names = preproduction.map((stage) => `${stage.order}. ${stage.name}（${stage.skillName}）`).join(' → ')
+    violations.push(
+      violation(
+        'E_CREATION_FLOW_INCOMPLETE',
+        'flow.stages',
+        '缺少设置页创作流程的逐环进度：外部 Agent 不能跳过前置阶段直接提交分镜。',
+        `先按设置页创作流程依次完成第 1–5 环：${names}；在 brief.flow.stages 按相同顺序提交 [{ id, status:"done", output:"该环产物" }]。`,
+      ),
+    )
+    return null
+  }
+
+  const startCount = violations.length
+  const progress = new Map()
+  const seen = new Set()
+  let lastOrder = 0
+  rawList.forEach((entry, index) => {
+    const field = `flow.stages[${index}]`
+    const rawId = typeof entry === 'string' ? entry : entry?.id ?? entry?.stageId
+    const stageId = nowText(rawId)
+    const stage = configuredById.get(stageId)
+    if (!stage) {
+      violations.push(
+        violation(
+          'E_CREATION_FLOW_INCOMPLETE',
+          field,
+          `未知的创作流程环节：${stageId || '（空）'}。`,
+          `只使用当前设置流程的环节 id：${configured.map((item) => item.stageId).join(' / ')}。`,
+        ),
+      )
+      return
+    }
+    if (seen.has(stageId)) {
+      violations.push(
+        violation('E_STAGE_SKIP', `${field}.id`, `创作流程环节重复：${stageId}。`, '每个环节只提交一次，按 1→9 顺序排列。'),
+      )
+      return
+    }
+    seen.add(stageId)
+    if (stage.order <= lastOrder) {
+      const previous = byOrder.get(lastOrder)
+      violations.push(
+        violation(
+          'E_STAGE_SKIP',
+          field,
+          `创作流程顺序错误：${stage.name} 不能排在 ${previous?.name || '前置环节'} 之前或之后重复执行。`,
+          `按设置页流程顺序提交：${configured.map((item) => item.stageId).join(' → ')}。`,
+        ),
+      )
+    }
+    lastOrder = Math.max(lastOrder, stage.order)
+
+    const rawStatus = typeof entry === 'string'
+      ? 'done'
+      : nowText(entry?.status ?? entry?.state).toLowerCase() || 'done'
+    if (FLOW_SKIP_STATUSES.has(rawStatus)) {
+      violations.push(
+        violation(
+          'E_STAGE_SKIP',
+          `${field}.status`,
+          `第 ${stage.order} 环「${stage.name}」被标记为跳过，步帧不接受跳步。`,
+          `按设置页 Skill「${stage.skillName}」完成该环，把 status 改为 done 并写入 output。`,
+        ),
+      )
+    }
+    const output = typeof entry === 'string'
+      ? ''
+      : flowOutputText(
+          entry?.output ?? entry?.deliverable ?? entry?.summary ?? entry?.result ?? entry?.content ?? entry?.artifact ?? entry?.artifacts,
+        )
+    progress.set(stageId, { stage, rawStatus, output, done: FLOW_DONE_STATUSES.has(rawStatus) })
+  })
+
+  preproduction.forEach((stage) => {
+    const entry = progress.get(stage.stageId)
+    const field = `flow.stages.${stage.stageId}`
+    if (!entry) {
+      violations.push(
+        violation(
+          'E_CREATION_FLOW_INCOMPLETE',
+          field,
+          `未完成第 ${stage.order} 环「${stage.name}」（当前 Skill：${stage.skillName}）。`,
+          `先执行该环 Skill 并提交 { id:"${stage.stageId}", status:"done", output:"${stage.name}产物" }；不能跳过前置环节。`,
+        ),
+      )
+      return
+    }
+    if (!entry.done && !FLOW_SKIP_STATUSES.has(entry.rawStatus)) {
+      violations.push(
+        violation(
+          'E_CREATION_FLOW_INCOMPLETE',
+          `${field}.status`,
+          `第 ${stage.order} 环「${stage.name}」尚未完成（当前状态：${entry.rawStatus || '未知'}）。`,
+          `完成该环 Skill「${stage.skillName}」并把 status 改为 done。`,
+        ),
+      )
+    }
+    if (!entry.output && !FLOW_SKIP_STATUSES.has(entry.rawStatus)) {
+      violations.push(
+        violation(
+          'E_CREATION_FLOW_INCOMPLETE',
+          `${field}.output`,
+          `第 ${stage.order} 环「${stage.name}」缺少产出。`,
+          `在 output 写入该环产物（${stage.name}）；不能只写环节名跳过内容。`,
+        ),
+      )
+    }
+  })
+
+  if (violations.length > startCount) return null
+  return {
+    policy: CREATION_FLOW_VERSION,
+    version: CREATION_FLOW_VERSION,
+    fingerprint: options?.creationFlow?.fingerprint || '',
+    source: options?.creationFlow?.source || 'default',
+    stages: configured.map((stage) => ({
+      stageId: stage.stageId,
+      order: stage.order,
+      name: stage.name,
+      skillName: stage.skillName,
+      status: CREATION_FLOW_PREPRODUCTION_IDS.includes(stage.stageId) ? 'done' : 'platform',
+    })),
+  }
+}
+
 /**
  * 规范校验 + 归一化。
  *
@@ -162,13 +384,15 @@ export function normalizeBrief(input, options = {}) {
       )
     }
   }
-  for (const key of ['skipTranscript', 'skipReview', 'skipStages']) {
+  for (const key of FLOW_SKIP_KEYS) {
     if (brief[key]) {
       violations.push(
         violation(
           'E_STAGE_SKIP',
           key,
-          '不允许跳过转写与成片审查阶段。',
+          key === 'skipTranscript' || key === 'skipReview'
+            ? '不允许跳过转写与成片审查阶段。'
+            : '不允许跳过设置页创作流程的阶段或绕过流程门禁。',
           '删掉该参数；没有音轨时平台会自动降级并写进 verdict，而不是静默跳过。',
         ),
       )
@@ -351,6 +575,8 @@ export function normalizeBrief(input, options = {}) {
     })
   })
 
+  const creationFlow = validateCreationFlowProgress(brief, options, violations)
+
   if (total > MAX_TOTAL_SECONDS) {
     violations.push(
       violation(
@@ -450,6 +676,7 @@ export function normalizeBrief(input, options = {}) {
     captions: brief.captions !== false,
     intro: brief.intro !== false,
     language: nowText(brief.language) || 'auto',
+    creationFlow,
     shots,
   }
 

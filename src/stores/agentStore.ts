@@ -617,6 +617,7 @@ export const useAgentStore = defineStore('agent', () => {
     const pipelineSkills = usePipelineStore().promptStages.map((stage) => ({
       stageId: stage.stageId,
       stageName: stage.stageName,
+      stageOrder: stage.stageOrder,
       skillName: stage.name,
       content: stage.content,
       group: stage.group,
@@ -3849,14 +3850,20 @@ export const useAgentStore = defineStore('agent', () => {
     const uploadSkillsText = useSkillStore()
       .activeSkills.map((skill, index) => `### ${index + 1}. ${skill.name}\n${skill.content}`)
       .join('\n\n')
-    const pipelineSkillsText = conversation.mode === 'create'
-      ? usePipelineStore().promptStages
-          .map((stage, index) =>
-            `### ${index + 1}. ${stage.stageName} · ${stage.name}${stage.isDefault ? '' : '（用户替换）'}\n${stage.content}`,
-          )
-          .join('\n\n')
-      : ''
-    const skillsText = [uploadSkillsText, pipelineSkillsText].filter(Boolean).join('\n\n')
+    // 创作流程以结构化阶段单独传给本地服务：必须保留逐环标题、顺序与"不得跳过"约束，
+    // 不能和普通上传 Skill 平铺在一起被降级成「已启用 Skill」。
+    const pipelineSkills = conversation.mode === 'create'
+      ? usePipelineStore().promptStages.map((stage) => ({
+          stageId: stage.stageId,
+          stageName: stage.stageName,
+          stageOrder: stage.stageOrder,
+          skillName: stage.name,
+          content: stage.content,
+          group: stage.group,
+          isDefault: stage.isDefault,
+        }))
+      : []
+    const skillsText = uploadSkillsText
 
     const selectedMotionOrAnimation = selectedRoute === 'motion' || selectedRoute === 'animation'
     const requestedAigcConversion =
@@ -3941,6 +3948,7 @@ export const useAgentStore = defineStore('agent', () => {
             describeProduction(conversation.production),
           ].filter(Boolean).join('\n\n'),
           skills: skillsText,
+          pipelineSkills,
           custom:
             engine.id === CUSTOM_ENGINE_ID
               ? { name: localAgentStore.custom.name, command: localAgentStore.custom.command }

@@ -94,6 +94,7 @@ src/components/agent/AgentRunTrace.vue
 - **跨模式交互**：动画模式下选中动画片段却要求改用 AIGC 时，提示用户先切换到「AIGC 模式」；AIGC 模式下选中动画片段但未明确要求 AIGC 时，提示切换到「动画模式」改源码。只有 AIGC 模式下明确要求把选中动画片段改用 AIGC 重新生成时，宿主才直接进入 AIGC 视频模型链路（MiniMax H3），成功后原位替换、保留原时长并清除 `motionId`，同步分镜/制作单镜头引擎。
 - **显式引擎路由**：单镜点名只覆盖该镜，其他镜头保持当前模式或历史分镜引擎；被指定动画的镜头不得被 AIGC 视频生成替代。
 - **引擎只决定默认路径**：两种创作模式共享工具但按当前模式排序；用户没有明确指定引擎时，AIGC 模式优先 AIGC 链路，动画模式优先动画链路。规则同时写入系统提示词、本机 Agent 提示词与设置页「创作流程」的官方 Skill，所有用户默认使用同一流程。
+- **本机 CLI Agent 同样遵循设置页创作流程**：`/local/agent/run` 接收结构化 `pipelineSkills` 时由 `buildRunPrompt()` 注入完整 9 环 Skill、执行顺序与「不得跳过前置环节」规则；未带齐 9 环时使用本地服务同步的 `creation-flow.json` / 官方默认流程。外部 CLI 不能再被当作普通「已启用 Skill」绕过流程。
 
 结构化 `AgentCreativeHandoff` 持久化在 assistant 消息中，界面显示「是否切换到创作模式继续任务？」：
 

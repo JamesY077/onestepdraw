@@ -10,8 +10,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { creationFlowPrompt, normalizeCreationFlowStages, readCreationFlow } from './creationFlow.mjs'
 
 const isWindows = process.platform === 'win32'
+const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 const PRESETS = [
   {
@@ -343,9 +346,27 @@ export function buildRunPrompt({
   creativeEngine = 'aigc',
   projectSummary = '',
   skills = '',
+  pipelineStages = null,
+  creationFlow = null,
   knowledge = null,
 }) {
   const activeSkills = typeof skills === 'string' ? skills.trim().slice(0, 20000) : ''
+  // 本机 CLI Agent 与内置 Agent / 外部 Agent 共用设置页创作流程：始终注入完整 9 环，
+  // 不能因为使用外部 CLI 就把它降级成普通「已启用 Skill」。
+  let resolvedFlow = creationFlow && Array.isArray(creationFlow.stages) ? creationFlow : null
+  if (!resolvedFlow && Array.isArray(pipelineStages) && pipelineStages.length) {
+    const stages = normalizeCreationFlowStages(pipelineStages, rootDir || MODULE_ROOT)
+    if (stages) {
+      resolvedFlow = {
+        policy: 'stepframe-pipeline/v1',
+        stages,
+      }
+    }
+  }
+  if (!resolvedFlow) {
+    resolvedFlow = readCreationFlow({ rootDir: rootDir || MODULE_ROOT })
+  }
+  const pipelineFlowBlock = mode === 'create' ? creationFlowPrompt(resolvedFlow) : ''
   const videoScriptProtocol =
     mode === 'create' && creativeEngine === 'aigc'
       ? readSkillBody(rootDir, 'skills/video-script/SKILL.md')
@@ -535,6 +556,7 @@ export function buildRunPrompt({
     ...workPrinciples,
     '- 只修改与当前任务相关的文件，不要执行删除类命令，不要提交 git。',
     '- 用中文回答，先说结果，再简要说明改了什么。',
+    ...(pipelineFlowBlock ? [pipelineFlowBlock] : []),
     ...(activeSkills
       ? [
           '',

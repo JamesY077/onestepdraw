@@ -6,6 +6,8 @@
 
 步帧原来只能被自己界面里的对话驱动。这层网关做的事只有一件：**让别的超级 Agent 把「出片」当成一个工具调用，但执行仍然走步帧自己的流程。**
 
+> **所有 Agent 入口共用「设置 · 创作流程」**：无论用内置 Stepframe Agent、本机选择的 Codex / Claude Code 等 CLI Agent，还是通过外部网关 / CLI / MCP 接入的 Agent，都必须按用户在设置页选定的 9 环创作流程（需求澄清 → 导演构思 → 剧本与分镜 → 视觉设定 → 关键帧预演 → 视频生成 → 声音与旁白 → 剪辑与字幕 → 成片审查）逐环执行。设置页每次修改都会把逐环 Skill 同步到本地服务的 `creation-flow.json`；外部 Agent 不能因为没走内置 Agent 就跳过或替换流程阶段。
+
 分工是明确的：
 
 | 谁 | 负责 |
@@ -24,12 +26,14 @@ TOKEN=$(cat ~/Library/Application\ Support/Stepframe/data/generated/gateway/toke
 BASE=http://127.0.0.1:41739
 
 curl -s $BASE/local/v1/manifest -H "Authorization: Bearer $TOKEN"
+curl -s $BASE/local/v1/creation-flow -H "Authorization: Bearer $TOKEN"   # 当前设置页 9 环 Skill 与顺序
 ```
 
 ### CLI（Codex 这类只会用 shell 的 Agent）
 
 ```bash
 node scripts/stepframe.mjs manifest
+node scripts/stepframe.mjs flow
 node scripts/stepframe.mjs validate --brief brief.json
 node scripts/stepframe.mjs plan   --brief brief.json
 node scripts/stepframe.mjs render --brief brief.json --wait 900
@@ -56,7 +60,7 @@ node scripts/stepframe.mjs render --brief brief.json --wait 900
 }
 ```
 
-工具：`stepframe_guide`、`stepframe_validate`、`stepframe_plan`、`stepframe_render`、`stepframe_status`、`stepframe_cancel`、`stepframe_templates`、`stepframe_motions`、`stepframe_voice`。
+工具：`stepframe_guide`、`stepframe_flow`、`stepframe_validate`、`stepframe_plan`、`stepframe_render`、`stepframe_status`、`stepframe_cancel`、`stepframe_templates`、`stepframe_motions`、`stepframe_voice`。
 
 MCP 只是协议适配，真正执行仍在 `/local/v1`，所以 UI、内部 Agent、外部 Agent 用的是同一套流水线与同一条规范。
 
@@ -78,15 +82,29 @@ MCP 只是协议适配，真正执行仍在 `/local/v1`，所以 UI、内部 Age
 ## 4. 固定流程：外部 Agent 必须跟着走
 
 ```
-validate → plan（预演，不花钱） → render（文案 → 配音 → 动画 → 审查） → verdict
+读取设置页 9 环创作流程（creation-flow / flow）
+  → 按 1→9 逐环执行第 1–5 环并提交 flow.stages 产出
+  → validate
+  → plan（预演，不花钱）
+  → render（第 6–9 环：视频生成 → 声音与旁白 → 剪辑与字幕 → 成片审查）
+  → verdict
 ```
+
+### 设置页 9 环创作流程（硬门槛）
+
+- `GET /local/v1/creation-flow`（CLI `flow` / MCP `stepframe_flow`）返回当前配置：每环 `stageId / order / name / skillName / content / isDefault / group`、整体 `fingerprint` 与 `source`。设置页替换某个环节的 Skill 后，下一次读取即生效。
+- 外部 Agent 必须在 `brief.flow.stages` 按顺序提交第 1–5 环（`intake` 需求澄清、`director` 导演构思、`script` 剧本与分镜、`lookbook` 视觉设定、`keyframes` 关键帧预演），每环 `status: "done"` 且 `output` 有真实产出。缺少、乱序、重复、`status: "skipped"` 或空产出分别返回 `E_CREATION_FLOW_INCOMPLETE` / `E_STAGE_SKIP`，并指明当前设置页该环选中的 Skill。
+- 第 6–9 环（`video` 视频生成、`audio` 声音与旁白、`edit` 剪辑与字幕、`review` 成片审查）由步帧渲染流程执行并写入任务阶段与 verdict，外部不得关闭、替代或跳过。
+- 不接受任何绕过参数：`skipTranscript` / `skipReview` / `skipStages` / `skipCreationFlow` / `skipPipeline` / `skipFlow` / `bypassFlow` / `bypassPipeline` / `bypassCreationFlow` / `ignorePipeline` / `ignoreCreationFlow` / `directRender` / `fastTrack`，以及 `flow.skip` / `flow.skipStages` / `flow.bypass`，一律返回 `E_STAGE_SKIP`。
+- 外部 Agent 可以先在自己的环境里执行第 1–5 环，但必须按当前设置页的逐环 Skill 完成并把每环产物写进 `flow.stages`；不能只写环节名或直接交分镜/直接渲染。
 
 ### 硬规则（manifest 的 `rules`，错误码一一对应）
 
 | 规则 | 错误码 | 说明 |
 | --- | --- | --- |
 | 文案优先 | `E_NARRATION_MISSING` | 需要旁白时每镜都要 `narration`；不想要旁白就 `voice.mode=none` 并给 `caption` |
-| 不许跳阶段 | `E_STAGE_SKIP` | 拒绝 `skipTranscript` / `skipReview` 等参数 |
+| 流程不可跳过 | `E_CREATION_FLOW_INCOMPLETE` | 缺少第 1–5 环进度、环节未完成或缺少产出 |
+| 不许跳阶段 | `E_STAGE_SKIP` | 拒绝乱序/重复/标记 skipped、跳过转写/审查，以及任何绕过创作流程的参数 |
 | 不许换模型/量化 | `E_MODEL_OVERRIDE` | 拒绝 `model` / `quantize` / `precision` / `backend` |
 | 模板必须真实存在 | `E_TEMPLATE_UNKNOWN` | 先 `GET /local/v1/templates` 检索 |
 | 动效工程必须真实存在 | `E_MOTION_UNKNOWN` | 先 `GET /local/v1/motions` 检索 |
@@ -101,6 +119,15 @@ validate → plan（预演，不花钱） → render（文案 → 配音 → 动
 ```jsonc
 {
   "title": "…",                    // ≤80 字
+  "flow": {                        // 必填：设置页创作流程第 1–5 环进度，顺序不可乱
+    "stages": [
+      { "id": "intake", "status": "done", "output": "创作简报：…" },
+      { "id": "director", "status": "done", "output": "导演阐述：…" },
+      { "id": "script", "status": "done", "output": "逐镜分镜脚本：…" },
+      { "id": "lookbook", "status": "done", "output": "视觉设定：…" },
+      { "id": "keyframes", "status": "done", "output": "关键帧预演：…" }
+    ]
+  },
   "aspectRatio": "16:9",           // 16:9 / 9:16 / 1:1
   "resolution": "2K",              // 1080P / 2K / 4K（768P 仅预览）
   "fps": 60,
@@ -135,7 +162,10 @@ validate → plan（预演，不花钱） → render（文案 → 配音 → 动
 ## 6. 生命周期与产物
 
 ```bash
-# 1. 校验（不花钱）
+# 0. 先读设置页创作流程（9 环 Skill 与顺序）
+curl -s $BASE/local/v1/creation-flow -H "Authorization: Bearer $TOKEN"
+
+# 1. 校验（不花钱；同时校验第 1–5 环 flow.stages）
 curl -s $BASE/local/v1/validate -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d @brief.json
 
@@ -216,6 +246,8 @@ curl -s "$BASE/local/v1/knowledge/read" -H "Authorization: Bearer $TOKEN" \
 | `E_UNAUTHORIZED` | 401 | 读 token 文件或 `ONESTEP_GATEWAY_TOKEN` |
 | `E_ORIGIN_REJECTED` | 403 | 只从本机调用 |
 | `E_POLICY` | 422 | 看 `violations[].fix` |
+| `E_CREATION_FLOW_INCOMPLETE` | 422 | 按 `fix` 补齐设置页第 1–5 环的 `flow.stages` |
+| `E_STAGE_SKIP` | 422 | 删掉跳过/绕过参数，按流程顺序重提 |
 | `E_*_INVALID` / `E_*_MISSING` | 422 | 按 `field` 与 `fix` 直接改 brief |
 | `E_VOICE_KEY_MISSING` | 422 | 加 `X-Stepframe-Api-Key`，或改 `voice.mode=given` |
 | `E_RENDER_FAILED` | 200（任务失败） | `error.fix` 里有失败阶段；修好输入重试 |
@@ -226,14 +258,15 @@ curl -s "$BASE/local/v1/knowledge/read" -H "Authorization: Bearer $TOKEN" \
 
 ```text
 你在调用步帧出片。规则：
-1. 先 GET /local/v1/manifest（或 MCP 的 stepframe_guide）读规范，再 POST /local/v1/validate。
-2. violations[].fix 说怎么改就怎么改；不要自己猜参数，不要绕过。
-3. 每镜都要 narration；不想配音就 voice.mode=none 并给 caption。
-4. 不要传 model / quantize / skipReview；分辨率用 2K 或 4K。
-5. 先 /local/v1/plans 预演，确认 storyboard/EDL 后再 /local/v1/films。
-6. 重试必须复用 Idempotency-Key；要停就 /local/v1/jobs/{id}/cancel。
-7. 拿到结果读 verdict：visual 不通过或 degradedStages 非空时，如实告诉用户。
-8. 写旁白/文案前可 POST /local/v1/knowledge/search 取证；只引用真实返回的内容，
+1. 先 GET /local/v1/creation-flow（或 MCP 的 stepframe_flow / CLI 的 flow）读取「设置 · 创作流程」当前 9 环 Skill 与顺序。
+2. 必须按 1→9 逐环执行，不能跳过、合并或绕过：先完成第 1–5 环（需求澄清 → 导演构思 → 剧本与分镜 → 视觉设定 → 关键帧预演），把每环真实产出按顺序写进 brief.flow.stages；第 6–9 环由步帧渲染执行。
+3. 再 GET /local/v1/manifest（或 stepframe_guide）读规范，POST /local/v1/validate；violations[].fix 说怎么改就怎么改。
+4. 每镜都要 narration；不想配音就 voice.mode=none 并给 caption。
+5. 不要传 model / quantize / skipReview / skipCreationFlow / bypassFlow 等绕过参数；分辨率用 2K 或 4K。
+6. 先 /local/v1/plans 预演，确认 storyboard/EDL 后再 /local/v1/films。
+7. 重试必须复用 Idempotency-Key；要停就 /local/v1/jobs/{id}/cancel。
+8. 拿到结果读 verdict：visual 不通过或 degradedStages 非空时，如实告诉用户。
+9. 写旁白/文案前可 POST /local/v1/knowledge/search 取证；只引用真实返回的内容，
    来源写条目标题；没查到就说没查到，不要编。
 ```
 
@@ -248,7 +281,8 @@ Codex 可以在仓库根放一份 `AGENTS.md` 引用这段；dsh 之类的编排
 - 规范拦截：模型覆盖、跳阶段、8K、120fps、缺旁白、缺字幕、缺素材、重复镜号、未知模板；
 - 预演产物可下载、SRT 时间正确、幂等重放、dryRun 语义、取消语义、未知任务 404；
 - CLI 输出可解析 JSON、校验失败返回非 0；
-- MCP `initialize` / `tools/list` / `tools/call` 握手与 `stepframe_guide` 实调。
+- MCP `initialize` / `tools/list` / `tools/call` 握手与 `stepframe_guide` / `stepframe_flow` 实调；
+- 设置页 9 环创作流程同步（`/local/creation-flow` → `/local/v1/creation-flow` / manifest / CLI / MCP），用户替换 Skill 立即生效，缺环/乱序/跳过/绕过参数被拒绝。
 
 知识库另有 `npm run test:knowledge`（本地 mock 的 ima 服务，不访问真实账号）：
 凭证解析、状态探测、列库、跨库检索、读笔记/网页/PDF、超限与文件夹、参数校验、

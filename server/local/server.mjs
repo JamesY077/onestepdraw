@@ -21,6 +21,11 @@ import { exec } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { buildCustomAgent, buildRunPrompt, detectAgents, getInstalledAgent, runAgent } from './agents.mjs'
 import { createGatewayService } from './gateway.mjs'
+import {
+  CREATION_FLOW_STAGE_DEFINITIONS,
+  readCreationFlow,
+  writeCreationFlow,
+} from './creationFlow.mjs'
 import { createKnowledgeService, describeKnowledge } from './knowledge.mjs'
 import { createMotionService } from './motion.mjs'
 import { createPipelineService, transcribeAudioFile } from './pipeline.mjs'
@@ -343,6 +348,48 @@ async function handleTranscribe(req, res) {
   }
 }
 
+/** 设置页「创作流程」同步：读写应用自己的 creation-flow.json，供所有 Agent 入口读取。 */
+async function handleCreationFlowRoute(req, res) {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
+  if (origin) {
+    try {
+      const hostname = new URL(origin).hostname
+      if (!['127.0.0.1', 'localhost', '::1'].includes(hostname)) {
+        sendJson(res, 403, { ok: false, error: { message: '拒绝来自其他站点的创作流程写入。' } })
+        return
+      }
+    } catch {
+      sendJson(res, 403, { ok: false, error: { message: 'Origin 不合法。' } })
+      return
+    }
+  }
+  if (req.method === 'GET') {
+    const flow = readCreationFlow({ rootDir, dataDir })
+    sendJson(res, 200, { ok: true, ...flow })
+    return
+  }
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { ok: false, error: { message: '只支持 GET / POST。' } })
+    return
+  }
+  let body
+  try {
+    body = await readJsonBody(req, 500_000)
+  } catch (error) {
+    sendJson(res, 400, { ok: false, error: { message: error?.message || '请求解析失败。' } })
+    return
+  }
+  try {
+    const flow = writeCreationFlow({ rootDir, dataDir, payload: body })
+    sendJson(res, 200, { ok: true, creationFlow: flow })
+  } catch (error) {
+    sendJson(res, 400, {
+      ok: false,
+      error: { code: error?.code || 'E_CREATION_FLOW_INVALID', message: String(error?.message || error) },
+    })
+  }
+}
+
 async function handleAgentRun(req, res) {
   const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
   if (origin) {
@@ -386,6 +433,17 @@ async function handleAgentRun(req, res) {
   const projectSummary =
     typeof body?.projectSummary === 'string' ? body.projectSummary.slice(0, 6000) : ''
   const skills = typeof body?.skills === 'string' ? body.skills.slice(0, 20000) : ''
+  // 创作流程以设置页同步到本地服务的 9 环配置为权威；前端也会带同一份结构化阶段。
+  // 只有 9 个环节齐全的客户端配置才被采用，否则一律回落到本地服务配置，避免绕过/缺环。
+  const serverFlow = readCreationFlow({ rootDir, dataDir })
+  const requestedStages = Array.isArray(body?.pipelineSkills) ? body.pipelineSkills : []
+  const knownStageIds = new Set(CREATION_FLOW_STAGE_DEFINITIONS.map((stage) => stage.id))
+  const requestedIds = new Set(
+    requestedStages
+      .map((stage) => String(stage?.stageId || stage?.id || '').trim())
+      .filter((id) => knownStageIds.has(id)),
+  )
+  const pipelineStages = requestedIds.size === knownStageIds.size ? requestedStages : serverFlow.stages
 
   if (!agentId) {
     sendJson(res, 400, { error: { message: '缺少 agentId。' } })
@@ -424,6 +482,7 @@ async function handleAgentRun(req, res) {
     creativeEngine,
     projectSummary,
     skills,
+    pipelineStages,
     knowledge: describeKnowledge({ dataDir }),
   })
 
@@ -570,6 +629,13 @@ const gatewayService = createGatewayService({
 })
 
 const server = http.createServer((req, res) => {
+  if ((req.url || '') === '/local/creation-flow' || (req.url || '').startsWith('/local/creation-flow?')) {
+    void handleCreationFlowRoute(req, res).catch((error) => {
+      sendJson(res, 500, { ok: false, error: { message: String(error?.message || error) } })
+    })
+    return
+  }
+
   if ((req.url || '').startsWith('/local/v1/')) {
     void gatewayService.handle(req, res).catch((error) => {
       sendJson(res, 500, { ok: false, error: { code: 'E_INTERNAL', message: String(error?.message || error) } })

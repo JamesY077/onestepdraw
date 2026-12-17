@@ -26,6 +26,7 @@ export interface AgentPromptSkill {
 export interface AgentPipelineSkill {
   stageId: string
   stageName: string
+  stageOrder?: number
   skillName: string
   content: string
   group?: string
@@ -179,22 +180,36 @@ ${summary}
 清单里有「选中元素」时，每条意见只作用于它绑定的元素：按「所属镜头 + 所属模块 + selector + data-hf-id」定位，同名元素用镜头/模块区分，禁止按文案全局替换，也不要给未选中的元素加动画或改素材。`
 }
 
+const PIPELINE_STAGE_ORDER: Record<string, number> = {
+  intake: 1,
+  director: 2,
+  script: 3,
+  lookbook: 4,
+  keyframes: 5,
+  video: 6,
+  audio: 7,
+  edit: 8,
+  review: 9,
+}
+
 function pipelineSkillsBlock(stages?: AgentPipelineSkill[]): string {
   const list = (stages || []).filter((stage) => stage?.content?.trim())
   if (!list.length) return ''
+  const orderOf = (stage: AgentPipelineSkill) => stage.stageOrder ?? PIPELINE_STAGE_ORDER[stage.stageId] ?? 99
   const body = [...list]
-    .sort((a, b) => a.stageId.localeCompare(b.stageId))
-    .map((stage, index) =>
-      `### ${index + 1}. ${stage.stageName} · ${stage.skillName}${stage.isDefault ? '' : '（用户替换）'}\n${stage.content.trim()}`,
-    )
+    .sort((a, b) => orderOf(a) - orderOf(b))
+    .map((stage) => {
+      const order = orderOf(stage)
+      return `### ${order === 99 ? '' : `${order}. `}${stage.stageName} · ${stage.skillName}${stage.isDefault ? '' : '（用户替换）'}\n${stage.content.trim()}`
+    })
     .join('\n\n')
   return `
 
 ## 本次创作流程 Skill（设置页逐环选定，按 1→${list.length} 执行）
-下面每一环对应用户在「设置 · 创作流程」里确认的 Skill。按环节顺序推进；前一轮的输出就是下一轮的输入。用户替换过的环节，以替换后的规范为准；与通用偏好冲突时以这里的阶段 Skill 为准，与用户当轮明确要求冲突时以用户为准。
-- 不要跳过前置环节直接生成：需求澄清与导演构思没完成，不写分镜；分镜没确认，不启动付费生成。
-- 每一环只交付该环的产物（简报 / 导演阐述 / 分镜 / 设定 / 关键帧 / 单镜 / 声音方案 / 时间轴 / 审查报告），不要把后一环节的工作塞进前一环。
-- 用户说「直接做 / 按推荐 / 别问了」时，用推荐值补齐已选 Skill 要求的信息后继续，不要停在半途。
+下面每一环对应用户在「设置 · 创作流程」里确认的 Skill。所有 Agent（内置 Agent、本机 CLI Agent、外部网关 / CLI / MCP）使用同一份配置，按 ${list.map(orderOf).join('→')} 的顺序推进；前一轮的输出就是下一轮的输入。用户替换过的环节，以替换后的规范为准；与通用偏好冲突时以这里的阶段 Skill 为准，与用户当轮明确要求冲突时以用户为准。
+- 必须逐环推进，不得跳过、合并或越过前置环节：需求澄清与导演构思没完成，不写分镜；分镜没确认，不启动付费生成；第 6–9 环由步帧渲染流水线执行，外部不得关闭或替代。
+- 每一环只交付该环的产物（创作简报 / 导演阐述 / 分镜脚本 / 视觉设定 / 关键帧 / 单镜视频 / 声音方案 / 时间轴 / 审查报告），不要把后一环节的工作塞进前一环。
+- 用户说「直接做 / 按推荐 / 别问了」时，用推荐值补齐已选 Skill 要求的信息后继续，但仍须按 9 环顺序执行。
 
 ${body}`
 }

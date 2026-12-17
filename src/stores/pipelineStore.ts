@@ -95,6 +95,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
     skillStore.loadFromStorage()
     libraryStore.reload()
     refreshToken.value += 1
+    void syncToServer()
   }
 
   function selectionFor(stageId: string): string {
@@ -187,6 +188,46 @@ export const usePipelineStore = defineStore('pipeline', () => {
       .filter((item): item is ResolvedStageSkill => Boolean(item && item.content)),
   )
 
+  /** 设置页当前解析后的 9 环流程，发布给本地服务供外部 Agent / CLI / MCP 读取。 */
+  function creationFlowPayload() {
+    return {
+      version: 'stepframe-pipeline/v1',
+      assignments: { ...assignments.value },
+      stages: promptStages.value.map((stage) => ({
+        stageId: stage.stageId,
+        stageName: stage.stageName,
+        name: stage.stageName,
+        order: stage.stageOrder,
+        skillName: stage.name,
+        summary: stage.summary,
+        content: stage.content,
+        value: stage.value,
+        group: stage.group,
+        isDefault: stage.isDefault,
+      })),
+    }
+  }
+
+  /**
+   * 把设置页创作流程同步到本地服务。
+   * 浏览器里变更后立即发布；SSR/单测可通过 force 显式调用。
+   */
+  async function syncToServer(options: { force?: boolean } = {}): Promise<boolean> {
+    if (typeof fetch !== 'function') return false
+    if (!options.force && typeof window === 'undefined') return false
+    try {
+      const response = await fetch('/local/creation-flow', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(creationFlowPayload()),
+      })
+      return response.ok
+    } catch {
+      // 静态托管或本地服务暂时不可用时保持当前会话可用，稍后启动/变更会再同步。
+      return false
+    }
+  }
+
   function setStageSkill(stageId: string, value: string) {
     if (!getPipelineStage(stageId)) return
     if (!value || value === defaultSelection(stageId)) {
@@ -197,6 +238,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
       assignments.value = { ...assignments.value, [stageId]: value }
     }
     saveToStorage()
+    void syncToServer()
   }
 
   function resetStage(stageId: string) {
@@ -205,11 +247,13 @@ export const usePipelineStore = defineStore('pipeline', () => {
     delete next[stageId]
     assignments.value = next
     saveToStorage()
+    void syncToServer()
   }
 
   function resetAll() {
     assignments.value = {}
     saveToStorage()
+    void syncToServer()
   }
 
   /** 当前有多少环被换成了非默认 Skill。 */
@@ -230,6 +274,8 @@ export const usePipelineStore = defineStore('pipeline', () => {
     choicesForStage,
     resolveSelection,
     stageSkill,
+    creationFlowPayload,
+    syncToServer,
     setStageSkill,
     resetStage,
     resetAll,

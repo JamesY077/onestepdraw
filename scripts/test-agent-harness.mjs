@@ -666,6 +666,26 @@ try {
   assert.match(animationLocalPrompt, /grill-me 创作澄清协议/, '动画创作也必须保留 grill-me 澄清，不能因为新流程跳过')
   assert.match(animationLocalPrompt, /onestep-ask/, '动画澄清同样用提问卡片')
   assert.match(animationLocalPrompt, /## 动画工程工作流/)
+  assert.match(createLocalPrompt, /## 本次创作流程 Skill（设置页逐环选定，按 1→9 执行）/, '本机 CLI Agent 也必须拿到完整 9 环创作流程')
+  assert.match(createLocalPrompt, /不得跳过、合并或越过前置环节/, '本机 CLI Agent 不能绕过流程阶段')
+  assert.match(createLocalPrompt, /需求澄清/)
+  assert.match(createLocalPrompt, /Stepframe-导演构思/)
+  assert.match(animationLocalPrompt, /## 本次创作流程 Skill（设置页逐环选定，按 1→9 执行）/, '动画模式本机 Agent 同样受设置创作流程约束')
+  const customFlowPrompt = buildRunPrompt({
+    mode: 'create',
+    rootDir: process.cwd(),
+    pipelineStages: [
+      {
+        stageId: 'director',
+        stageName: '导演构思',
+        skillName: 'Stepframe-测试导演',
+        content: '自定义导演规范：先写五个锚点，再拆镜头。',
+        isDefault: false,
+      },
+    ],
+  })
+  assert.match(customFlowPrompt, /### 2\. 导演构思 · Stepframe-测试导演（用户替换）/)
+  assert.match(customFlowPrompt, /自定义导演规范：先写五个锚点，再拆镜头。/)
   assert.match(animationLocalPrompt, /onestep-generate\.mjs voice/, '本机 Agent 也要能生成旁白')
   assert.match(animationLocalPrompt, /要不要直接生成旁白/, '旁白必须先问用户再生成')
   assert.match(animationLocalPrompt, /换风格.*list_motion_templates/, '换风格时必须检索模板，不能声称没有工具')
@@ -1855,6 +1875,28 @@ try {
   assert.equal(localRequest.mode, 'create')
   assert.equal(localRequest.creativeEngine, 'animation')
   assert.match(localRequest.messages.at(-1).content, /stepframe-motion\/v1/, '本机 Agent 也必须收到成片规范')
+  assert.equal(localRequest.pipelineSkills.length, 9, '本机 Agent 必须收到设置页 9 环创作流程阶段')
+  assert.ok(localRequest.pipelineSkills.some((stage) => stage.stageId === 'director' && stage.skillName === 'Stepframe-导演构思'))
+  assert.equal(localRequest.skills.includes('本次创作流程 Skill'), false, '流程 Skill 不能平铺进普通已启用 Skill')
+
+  // 设置页替换某一环 Skill 后，本机 CLI Agent 下一轮必须立即使用替换后的流程。
+  const { usePipelineStore } = await server.ssrLoadModule('/src/stores/pipelineStore.ts')
+  const pipelineStore = usePipelineStore()
+  localStorage.setItem('artskills', JSON.stringify({
+    activeSkills: [{ name: '自定义导演 Skill', content: '自定义导演要求：先写五个锚点再写镜头。' }],
+  }))
+  pipelineStore.refresh()
+  pipelineStore.setStageSkill('director', 'upload:0')
+  localAgentResponses.push('已按自定义导演流程完成。')
+  await store.sendMessage('用自定义导演流程继续这一镜')
+  const customLocalRequest = localAgentRequests.at(-1)
+  const customDirector = customLocalRequest.pipelineSkills.find((stage) => stage.stageId === 'director')
+  assert.equal(customDirector.skillName, '自定义导演 Skill')
+  assert.match(customDirector.content, /先写五个锚点再写镜头/)
+  assert.equal(customDirector.isDefault, false)
+  pipelineStore.resetAll()
+  localStorage.removeItem('artskills')
+  pipelineStore.refresh()
   localAgents.select('builtin')
 
   const { useChatModeStore } = await server.ssrLoadModule('/src/stores/chatModeStore.ts')

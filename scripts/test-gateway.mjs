@@ -55,9 +55,19 @@ async function request(pathname, { method = 'GET', body, auth = true, extraHeade
   return { status: response.status, data }
 }
 
+const flowStages = [
+  { id: 'intake', status: 'done', output: '创作简报：一句话、受众、时长、画幅与声音方向已确认。' },
+  { id: 'director', status: 'done', output: '导演阐述：一个情绪、母题、物件、打破与最终画面已定。' },
+  { id: 'script', status: 'done', output: '逐镜分镜脚本：S01 提出问题，S02 给出落点。' },
+  { id: 'lookbook', status: 'done', output: '视觉设定：统一色温、构图与角色/产品连续性。' },
+  { id: 'keyframes', status: 'done', output: '关键帧预演：每镜首帧与字幕位置已核对。' },
+]
+const flow = { stages: flowStages }
+
 const brief = {
   title: '示例：并行创作',
   resolution: '2K',
+  flow,
   shots: [
     { id: 'S01', narration: '先说清楚问题，再动手。', caption: '先说清楚问题', duration: 4 },
     { id: 'S02', narration: '第二步才是画面。', duration: 3 },
@@ -100,6 +110,102 @@ try {
   assert.ok(manifest.data.entrypoints.mcp.includes('stepframe'))
   assert.ok(manifest.data.agentPrompt.length >= 5)
   assert.match(manifest.data.examples.render, /\/local\/v1\/films/)
+  assert.equal(manifest.data.creationFlow.policy, 'stepframe-pipeline/v1')
+  assert.equal(manifest.data.creationFlow.stages.length, 9)
+  assert.ok(manifest.data.creationFlow.fingerprint)
+  assert.ok(manifest.data.creationFlow.requiredStages.includes('intake'))
+  assert.ok(manifest.data.creationFlow.requiredStages.includes('keyframes'))
+  assert.ok(manifest.data.rules.some((rule) => rule.code === 'E_CREATION_FLOW_INCOMPLETE'))
+  assert.match(manifest.data.summary, /9 环创作流程/)
+  assert.match(manifest.data.agentPrompt.join('\n'), /设置.*创作流程/)
+  assert.match(manifest.data.agentPrompt.join('\n'), /1→9/)
+  assert.match(manifest.data.agentPrompt.join('\n'), /flow\.stages/)
+  assert.ok(manifest.data.flow.some((step) => step.id === 'creation-flow'))
+
+  const currentFlow = await request('/local/v1/creation-flow')
+  assert.equal(currentFlow.status, 200)
+  assert.equal(currentFlow.data.stages.length, 9)
+  assert.equal(currentFlow.data.fingerprint, manifest.data.creationFlow.fingerprint)
+
+  // 设置页发布自定义 Skill 后，外部入口立即读到同一份配置与指纹。
+  const customStages = currentFlow.data.stages.map((stage) =>
+    stage.stageId === 'director'
+      ? {
+          ...stage,
+          skillName: 'Stepframe-自定义导演',
+          name: '导演构思',
+          content: '自定义导演规范：五个锚点必须形成闭环，并给出唯一打破点。',
+          isDefault: false,
+        }
+      : stage,
+  )
+  const partialPublish = await request('/local/creation-flow', {
+    method: 'POST',
+    body: { version: 'stepframe-pipeline/v1', stages: customStages.slice(0, 3) },
+  })
+  assert.equal(partialPublish.status, 400)
+  assert.equal(partialPublish.data.error.code, 'E_CREATION_FLOW_INVALID')
+
+  const publish = await request('/local/creation-flow', {
+    method: 'POST',
+    body: { version: 'stepframe-pipeline/v1', assignments: { director: 'upload:0' }, stages: customStages },
+  })
+  assert.equal(publish.status, 200)
+  assert.equal(publish.data.creationFlow.customizedCount, 1)
+  assert.notEqual(publish.data.creationFlow.fingerprint, currentFlow.data.fingerprint)
+
+  const afterPublish = await request('/local/v1/creation-flow')
+  assert.equal(afterPublish.data.stages.find((stage) => stage.stageId === 'director').skillName, 'Stepframe-自定义导演')
+  assert.match(afterPublish.data.stages.find((stage) => stage.stageId === 'director').content, /五个锚点必须形成闭环/)
+  const manifestAfterPublish = await request('/local/v1/manifest')
+  assert.equal(manifestAfterPublish.data.creationFlow.fingerprint, publish.data.creationFlow.fingerprint)
+  assert.match(manifestAfterPublish.data.agentPrompt.join('\n'), /Stepframe-自定义导演/)
+  assert.match(manifestAfterPublish.data.creationFlow.stages.find((stage) => stage.stageId === 'director').content, /自定义导演规范/)
+
+  // 外部 Agent 不能只提交分镜、缺环、乱序或带绕过参数。
+  const { flow: _omitFlow, ...briefWithoutFlow } = brief
+  const missingFlow = await request('/local/v1/validate', { method: 'POST', body: briefWithoutFlow })
+  assert.equal(missingFlow.status, 422)
+  assert.ok(codes(missingFlow).includes('E_CREATION_FLOW_INCOMPLETE'))
+  assert.match(
+    missingFlow.data.violations.find((item) => item.code === 'E_CREATION_FLOW_INCOMPLETE').fix,
+    /Stepframe-自定义导演/,
+    '缺少流程时给出的修法必须指向设置页当前选中的 Skill',
+  )
+
+  const partialFlow = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { ...brief, flow: { stages: flowStages.slice(0, 2) } },
+  })
+  assert.equal(partialFlow.status, 422)
+  assert.ok(codes(partialFlow).includes('E_CREATION_FLOW_INCOMPLETE'))
+  assert.ok(partialFlow.data.violations.some((item) => item.field === 'flow.stages.script'))
+
+  const outOfOrder = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { ...brief, flow: { stages: [flowStages[1], flowStages[0], ...flowStages.slice(2)] } },
+  })
+  assert.equal(outOfOrder.status, 422)
+  assert.ok(codes(outOfOrder).includes('E_STAGE_SKIP'))
+
+  const skippedStage = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { ...brief, flow: { stages: flowStages.map((stage, index) => (index === 1 ? { ...stage, status: 'skipped' } : stage)) } },
+  })
+  assert.equal(skippedStage.status, 422)
+  assert.ok(codes(skippedStage).includes('E_STAGE_SKIP'))
+
+  const noOutput = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { ...brief, flow: { stages: flowStages.map((stage, index) => (index === 4 ? { ...stage, output: '' } : stage)) } },
+  })
+  assert.equal(noOutput.status, 422)
+  assert.ok(codes(noOutput).includes('E_CREATION_FLOW_INCOMPLETE'))
+  assert.ok(noOutput.data.violations.some((item) => item.field === 'flow.stages.keyframes.output'))
+
+  const bypassFlow = await request('/local/v1/validate', { method: 'POST', body: { ...brief, skipCreationFlow: true } })
+  assert.equal(bypassFlow.status, 422)
+  assert.ok(codes(bypassFlow).includes('E_STAGE_SKIP'))
 
   // 3. 规范校验：合格 brief 直接给出可核对的计划。
   const good = await request('/local/v1/validate', { method: 'POST', body: brief })
@@ -110,6 +216,12 @@ try {
   assert.equal(good.data.plan.duration, 7)
   assert.equal(good.data.plan.shotCount, 2)
   assert.equal(good.data.plan.voice.mode, 'auto')
+  assert.equal(good.data.plan.creationFlow.stages.length, 9)
+  assert.deepEqual(
+    good.data.plan.creationFlow.stages.filter((stage) => stage.status === 'done').map((stage) => stage.stageId),
+    ['intake', 'director', 'script', 'lookbook', 'keyframes'],
+  )
+  assert.ok(good.data.creationFlow.stages.some((stage) => stage.skillName === 'Stepframe-自定义导演'))
 
   // 4. 跑偏的请求必须被拦住，并给出可修正的 code / fix。
   const noShots = await request('/local/v1/validate', { method: 'POST', body: { title: 'x' } })
@@ -138,7 +250,7 @@ try {
 
   const missingNarration = await request('/local/v1/validate', {
     method: 'POST',
-    body: { title: 'x', shots: [{ id: 'S01', duration: 4 }, { id: 'S02', narration: '有', duration: 3 }] },
+    body: { title: 'x', flow, shots: [{ id: 'S01', duration: 4 }, { id: 'S02', narration: '有', duration: 3 }] },
   })
   assert.equal(missingNarration.status, 422)
   assert.ok(codes(missingNarration).includes('E_NARRATION_MISSING'))
@@ -281,6 +393,14 @@ try {
   assert.equal(cliManifest.code, 0, cliManifest.stderr)
   const cliJson = JSON.parse(cliManifest.stdout)
   assert.equal(cliJson.policy, 'stepframe-film/v1')
+  assert.equal(cliJson.creationFlow.stages.length, 9)
+  assert.match(cliJson.agentPrompt.join('\n'), /flow\.stages/)
+
+  const cliFlow = await runNode(['scripts/stepframe.mjs', 'flow', '--base-url', base, '--token', token])
+  assert.equal(cliFlow.code, 0, cliFlow.stderr)
+  const cliFlowJson = JSON.parse(cliFlow.stdout)
+  assert.equal(cliFlowJson.stages.length, 9)
+  assert.equal(cliFlowJson.fingerprint, afterPublish.data.fingerprint)
 
   const cliValidate = await runNode([
     'scripts/stepframe.mjs',
@@ -317,15 +437,22 @@ try {
     { jsonrpc: '2.0', method: 'notifications/initialized' },
     { jsonrpc: '2.0', id: 2, method: 'tools/list' },
     { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'stepframe_guide', arguments: {} } },
+    { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'stepframe_flow', arguments: {} } },
   ])
   const byId = new Map(mcp.messages.filter((item) => item.id).map((item) => [item.id, item]))
   assert.equal(byId.get(1).result.serverInfo.name, 'stepframe')
   const toolNames = byId.get(2).result.tools.map((tool) => tool.name)
-  for (const name of ['stepframe_guide', 'stepframe_validate', 'stepframe_plan', 'stepframe_render', 'stepframe_status', 'stepframe_cancel', 'stepframe_templates', 'stepframe_motions']) {
+  for (const name of ['stepframe_guide', 'stepframe_flow', 'stepframe_validate', 'stepframe_plan', 'stepframe_render', 'stepframe_status', 'stepframe_cancel', 'stepframe_templates', 'stepframe_motions']) {
     assert.ok(toolNames.includes(name), `MCP 缺少工具 ${name}`)
   }
+  assert.match(byId.get(1).result.instructions, /stepframe_flow/)
+  assert.match(byId.get(1).result.instructions, /flow\.stages/)
   const guide = JSON.parse(byId.get(3).result.content[0].text)
   assert.equal(guide.policy, 'stepframe-film/v1')
+  assert.equal(guide.creationFlow.stages.length, 9)
+  const mcpFlow = JSON.parse(byId.get(4).result.content[0].text)
+  assert.equal(mcpFlow.stages.length, 9)
+  assert.equal(mcpFlow.stages.find((stage) => stage.stageId === 'director').skillName, 'Stepframe-自定义导演')
 
   console.log('✓ 外部 Agent 网关：鉴权/Origin、manifest、规范拦截（模型覆盖/跳阶段/分辨率/帧率/缺旁白/缺素材/重复镜号/未知模板/未知动效）、应用内素材地址、预演产物、幂等、dryRun、取消语义、CLI 与 MCP 全部通过（不发起付费渲染）')
 } finally {

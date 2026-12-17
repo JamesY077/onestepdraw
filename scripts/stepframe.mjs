@@ -3,6 +3,7 @@
  * 步帧外部 Agent CLI（给 Codex / dsh / Claude Code 等超级 Agent 用）。
  *
  *   node scripts/stepframe.mjs manifest
+ *   node scripts/stepframe.mjs flow
  *   node scripts/stepframe.mjs validate --brief brief.json
  *   node scripts/stepframe.mjs plan --brief brief.json
  *   node scripts/stepframe.mjs render --brief brief.json --wait 900
@@ -203,7 +204,8 @@ async function main() {
       [
         '用法：node scripts/stepframe.mjs <command> [options]',
         '',
-        '  manifest                    读取能力清单与规范（推荐第一步）',
+        '  manifest                    读取能力清单与规范（推荐第一步，含设置页 9 环创作流程）',
+        '  flow                        读取「设置 · 创作流程」当前 9 环 Skill 与顺序（必读）',
         '  health                      服务与运行时自检',
         '  validate --brief a.json     只校验，不出片',
         '  plan --brief a.json         预演：storyboard / EDL / 字幕',
@@ -241,6 +243,13 @@ async function main() {
   if (command === 'manifest') {
     const { status, data } = await client.call('/local/v1/manifest')
     if (status !== 200) fail('读取 manifest 失败。', { response: data })
+    print(data)
+    return
+  }
+
+  if (command === 'flow' || command === 'creation-flow') {
+    const { status, data } = await client.call('/local/v1/creation-flow')
+    if (status !== 200) fail('读取创作流程配置失败。', { response: data })
     print(data)
     return
   }

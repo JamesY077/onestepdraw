@@ -19,8 +19,10 @@ const app = createApp(App)
 const pinia = createPinia()
 app.use(pinia)
 app.use(router)
-// 创作流程的逐环 Skill 选择要在任何创作对话发送前就绪。
-usePipelineStore(pinia).loadFromStorage()
+// 创作流程的逐环 Skill 选择要在任何创作对话发送前就绪，并同步给外部 Agent 入口。
+const pipelineStore = usePipelineStore(pinia)
+pipelineStore.loadFromStorage()
+void pipelineStore.syncToServer()
 enforceApiSessionGuard()
 app.mount('#app')
 

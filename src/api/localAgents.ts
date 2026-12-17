@@ -30,6 +30,17 @@ export interface LocalAgentMessage {
   content: string
 }
 
+export interface LocalAgentPipelineStage {
+  stageId: string
+  stageName: string
+  /** 与后端 buildRunPrompt 约定字段：skillName = 当前选中的 Skill 名。 */
+  skillName: string
+  stageOrder?: number
+  content: string
+  group?: string
+  isDefault?: boolean
+}
+
 export interface LocalAgentRunResult {
   exitCode: number
   stderrTail: string
@@ -62,6 +73,8 @@ export interface LocalAgentStreamOptions {
   projectSummary?: string
   /** Skill 专区启用的 Skill 正文，会注入本机 Agent 的提示词。 */
   skills?: string
+  /** 设置页创作流程 9 环 Skill；本机 CLI Agent 也必须按 1→9 顺序执行。 */
+  pipelineSkills?: LocalAgentPipelineStage[]
   custom?: CustomAgentConfig
   signal?: AbortSignal
   onStart?: (agent: { id: string; name: string; vendor: string }) => void
@@ -129,6 +142,7 @@ export async function streamLocalAgent(options: LocalAgentStreamOptions): Promis
       creativeEngine: options.creativeEngine || 'aigc',
       projectSummary: options.projectSummary || '',
       skills: options.skills || '',
+      pipelineSkills: options.pipelineSkills || [],
       custom: options.custom || null,
     }),
     signal: options.signal,

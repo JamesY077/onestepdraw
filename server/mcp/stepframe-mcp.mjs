@@ -123,7 +123,13 @@ const TOOLS = [
   {
     name: 'stepframe_guide',
     description:
-      '读取步帧的能力清单：固定流程、硬规则、默认分辨率/帧率、错误码、限制与调用示例。开始任何出片任务前先调用它。',
+      '读取步帧的能力清单：设置页 9 环创作流程、固定流程、硬规则、默认分辨率/帧率、错误码、限制与调用示例。开始任何出片任务前先调用它。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'stepframe_flow',
+    description:
+      '读取「设置 · 创作流程」当前生效的 9 环阶段、逐环 Skill 与禁止跳步规则。所有 MCP 调用必须先按它的 1→9 顺序执行；提交 brief 时必须在 flow.stages 按顺序完成第 1–5 环，否则网关拒绝。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -133,7 +139,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        brief: { type: 'object', description: '成片 brief：{title, shots:[{id,narration,duration,source?}], voice?, resolution?}' },
+        brief: { type: 'object', description: '成片 brief：{title, flow:{stages:[{id,status:"done",output}]}, shots:[{id,narration,duration,source?}], voice?, resolution?}。flow.stages 必须按设置页创作流程顺序完成第 1–5 环。' },
       },
       required: ['brief'],
       additionalProperties: false,
@@ -142,7 +148,7 @@ const TOOLS = [
   {
     name: 'stepframe_plan',
     description:
-      '预演：把 brief 规范成 storyboard.json / edl.json / subtitles.srt 并返回产物清单，不渲染、不花钱。',
+      '预演：校验设置页创作流程第 1–5 环进度后，把 brief 规范成 storyboard.json / edl.json / subtitles.srt 并返回产物清单，不渲染、不花钱。缺少或跳过流程阶段会被拒绝。',
     inputSchema: {
       type: 'object',
       properties: { brief: { type: 'object' }, waitSeconds: { type: 'number', description: '等待秒数，默认 20' } },
@@ -153,7 +159,7 @@ const TOOLS = [
   {
     name: 'stepframe_render',
     description:
-      '真正出片：按「文案 → 配音 → 动画 → 审查」执行，返回任务状态与 final.mp4 / subtitles.srt / report.json 的下载地址。先用 stepframe_plan 预演。',
+      '真正出片：按设置页 9 环创作流程与「文案 → 配音 → 动画 → 审查」执行，返回任务状态与 final.mp4 / subtitles.srt / report.json 的下载地址。必须先在 brief.flow.stages 按顺序完成第 1–5 环，并先用 stepframe_plan 预演。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -266,6 +272,10 @@ async function callTool(name, args) {
     const { data } = await api('/local/v1/manifest')
     return textResult(data)
   }
+  if (name === 'stepframe_flow' || name === 'stepframe_creation_flow') {
+    const { status, data } = await api('/local/v1/creation-flow')
+    return textResult(data, status >= 400)
+  }
   if (name === 'stepframe_validate') {
     const { status, data } = await api('/local/v1/validate', { method: 'POST', body: args.brief || {} })
     return textResult({ ok: status === 200, ...data })
@@ -365,7 +375,7 @@ async function handleMessage(message) {
       capabilities: { tools: { listChanged: false } },
       serverInfo: SERVER_INFO,
       instructions:
-        '步帧负责把逐镜文案与素材做成成片。先调 stepframe_guide 读规范，再 stepframe_validate → stepframe_plan → stepframe_render；任何校验失败都按 violations[].fix 修改，不要绕过。',
+        '步帧负责把逐镜文案与素材做成成片。必须先调 stepframe_guide / stepframe_flow 读取「设置 · 创作流程」当前 9 环 Skill 与顺序；按 1→9 执行第 1–5 环并在 brief.flow.stages 按顺序提交每环产出，再 stepframe_validate → stepframe_plan → stepframe_render。缺少、乱序、跳过阶段或传 skipCreationFlow 等绕过参数都会被网关拒绝；任何校验失败都按 violations[].fix 修改，不要绕过。',
     })
     return
   }
