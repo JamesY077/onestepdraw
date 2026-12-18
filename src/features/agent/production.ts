@@ -5,18 +5,35 @@ import type {
   AgentStoryboardShot,
 } from '@/types/agent'
 import { resolveAgentVideoModel } from '@/features/agent/videoModel'
+import {
+  ACCOUNT_GENERATION_CONCURRENCY,
+  accountGenerationActiveCount,
+  accountGenerationConcurrency,
+  accountGenerationQueuedCount,
+  setAccountGenerationLimit,
+  withAccountGenerationSlot,
+} from '@/features/generate/concurrency'
 
-/** AIGC 模式（整片由上游生成）允许的最高并发：全片可以有很多镜，但同时执行的上游生成最多 4 个。 */
-export const AGENT_GENERATION_CONCURRENCY = 4
+export {
+  ACCOUNT_GENERATION_CONCURRENCY,
+  accountGenerationActiveCount,
+  accountGenerationConcurrency,
+  accountGenerationQueuedCount,
+  setAccountGenerationLimit,
+  withAccountGenerationSlot,
+}
+
+/** AIGC 模式（整片由上游生成）允许的最高并发：全片可以有很多镜，但同时执行的上游生成最多 5 个。 */
+export const AGENT_GENERATION_CONCURRENCY = ACCOUNT_GENERATION_CONCURRENCY
 /**
  * 动画模式默认并发：画面由本地动效工程实时渲染，上游生成只用于少量 AIGC 插图，
- * 不应该为整片开 4 路付费并发。需要更多时由用户显式提高。
+ * 不应该为整片开 5 路付费并发。需要更多时由用户显式提高。
  */
 export const AGENT_ANIMATION_GENERATION_CONCURRENCY = 2
 /** 未指定引擎时的保守默认值（旧会话或不带引擎的普通对话）。 */
 export const AGENT_GENERATION_CONCURRENCY_FALLBACK = 2
 
-/** 按创作引擎取并发上限：只有 AIGC 模式放行到 4 路。 */
+/** 按创作引擎取并发上限：AIGC 模式可放行到账号级上限 5 路，动画模式最多 2 路。 */
 export function generationConcurrencyForEngine(engine?: 'animation' | 'aigc' | null): number {
   if (engine === 'aigc') return AGENT_GENERATION_CONCURRENCY
   if (engine === 'animation') return AGENT_ANIMATION_GENERATION_CONCURRENCY
@@ -102,60 +119,13 @@ export function normalizeStoryboardToolInput(value: unknown): StoryboardToolInpu
   }
 }
 
-let activeAccountGenerations = 0
-const accountGenerationWaiters: Array<() => void> = []
-/** 当前生效的账号级并发上限，随创作引擎切换；只允许 1–4。 */
-let accountGenerationLimit = AGENT_GENERATION_CONCURRENCY_FALLBACK
-
-export function accountGenerationConcurrency(): number {
-  return accountGenerationLimit
-}
-
-/** 切换创作引擎时同步并发上限：AIGC 最高 4，动画模式最多 2。 */
-export function setAccountGenerationLimit(limit: number): number {
-  const next = Math.max(1, Math.min(AGENT_GENERATION_CONCURRENCY, Math.floor(limit) || 1))
-  accountGenerationLimit = next
-  // 上限调高时叫醒排队中的任务；调低不需要额外处理，新任务会自然排队。
-  while (accountGenerationWaiters.length && activeAccountGenerations < accountGenerationLimit) {
-    accountGenerationWaiters.shift()?.()
-  }
-  return next
-}
-
-/**
- * 所有 Agent 生成入口共享账号级并发槽位，不局限于单个制作单。
- * onQueue 只在真正需要等待时触发一次，调用方可以用它把卡片切到「排队中」。
- */
-export async function withAccountGenerationSlot<T>(
-  worker: () => Promise<T>,
-  onQueue?: () => void,
-): Promise<T> {
-  let queuedNoticeSent = false
-  while (activeAccountGenerations >= accountGenerationLimit) {
-    if (!queuedNoticeSent) {
-      queuedNoticeSent = true
-      onQueue?.()
-    }
-    await new Promise<void>((resolve) => accountGenerationWaiters.push(resolve))
-  }
-  activeAccountGenerations += 1
-  try {
-    return await worker()
-  } finally {
-    activeAccountGenerations = Math.max(0, activeAccountGenerations - 1)
-    while (accountGenerationWaiters.length && activeAccountGenerations < accountGenerationLimit) {
-      accountGenerationWaiters.shift()?.()
-    }
-  }
-}
-
 /** 同一批任务按当前并发上限执行；任务自己在内部处理失败与重试，不让一个失败中断整片。 */
 export async function runGenerationQueue<T>(
   items: T[],
   worker: (item: T, index: number) => Promise<void>,
-  concurrency = accountGenerationLimit,
+  concurrency = accountGenerationConcurrency(),
 ): Promise<void> {
-  const limit = Math.max(1, Math.min(AGENT_GENERATION_CONCURRENCY, Math.floor(concurrency) || 1))
+  const limit = Math.max(1, Math.min(ACCOUNT_GENERATION_CONCURRENCY, Math.floor(concurrency) || 1))
   let cursor = 0
   async function next() {
     while (cursor < items.length) {
@@ -170,7 +140,7 @@ export async function runGenerationQueue<T>(
 export function productionPendingShots(production: AgentProduction): AgentStoryboardShot[] {
   const pending = production.shots.filter((shot) => shot.status !== 'succeeded')
   if (production.delivery === 'preview') return pending.slice(0, 1)
-  if (production.delivery === 'batch') return pending.slice(0, production.batchSize || 4)
+  if (production.delivery === 'batch') return pending.slice(0, production.batchSize || AGENT_GENERATION_CONCURRENCY)
   return pending
 }
 
@@ -188,7 +158,7 @@ export function describeProduction(production?: AgentProduction): string {
   ).join('\n')
   return `片名：${production.title}
 AIGC 视频模型：${resolveAgentVideoModel(production.videoModel).label}
-状态：${production.status}；生成方式：${production.delivery}；并发上限：${accountGenerationLimit}；批次大小：${production.batchSize}
+状态：${production.status}；生成方式：${production.delivery}；并发上限：${generationConcurrencyForEngine(production.engine)}；批次大小：${production.batchSize}
 入轨顺序：${production.shots.map((shot) => shot.id).join(' → ')}（按故事顺序，不按完成先后）
 完整需求：${production.brief}
 连续性锚点：${production.continuity}

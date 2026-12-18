@@ -964,7 +964,7 @@ try {
       }
     }
 
-    // 视频建单：让 4 个任务短暂重叠以验证并发峰值；S05 首次故意失败后自动重试。
+    // 视频建单：让 5 个任务短暂重叠以验证账号级并发峰值；S05 首次故意失败后自动重试。
     if (url.includes('/video-synthesis') || url.includes('/video_generation')) {
       const happywan = url.includes('/happywan/videos/video-synthesis')
       const body = parseRequestData(config.data)
@@ -1616,7 +1616,7 @@ try {
     timelineBase + 20,
   ])
   assert.equal(sawOutOfOrderReservedSlot, true, JSON.stringify({ clips: recordedClipStarts() }))
-  assert.ok(maxActiveVideoCreates <= 4)
+  assert.ok(maxActiveVideoCreates <= 5)
   assert.ok(maxActiveVideoCreates >= 2)
   assert.equal(videoCreateRequests.length, 7, JSON.stringify(videoCreateRequests))
   assert.equal(videoCreateAttempts.get('S05'), 2)
@@ -3396,39 +3396,99 @@ try {
   assert.equal(rateLimitedMessage.status, 'stopped')
   assert.equal(rateLimitedMessage.queued, undefined)
 
-  // 并发上限按创作引擎隔离：只有 AIGC 模式放行到 4 路，动画模式最多 2 路。
+  // 账号级并发统一上限 5：AIGC 模式放行到 5 路，动画模式最多 2 路，所有入口共用同一个池。
   const {
     generationConcurrencyForEngine,
     setAccountGenerationLimit,
     accountGenerationConcurrency,
+    accountGenerationActiveCount,
+    accountGenerationQueuedCount,
     withAccountGenerationSlot,
   } = await server.ssrLoadModule('/src/features/agent/production.ts')
-  assert.equal(generationConcurrencyForEngine('aigc'), 4)
+  assert.equal(generationConcurrencyForEngine('aigc'), 5)
   assert.equal(generationConcurrencyForEngine('animation'), 2)
   assert.equal(generationConcurrencyForEngine(undefined), 2)
-  assert.equal(setAccountGenerationLimit(9), 4)
-  assert.equal(accountGenerationConcurrency(), 4)
+  assert.equal(setAccountGenerationLimit(9), 5)
+  assert.equal(accountGenerationConcurrency(), 5)
   assert.equal(setAccountGenerationLimit(3), 3)
   assert.equal(accountGenerationConcurrency(), 3)
   assert.equal(setAccountGenerationLimit(0), 1)
-  assert.equal(setAccountGenerationLimit(4), 4)
+  assert.equal(setAccountGenerationLimit(5), 5)
 
-  // 账号级生成槽位满时，第三个任务要明确进入排队，并在名额释放后自动补位。
+  // 账号级槽位满时按 FIFO 排队；完成或失败都要释放名额并自动补位，且不允许后到任务插队。
   setAccountGenerationLimit(2)
-  const generationGate = deferred()
-  let generationQueueNotices = 0
-  const generationTasks = [
-    withAccountGenerationSlot(() => generationGate.promise),
-    withAccountGenerationSlot(() => generationGate.promise),
-    withAccountGenerationSlot(async () => {}, () => { generationQueueNotices += 1 }),
+  const slotGates = [deferred(), deferred(), deferred(), deferred()]
+  const slotStarted = []
+  const slotNotices = []
+  const slotTask = (name, index) => withAccountGenerationSlot(
+    async () => {
+      slotStarted.push(name)
+      await slotGates[index].promise
+      if (name === 'A') throw new Error('mock 生成失败')
+      return name
+    },
+    () => slotNotices.push(name),
+  ).then(
+    (value) => ({ status: 'fulfilled', value }),
+    (error) => ({ status: 'rejected', reason: String(error?.message || error) }),
+  )
+  const slotTasks = [
+    slotTask('A', 0),
+    slotTask('B', 1),
+    slotTask('C', 2),
+    slotTask('D', 3),
   ]
   await new Promise((resolve) => setTimeout(resolve, 0))
   await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.equal(generationQueueNotices, 1, '第 3 个生成任务必须收到排队通知')
-  generationGate.release()
-  await Promise.all(generationTasks)
-  assert.equal(accountGenerationConcurrency(), 2)
-  setAccountGenerationLimit(4)
+  assert.deepEqual(slotStarted, ['A', 'B'], '前 2 个任务直接占用槽位')
+  assert.deepEqual(slotNotices, ['C', 'D'], '超出额度的第 3、4 个任务必须收到排队通知')
+  assert.equal(accountGenerationActiveCount(), 2)
+  assert.equal(accountGenerationQueuedCount(), 2)
+  // A 失败释放槽位后，C 按 FIFO 补位，D 仍然等待。
+  slotGates[0].release()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(slotStarted, ['A', 'B', 'C'])
+  assert.equal(accountGenerationActiveCount(), 2)
+  assert.equal(accountGenerationQueuedCount(), 1)
+  // B 完成释放槽位后 D 补位。
+  slotGates[1].release()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(slotStarted, ['A', 'B', 'C', 'D'])
+  assert.equal(accountGenerationQueuedCount(), 0)
+  slotGates[2].release()
+  slotGates[3].release()
+  const slotResults = await Promise.all(slotTasks)
+  assert.equal(slotResults[0].status, 'rejected')
+  assert.equal(slotResults[1].value, 'B')
+  assert.equal(slotResults[2].value, 'C')
+  assert.equal(slotResults[3].value, 'D')
+  assert.equal(accountGenerationActiveCount(), 0)
+  assert.equal(accountGenerationQueuedCount(), 0)
+  setAccountGenerationLimit(5)
+
+  // 对话/工作室共用的生成中状态支持多条消息同时进行，互不覆盖。
+  const { useChatStore } = await server.ssrLoadModule('/src/stores/chatStore.ts')
+  const chatGenerateStore = useChatStore()
+  chatGenerateStore.clearMessages()
+  const generateMessageA = chatGenerateStore.addMessage({ type: 'assistant', content: '', generateType: 'video', generateStatus: 'pending' })
+  const generateMessageB = chatGenerateStore.addMessage({ type: 'assistant', content: '', generateType: 'image', generateStatus: 'pending' })
+  chatGenerateStore.startGenerating(generateMessageA)
+  chatGenerateStore.startGenerating(generateMessageB)
+  assert.equal(chatGenerateStore.isGenerating, true)
+  assert.equal(chatGenerateStore.activeGenerationCount, 2)
+  assert.equal(chatGenerateStore.isMessageGenerating(generateMessageA), true)
+  assert.equal(chatGenerateStore.isMessageGenerating(generateMessageB), true)
+  chatGenerateStore.finishGenerating(generateMessageA)
+  assert.equal(chatGenerateStore.isGenerating, true, '结束一条消息不得清掉其他并发任务')
+  assert.equal(chatGenerateStore.isMessageGenerating(generateMessageB), true)
+  chatGenerateStore.finishGenerating(generateMessageB)
+  assert.equal(chatGenerateStore.isGenerating, false)
+  assert.equal(chatGenerateStore.activeGenerationCount, 0)
+  chatGenerateStore.startGenerating(generateMessageA)
+  chatGenerateStore.clearMessages()
+  assert.equal(chatGenerateStore.isGenerating, false, '清空消息时必须同步清空生成中状态')
 
   // 对话等待队列：当前任务执行中追加的消息最多 3 条，按顺序续发；停止即清空。
   const queueConversation = store.createConversation('chat')
@@ -3474,7 +3534,7 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 20))
   assert.equal(modelRequests.length, stopQueueRequests, '停止后不得自动发送队列里的消息')
 
-  console.log('✓ Agent Harness：SSE、多步回注、普通/创作切换、双引擎确认与持久化、取消、CLI 门禁、刷新恢复、六镜全片、三会话并行与排队、429 自动排队、按引擎分配并发（AIGC 4 / 动画 2）、失败重试、定位入轨、改稿原位替换、轮询幂等、续跑跳镜、计划续跑与完全模式自动确认、对话等待队列全部通过（全部为本地 mock）')
+  console.log('✓ Agent Harness：SSE、多步回注、普通/创作切换、双引擎确认与持久化、取消、CLI 门禁、刷新恢复、六镜全片、三会话并行与排队、429 自动排队、账号级并发池（上限 5 / 动画 2 / FIFO 排队与失败补位）、失败重试、定位入轨、改稿原位替换、轮询幂等、续跑跳镜、计划续跑与完全模式自动确认、对话等待队列全部通过（全部为本地 mock）')
 } finally {
   globalThis.fetch = originalFetch
   await server.close()

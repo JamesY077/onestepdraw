@@ -58,7 +58,7 @@
                   </div>
                 </div>
                 <div class="batch-actions">
-                  <button class="ghost-pill" type="button" :disabled="activeSessionGenerating" @click="regenerateBatch(currentVideoBatch)">
+                  <button class="ghost-pill" type="button" @click="regenerateBatch(currentVideoBatch)">
                     重生成
                   </button>
                   <button class="ghost-pill" type="button" @click="reusePrompt(currentVideoBatch)">
@@ -73,7 +73,7 @@
 
               <div v-if="currentVideoBatch.status === 'failed'" class="batch-error">
                 <p>{{ currentVideoBatch.error || '这一轮生成失败了。' }}</p>
-                <button class="ghost-pill" type="button" :disabled="activeSessionGenerating" @click="regenerateBatch(currentVideoBatch)">
+                <button class="ghost-pill" type="button" @click="regenerateBatch(currentVideoBatch)">
                   再试一次
                 </button>
               </div>
@@ -178,7 +178,7 @@
                 <button
                   class="ghost-pill"
                   type="button"
-                  :disabled="isPolishing || activeSessionGenerating || !hasPromptPolishModelConfigured"
+                  :disabled="isPolishing || !hasPromptPolishModelConfigured"
                   :title="polishButtonTitle"
                   @click="handlePolishPrompt"
                 >
@@ -187,12 +187,14 @@
                 <button
                   class="generate-btn"
                   type="button"
-                  :disabled="!canSend || activeSessionGenerating"
+                  :disabled="!canSend"
+                  :title="activeSessionGenerating ? '正在生成中，可继续发起新任务，共用同一账号并发额度' : undefined"
                   @click="handleSend"
                 >
                   <template v-if="activeSessionGenerating">
                     <span class="generate-spinner" aria-hidden="true" />
-                    {{ generatingProgress }}%
+                    <span>生成</span>
+                    <span class="generate-kbd">{{ activeGenerationCount }} 路 {{ generatingProgress }}%</span>
                   </template>
                   <template v-else>
                     <svg class="generate-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -897,7 +899,7 @@
               type="button"
               class="expand-ratio-btn"
               :class="{ 'is-source-ratio': isQuickExpandRatioSame(option.value) }"
-              :disabled="isQuickExpandRatioSame(option.value) || activeSessionGenerating"
+              :disabled="isQuickExpandRatioSame(option.value)"
               @click="confirmQuickExpand(option.value)"
             >
               <span
@@ -915,7 +917,7 @@
 
           <footer class="expand-modal-foot">
             <span class="expand-modal-hint">
-              {{ activeSessionGenerating ? '当前正在生成，请稍后再试。' : '点击比例后会直接发送新的扩图任务。' }}
+              点击比例后会直接发送新的扩图任务，与其他生成共用账号并发额度。
             </span>
             <button type="button" class="expand-modal-cancel" @click="closeQuickExpand">取消</button>
           </footer>
@@ -941,7 +943,6 @@
       :layout="layerEditorState.layout"
       :mode="layerEditorState.mode"
       :model-name="layerEditorState.modelName"
-      :generating="activeSessionGenerating"
       @close="layerEditorState = null"
       @regenerate="handleLayerRegenerate"
     />
@@ -1141,6 +1142,12 @@ const videoBatches = computed<VideoBatch[]>(() => {
   return result.reverse()
 })
 
+const activeVideoBatches = computed(() =>
+  videoBatches.value.filter((batch) => chatStore.isMessageGenerating(batch.assistantId)),
+)
+const activeGenerationCount = computed(() => activeVideoBatches.value.length)
+const activeSessionGenerating = computed(() => activeGenerationCount.value > 0)
+
 const currentVideoBatch = computed<VideoBatch | null>(() => {
   if (!videoBatches.value.length) return null
   if (selectedBatchId.value) {
@@ -1165,8 +1172,7 @@ const gridColumns = computed(() => {
 })
 
 const generatingProgress = computed(() => {
-  if (!activeSessionGenerating.value) return 0
-  const batch = videoBatches.value[0]
+  const batch = activeVideoBatches.value[0]
   if (!batch) return 0
   return Math.min(99, Math.max(batch.progress || 0, 1))
 })
@@ -1398,7 +1404,6 @@ const polishButtonTitle = computed(() => {
   return usesSkills ? '按已选 Skill 规范改写提示词并补齐必要画面元素' : '用 AI 把简短描述扩写成更专业的镜头提示词'
 })
 
-const activeSessionGenerating = computed(() => chatStore.isGenerating)
 const modelCapability = computed(() => getModelCapability(settingsStore.selectedModel))
 // Moss-Image 原生支持结构化布局，是唯一可做「分层布局 / 图层编辑」的图片模型。
 const isMossImageModel = computed(
@@ -2349,7 +2354,7 @@ function handleComposerKeydown(event: KeyboardEvent) {
   // ⌘ / Ctrl + Enter 发送；单独按 Enter 只是换行。
   if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
     event.preventDefault()
-    if (canSend.value && !activeSessionGenerating.value) void handleSend()
+    if (canSend.value) void handleSend()
     return
   }
   if (!showMentionMenu.value || !mentionCandidates.value.length) return
@@ -2676,6 +2681,7 @@ async function runExpandGeneration(
   settingsStore.aspectRatio = ratio
   if (imageResolution) settingsStore.imageResolution = imageResolution
   imageMode.value = 'expand'
+  selectedBatchId.value = ''
 
   await generate(
     prompt,
@@ -2702,12 +2708,9 @@ async function runExpandGeneration(
 
 /** 图层编辑完成后，按新布局重新生成一张图。 */
 async function handleLayerRegenerate(layout: MossLayout) {
-  if (activeSessionGenerating.value) {
-    showErrorMessage('当前还有生成任务进行中，请等它完成后再按新布局生成。')
-    return
-  }
   const editorState = layerEditorState.value
   layerEditorState.value = null
+  selectedBatchId.value = ''
 
   if (editorState?.mode === 'global') {
     const baseFile = editorState.baseFile
@@ -2775,7 +2778,7 @@ function closeQuickExpand() {
 
 async function confirmQuickExpand(ratio: string) {
   const result = quickExpandResult.value
-  if (!result || activeSessionGenerating.value || isQuickExpandRatioSame(ratio)) return
+  if (!result || isQuickExpandRatioSame(ratio)) return
 
   quickExpandResult.value = null
   const source: UploadedFile = {
@@ -2803,7 +2806,8 @@ async function handleSend() {
     }
   }
 
-  if (!canSend.value || activeSessionGenerating.value) return
+  if (!canSend.value) return
+  selectedBatchId.value = ''
 
   // 扩图链路：原图作为消息展示，预扩画布作为实际模型输入。
   if (isExpandMode.value) {
@@ -2921,6 +2925,7 @@ async function handleSend() {
 }
 
 async function handleRegenerate(message: Message) {
+  selectedBatchId.value = ''
   const list = chatStore.messages
   const idx = list.findIndex((m) => m.id === message.id)
   const userMsg = idx > 0 ? list[idx - 1] : null

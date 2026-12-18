@@ -1100,6 +1100,7 @@ import {
 import { prepareLocalImageDataUri } from '@/features/generate/localImage'
 import { fileToBase64 } from '@/features/generate/files'
 import { generateImage } from '@/api/stepframe'
+import { withAccountGenerationSlot } from '@/features/generate/concurrency'
 import { aspectRatioToImageSize } from '@/features/generate/aspectRatio'
 
 type PageMode = 'mesh' | 'motion'
@@ -2205,7 +2206,8 @@ async function generateBackground() {
   bgBusy.value = true
   bgError.value = ''
   try {
-    const result = await generateImage({
+    // 3D AI 背景同样属于账号级图片生成，与工作室/对话共用同一个并发池。
+    const result = await withAccountGenerationSlot(() => generateImage({
       model: AI_BG_MODEL,
       // 明确要求「无主体、无文字」，避免生成的背景抢走模型焦点。
       prompt: `${phrase}。纯背景场景：无人、无主体、无文字水印，画面干净，景深自然虚化，适合作为 3D 模型展示背景。`,
@@ -2214,7 +2216,7 @@ async function generateBackground() {
       output_format: 'png',
       watermark: false,
       sequential_image_generation: 'disabled',
-    })
+    }))
     const item = result.data?.[0]
     const raw = item?.b64_json ? `data:image/png;base64,${item.b64_json}` : item?.url
     if (!raw) throw new Error('模型没有返回图片，请换一句描述重试。')

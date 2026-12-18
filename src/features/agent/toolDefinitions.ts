@@ -244,7 +244,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
           delivery: {
             type: 'string',
             enum: ['full', 'preview', 'batch'],
-            description: 'full=自动生成全部镜头；preview=只生成下一镜等待确认；batch=每批最多4镜，批后等待确认。',
+            description: 'full=自动生成全部镜头；preview=只生成下一镜等待确认；batch=每批最多5镜，批后等待确认。',
           },
           shots: {
             type: 'array',

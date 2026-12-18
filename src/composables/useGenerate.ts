@@ -1,4 +1,5 @@
 import { generateImage, generateVideo } from '@/api/stepframe'
+import { withAccountGenerationSlot } from '@/features/generate/concurrency'
 import { useChatStore } from '@/stores/chatStore'
 import type { GenerateResult, GenerateType, ImageGenerationMode, UploadedFile } from '@/types/chat'
 import { EXPAND_IMAGE_INSTRUCTION } from '@/stores/settingsStore'
@@ -155,7 +156,6 @@ export function useGenerate() {
       validatePromptOrThrow(prompt)
     }
 
-    chatStore.isGenerating = true
     const generateType = ioTypeToGenerateType(ioType)
     // 扩图一次只生成一张，避免批量结果与单个结果卡片的快捷扩图语义冲突。
     const requestedBatchSize = isExpand ? 1 : normalizeBatchSize(batchSize)
@@ -187,6 +187,7 @@ export function useGenerate() {
       batchSize: requestedBatchSize,
       progress: 0,
     })
+    chatStore.startGenerating(assistantId)
 
     try {
       // 有 Skill 时先把规范压缩成 400-500 字，再拼接用户提示词下发。
@@ -278,7 +279,11 @@ export function useGenerate() {
         )
 
         if (requestedBatchSize === 1) {
-          const result = await generateImage(imageParams)
+          const result = await withAccountGenerationSlot(async () => {
+            // 拿到账号级槽位后才算真正开始；排队期间仍是 pending + 0%，界面显示「排队中」。
+            chatStore.updateMessage(assistantId, { generateStatus: 'processing', progress: 1 })
+            return generateImage(imageParams)
+          })
           const imageResult = buildImageResult(result, model, aspectRatio, capability, outputSize, mossLayout, layoutSkipped)
           chatStore.updateMessage(assistantId, {
             generateStatus: 'completed',
@@ -292,9 +297,16 @@ export function useGenerate() {
         const imageResults: GenerateResult[] = []
         const imageErrors: string[] = []
 
+        // 每张图片单独占一个账号级槽位，超出额度自动排队；同一页面可同时发起多轮。
         // 所有图片模型统一走并发单张请求：出图更快，也能单张滚动展示进度。
         const imageTasks = Array.from({ length: requestedBatchSize }, async () => {
-          const result = await generateImage({ ...imageParams })
+          const result = await withAccountGenerationSlot(async () => {
+            const startedProgress = imageResults.length
+              ? Math.min(99, Math.round((imageResults.length / requestedBatchSize) * 100))
+              : 1
+            chatStore.updateMessage(assistantId, { generateStatus: 'processing', progress: startedProgress })
+            return generateImage({ ...imageParams })
+          })
           const imageResult = buildImageResult(result, model, aspectRatio, capability, outputSize, mossLayout, layoutSkipped)
           imageResults.push(imageResult)
           // 出一张显示一张，不必等整批完成。
@@ -349,28 +361,32 @@ export function useGenerate() {
         : !!uploadedFile
 
       if (requestedBatchSize === 1) {
-        const task = await generateVideo(videoParams)
-        if (!task.id) {
-          throw new Error('视频任务创建成功但未返回任务 ID，请稍后重试或切换模型。')
-        }
-        chatStore.updateMessage(assistantId, { generateStatus: 'processing' })
+        // 视频槽位覆盖「建单 + 轮询直到终态」，与 Agent 生成共用同一账号级额度。
+        const videoResult = await withAccountGenerationSlot(async () => {
+          chatStore.updateMessage(assistantId, { generateStatus: 'processing', progress: 1 })
+          const task = await generateVideo(videoParams)
+          if (!task.id) {
+            throw new Error('视频任务创建成功但未返回任务 ID，请稍后重试或切换模型。')
+          }
+          chatStore.updateMessage(assistantId, { generateStatus: 'processing' })
 
-        const finalStatus = await pollVideoStatus(
-          task.id,
-          (progress) => {
-            chatStore.updateMessage(assistantId, { progress })
-          },
-          {
-            provider: task.provider,
-            providerCreateEndpoint: task.providerCreateEndpoint,
-            duration,
-            resolution: videoResolution,
-            hasReferenceMedia,
-            deadline: videoDeadline,
-          },
-        )
+          const finalStatus = await pollVideoStatus(
+            task.id,
+            (progress) => {
+              chatStore.updateMessage(assistantId, { progress: Math.min(99, Math.max(1, progress)) })
+            },
+            {
+              provider: task.provider,
+              providerCreateEndpoint: task.providerCreateEndpoint,
+              duration,
+              resolution: videoResolution,
+              hasReferenceMedia,
+              deadline: videoDeadline,
+            },
+          )
+          return buildVideoResult(finalStatus, model, aspectRatio)
+        })
 
-        const videoResult = buildVideoResult(finalStatus, model, aspectRatio)
         chatStore.updateMessage(assistantId, {
           generateStatus: 'completed',
           generateResult: videoResult,
@@ -380,36 +396,11 @@ export function useGenerate() {
         return
       }
 
-      const videoTasks: Awaited<ReturnType<typeof generateVideo>>[] = []
+      const videoTaskProgress = new Array<number>(requestedBatchSize).fill(0)
+      const videoTaskCompleted = new Array<boolean>(requestedBatchSize).fill(false)
+      // 按原始下标占位，保证结果顺序稳定（完成顺序可能乱序）。
+      const orderedVideoResults: (GenerateResult | undefined)[] = new Array(requestedBatchSize)
       const videoCreateErrors: string[] = []
-      const videoCreateSettled = await Promise.allSettled(
-        Array.from({ length: requestedBatchSize }, () => generateVideo({ ...videoParams }))
-      )
-      for (const item of videoCreateSettled) {
-        if (item.status === 'rejected') {
-          videoCreateErrors.push(normalizeErrorMessage(item.reason, '部分视频任务创建失败'))
-          continue
-        }
-        if (!item.value.id) {
-          videoCreateErrors.push('视频任务创建成功但未返回任务 ID。')
-          continue
-        }
-        videoTasks.push(item.value)
-      }
-
-      if (!videoTasks.length) {
-        throw new Error(videoCreateErrors[0] || '批量视频任务创建失败，请稍后重试。')
-      }
-
-      chatStore.updateMessage(assistantId, {
-        generateStatus: 'processing',
-        progress: Math.max(2, Math.round((videoTasks.length / requestedBatchSize) * 10)),
-      })
-
-      const videoTaskProgress = videoTasks.map(() => 0)
-      const videoTaskCompleted = videoTasks.map(() => false)
-      // 按任务下标占位，保证结果顺序稳定（完成顺序可能乱序）。
-      const orderedVideoResults: (GenerateResult | undefined)[] = new Array(videoTasks.length)
       const videoPollErrors: string[] = []
 
       const currentVideoResults = () => (
@@ -417,11 +408,12 @@ export function useGenerate() {
       )
 
       const updateVideoBatchProgress = () => {
-        const overall = videoTasks.reduce((sum, _task, index) => (
-          sum + (videoTaskCompleted[index] ? 100 : Math.max(0, Math.min(100, videoTaskProgress[index])))
+        const overall = videoTaskCompleted.reduce((sum, completed, index) => (
+          sum + (completed ? 100 : Math.max(0, Math.min(99, videoTaskProgress[index] || 0)))
         ), 0)
+        const anyStarted = videoTaskCompleted.some(Boolean) || videoTaskProgress.some((progress) => progress > 0)
         chatStore.updateMessage(assistantId, {
-          progress: Math.min(99, Math.round(overall / videoTasks.length)),
+          progress: anyStarted ? Math.min(99, Math.max(1, Math.round(overall / requestedBatchSize))) : 0,
         })
       }
 
@@ -439,29 +431,50 @@ export function useGenerate() {
         })
       }
 
-      const videoPollTasks = videoTasks.map(async (task, index) => {
+      // 每个视频任务独占一个账号级槽位直到轮询结束，彼此不阻塞且总量不超过统一额度。
+      const videoTasks = Array.from({ length: requestedBatchSize }, async (_, index) => {
         try {
-          const finalStatus = await pollVideoStatus(
-            task.id,
-            (progress) => {
-              videoTaskProgress[index] = progress
-              updateVideoBatchProgress()
-            },
-            {
-              provider: task.provider,
-              providerCreateEndpoint: task.providerCreateEndpoint,
-              duration,
-              resolution: videoResolution,
-              hasReferenceMedia,
-              deadline: videoDeadline,
-            },
-          )
-          const videoResult = buildVideoResult(finalStatus, model, aspectRatio)
-          orderedVideoResults[index] = videoResult
-          return videoResult
-        } catch (error) {
-          videoPollErrors.push(normalizeErrorMessage(error, '部分视频生成失败'))
-          throw error
+          await withAccountGenerationSlot(async () => {
+            videoTaskProgress[index] = Math.max(videoTaskProgress[index], 1)
+            updateVideoBatchProgress()
+            chatStore.updateMessage(assistantId, { generateStatus: 'processing' })
+
+            let task: Awaited<ReturnType<typeof generateVideo>>
+            try {
+              task = await generateVideo({ ...videoParams })
+            } catch (error) {
+              videoCreateErrors.push(normalizeErrorMessage(error, '部分视频任务创建失败'))
+              throw error
+            }
+            if (!task.id) {
+              videoCreateErrors.push('视频任务创建成功但未返回任务 ID。')
+              return
+            }
+
+            try {
+              const finalStatus = await pollVideoStatus(
+                task.id,
+                (progress) => {
+                  videoTaskProgress[index] = Math.max(videoTaskProgress[index], 1, Math.min(99, progress))
+                  updateVideoBatchProgress()
+                },
+                {
+                  provider: task.provider,
+                  providerCreateEndpoint: task.providerCreateEndpoint,
+                  duration,
+                  resolution: videoResolution,
+                  hasReferenceMedia,
+                  deadline: videoDeadline,
+                },
+              )
+              orderedVideoResults[index] = buildVideoResult(finalStatus, model, aspectRatio)
+            } catch (error) {
+              videoPollErrors.push(normalizeErrorMessage(error, '部分视频生成失败'))
+              throw error
+            }
+          })
+        } catch {
+          // 单个任务失败只记录到 partialError，不丢弃同批其他已完成结果。
         } finally {
           videoTaskCompleted[index] = true
           updateVideoBatchProgress()
@@ -469,7 +482,7 @@ export function useGenerate() {
         }
       })
 
-      await Promise.allSettled(videoPollTasks)
+      await Promise.all(videoTasks)
 
       const videoResults = currentVideoResults()
       const allVideoErrors = [...videoCreateErrors, ...videoPollErrors]
@@ -497,7 +510,7 @@ export function useGenerate() {
       })
       showErrorMessage(errorMessage, '生成失败，请重试')
     } finally {
-      chatStore.isGenerating = false
+      chatStore.finishGenerating(assistantId)
     }
   }
 

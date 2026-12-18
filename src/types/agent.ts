@@ -136,7 +136,7 @@ export type AgentMessageStatus = 'streaming' | 'done' | 'stopped' | 'error'
 export type AgentGenerationKind = 'image' | 'video'
 export type AgentGenerationStatus = 'running' | 'succeeded' | 'failed'
 
-/** 用户本轮选择的生成范围：全片自动完成、只看首镜，或每批最多 4 镜后确认。 */
+/** 用户本轮选择的生成范围：全片自动完成、只看首镜，或每批最多 5 镜后确认。 */
 export type AgentStoryboardDelivery = 'full' | 'preview' | 'batch'
 export type AgentProductionStatus = 'running' | 'paused' | 'done' | 'failed'
 export type AgentStoryboardShotStatus = 'pending' | 'running' | 'succeeded' | 'failed'

@@ -127,14 +127,12 @@ import {
 import {
   AGENT_GENERATION_CONCURRENCY,
   AGENT_GENERATION_MAX_ATTEMPTS,
-  accountGenerationConcurrency,
   describeProduction,
   describeStoryboardPlan,
   generationConcurrencyForEngine,
   normalizeStoryboardToolInput,
   productionPendingShots,
   runGenerationQueue,
-  setAccountGenerationLimit,
   withAccountGenerationSlot,
 } from '@/features/agent/production'
 import {
@@ -1906,10 +1904,9 @@ export const useAgentStore = defineStore('agent', () => {
           (Number(/(\d{1,2})/.exec(b.id)?.[1]) || 999),
       )
       const pending = productionPendingShots(production)
-      // 并发按创作引擎切换：AIGC 模式最高 4 路，动画模式最多 2 路。
-      const concurrency = setAccountGenerationLimit(
-        generationConcurrencyForEngine(production.engine || conversation.creativeEngine),
-      )
+      // 提交并发按创作引擎切换：AIGC 模式最高 5 路，动画模式最多 2 路；
+      // 真正的上游槽位由所有入口共享的账号级并发池统一排队。
+      const concurrency = generationConcurrencyForEngine(production.engine || conversation.creativeEngine)
       production.status = 'running'
       const work = pending.map((shot) => {
         const generation = buildAgentGeneration({
@@ -2075,9 +2072,7 @@ export const useAgentStore = defineStore('agent', () => {
         shot.referenceImage && shot.referenceSource !== 'code')?.referenceImage : undefined)
     // 逐镜参考图是后面所有镜头的风格种子，必须先把模板风格约束写进提示词。
     const styleContract = templateStyleContractFor(conversation)
-    const referenceConcurrency = setAccountGenerationLimit(
-      generationConcurrencyForEngine('aigc'),
-    )
+    const referenceConcurrency = generationConcurrencyForEngine('aigc')
     await runGenerationQueue(pending, async (shot) => {
       shot.referenceStatus = 'running'
       shot.referenceError = undefined
@@ -2767,7 +2762,6 @@ export const useAgentStore = defineStore('agent', () => {
           [...conversation.messages].reverse().find((message) => message.role === 'assistant')
         if (!productionAssistant) throw new Error('找不到制作单对应的助手消息。')
         if (shotEngine === 'aigc') {
-          setAccountGenerationLimit(generationConcurrencyForEngine('aigc'))
           await runAigcProductionShot(conversation, productionAssistant, production, shot)
           syncProductionPlan(productionAssistant, production)
           persistNow()
@@ -3103,7 +3097,7 @@ export const useAgentStore = defineStore('agent', () => {
       totalShots: production.shots.length,
       queuedShotIds: pending.map((shot) => shot.id),
       completedShotIds: production.shots.filter((shot) => shot.status === 'succeeded').map((shot) => shot.id),
-      concurrency: accountGenerationConcurrency(),
+      concurrency: generationConcurrencyForEngine('aigc'),
       message: '完整制作单与所有镜号已持久化，本地队列已启动；每镜最多自动尝试3次，已成功镜头不会重复生成。最终状态以制作单和生成卡片为准。',
     }
   }

@@ -1,10 +1,14 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { Message } from '@/types/chat'
 
 export const useChatStore = defineStore('chat', () => {
   const messages = ref<Message[]>([])
-  const isGenerating = ref(false)
+  /** 正在生成中的 assistant 消息 id：支持图片/视频多轮并发，不再使用单个布尔值互斥。 */
+  const generatingMessageIds = ref<string[]>([])
+
+  const isGenerating = computed(() => generatingMessageIds.value.length > 0)
+  const activeGenerationCount = computed(() => generatingMessageIds.value.length)
 
   let _idCounter = 0
   function addMessage(message: Omit<Message, 'id' | 'timestamp'>): string {
@@ -24,9 +28,35 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function clearMessages() {
-    messages.value = []
+  function startGenerating(messageId: string) {
+    if (!messageId || generatingMessageIds.value.includes(messageId)) return
+    generatingMessageIds.value.push(messageId)
   }
 
-  return { messages, isGenerating, addMessage, updateMessage, clearMessages }
+  function finishGenerating(messageId: string) {
+    if (!generatingMessageIds.value.includes(messageId)) return
+    generatingMessageIds.value = generatingMessageIds.value.filter((id) => id !== messageId)
+  }
+
+  function isMessageGenerating(messageId: string) {
+    return generatingMessageIds.value.includes(messageId)
+  }
+
+  function clearMessages() {
+    messages.value = []
+    generatingMessageIds.value = []
+  }
+
+  return {
+    messages,
+    isGenerating,
+    generatingMessageIds,
+    activeGenerationCount,
+    addMessage,
+    updateMessage,
+    startGenerating,
+    finishGenerating,
+    isMessageGenerating,
+    clearMessages,
+  }
 })

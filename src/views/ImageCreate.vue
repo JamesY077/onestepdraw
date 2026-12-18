@@ -58,7 +58,7 @@
                   </div>
                 </div>
                 <div class="batch-actions">
-                  <button class="ghost-pill" type="button" :disabled="isGenerating" @click="regenerate(currentBatch)">
+                  <button class="ghost-pill" type="button" @click="regenerate(currentBatch)">
                     重生成
                   </button>
                   <button class="ghost-pill" type="button" @click="reusePrompt(currentBatch)">
@@ -73,7 +73,7 @@
 
               <div v-if="currentBatch.status === 'failed'" class="batch-error">
                 <p>{{ currentBatch.error || '这一轮生成失败了。' }}</p>
-                <button class="ghost-pill" type="button" :disabled="isGenerating" @click="regenerate(currentBatch)">
+                <button class="ghost-pill" type="button" @click="regenerate(currentBatch)">
                   再试一次
                 </button>
               </div>
@@ -138,7 +138,7 @@
                 <button
                   class="ghost-pill"
                   type="button"
-                  :disabled="isPolishing || isGenerating || !hasPolishModel"
+                  :disabled="isPolishing || !hasPolishModel"
                   :title="polishButtonTitle"
                   @click="handlePolish"
                 >
@@ -148,11 +148,13 @@
                   class="generate-btn"
                   type="button"
                   :disabled="!canSend"
+                  :title="isGenerating ? '正在生成中，可继续发起新任务，共用同一账号并发额度' : undefined"
                   @click="handleSend"
                 >
                   <template v-if="isGenerating">
                     <span class="generate-spinner" aria-hidden="true" />
-                    {{ generatingProgress }}%
+                    生成
+                    <span class="generate-kbd">{{ activeGenerationCount }} 路 {{ generatingProgress }}%</span>
                   </template>
                   <template v-else>
                     生成
@@ -428,7 +430,6 @@
       :layout="layerEditorState.layout"
       :mode="layerEditorState.mode"
       :model-name="layerEditorState.modelName"
-      :generating="isGenerating"
       @close="layerEditorState = null"
       @regenerate="handleLayerRegenerate"
     />
@@ -572,7 +573,6 @@ const quickStarts = [
 ]
 
 const isExpandMode = computed(() => imageMode.value === 'expand')
-const isGenerating = computed(() => chatStore.isGenerating)
 const modelCapability = computed(() => getModelCapability(settingsStore.selectedModel))
 const isMossImageModel = computed(() => modelCapability.value?.imageRequestMode === 'moss')
 const isMultiReferenceModel = computed(
@@ -648,7 +648,6 @@ const promptPlaceholder = computed(() => {
 })
 
 const canSend = computed(() => {
-  if (isGenerating.value) return false
   if (isExpandMode.value) return !!uploadedFile.value
   if (!inputText.value.trim()) return false
   if (imageMode.value === 'image2image' && !uploadedFiles.value.length) return false
@@ -690,6 +689,12 @@ const batches = computed<ImageBatch[]>(() => {
   return result.reverse()
 })
 
+const activeImageBatches = computed(() =>
+  batches.value.filter((batch) => chatStore.isMessageGenerating(batch.assistantId)),
+)
+const activeGenerationCount = computed(() => activeImageBatches.value.length)
+const isGenerating = computed(() => activeGenerationCount.value > 0)
+
 const currentBatch = computed<ImageBatch | null>(() => {
   if (!batches.value.length) return null
   if (selectedBatchId.value) {
@@ -707,8 +712,8 @@ const pendingCount = computed(() => {
 })
 
 const generatingProgress = computed(() => {
-  const batch = batches.value[0]
-  if (!isGenerating.value || !batch) return 0
+  const batch = activeImageBatches.value[0]
+  if (!batch) return 0
   return Math.min(99, Math.max(batch.progress || 0, 1))
 })
 
@@ -1089,13 +1094,10 @@ function editLayers(result: GenerateResult) {
 }
 
 async function handleLayerRegenerate(layout: MossLayout) {
-  if (isGenerating.value) {
-    showErrorMessage('当前还有生成任务进行中，请等它完成后再按新布局生成。', undefined, 'SF-4001')
-    return
-  }
   const editorState = layerEditorState.value
   layerEditorState.value = null
   if (!editorState) return
+  selectedBatchId.value = null
 
   if (editorState.mode === 'global') {
     const baseFile = editorState.baseFile
@@ -1306,7 +1308,6 @@ async function handleSend() {
 
 /** 按历史记录原样重跑一轮（沿用当时的模型、比例、数量与生成方式）。 */
 async function regenerate(batch: ImageBatch) {
-  if (isGenerating.value) return
   lightboxOpen.value = false
 
   const sourceFiles = batch.uploadedFiles?.length
