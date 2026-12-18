@@ -35,6 +35,18 @@ import {
   normalizeMinimaxH3Response,
 } from '@/api/providers/video/minimaxH3Shared'
 import {
+  HAPPYWAN_TASKS_ENDPOINT,
+  HAPPYWAN_QUERY_TASKS_ENDPOINT,
+  buildHappyWanRequestBody,
+  collectHappyWanFirstFrame,
+  collectHappyWanLastFrame,
+  collectHappyWanReferenceAudios,
+  collectHappyWanReferenceImages,
+  collectHappyWanReferenceVideos,
+  normalizeHappyWanResponse,
+  normalizeHappyWanStatusResponse,
+} from '@/api/providers/video/happywanShared'
+import {
   buildKlingV4RequestBody,
   getKlingV4Endpoint,
   normalizeKlingV4VideoGenerateResponse,
@@ -48,6 +60,7 @@ import {
   prepareReferenceAudioForModel,
   ensurePublicVideoUrlForModel,
   ensureMinimaxH3VideoForModel,
+  ensureHappyWanVideoForModel,
   ensureSeedanceImageForModel,
   ensureSeedreamImageForModel,
   ensureMinimaxH3ImageForModel,
@@ -777,6 +790,75 @@ async function generateMinimaxH3Video(params: VideoGenerateRequest, canonicalMod
 }
 
 /**
+ * HappyWan 专用生成流程：
+ * 1. 首/尾帧与参考图已由通用上传流程处理为公网 URL（或压缩后的 dataURI）；
+ *    参考视频 / 音频按 HappyWan 体积与格式要求校验后整理为可提交地址。
+ * 2. 组装 input.media[] 与 parameters 后调用 video-synthesis 创建任务。
+ */
+async function generateHappyWanVideo(params: VideoGenerateRequest, canonicalModel: string): Promise<VideoGenerateResponse> {
+  const firstFrame = collectHappyWanFirstFrame(params)
+  const lastFrame = collectHappyWanLastFrame(params)
+  const referenceImages = collectHappyWanReferenceImages(params)
+  const referenceVideos = collectHappyWanReferenceVideos(params)
+  const referenceAudios = collectHappyWanReferenceAudios(params)
+  const hasFrames = !!(firstFrame || lastFrame)
+
+  let preparedVideos = referenceVideos
+  let preparedAudios = referenceAudios
+  if (!hasFrames) {
+    preparedVideos = await Promise.all(referenceVideos.map((url) => ensureHappyWanVideoForModel(url)))
+    preparedAudios = await Promise.all(referenceAudios.map((url) => prepareReferenceAudioForModel(url)))
+  }
+
+  let body: Record<string, unknown>
+  try {
+    body = buildHappyWanRequestBody({
+      ...params,
+      first_frame_image: firstFrame,
+      last_frame_image: lastFrame,
+      reference_images: referenceImages.length ? referenceImages : undefined,
+      reference_videos: preparedVideos.length ? preparedVideos : undefined,
+      reference_audios: preparedAudios.length ? preparedAudios : undefined,
+    }, canonicalModel)
+  } catch (error: any) {
+    throw new AppError(error?.message || 'HappyWan 请求参数不合法，请检查素材与参数后重试。', {
+      code: 'SF-5004',
+    })
+  }
+
+  debugLog('generateVideo provider=happywan body:', sanitizeDebugBody(body))
+  try {
+    const response = await postVideoCreateWithRetry(HAPPYWAN_TASKS_ENDPOINT, body)
+    return normalizeHappyWanResponse(response.data, canonicalModel)
+  } catch (error: any) {
+    debugLog('generateHappyWanVideo error:', {
+      status: error.response?.status,
+      data: error.response?.data,
+      message: error?.message,
+      code: error?.code,
+      cause: error?.cause?.message,
+    })
+    const status = error?.response?.status
+    const message = readUpstreamMessage(error)
+    if (status === 400 || status === 422) {
+      if (/resolution/i.test(message)) {
+        throw new AppError('HappyWan 的分辨率参数未被接受：仅支持 1080P、720P、480P，请调整分辨率后重试。')
+      }
+      if (/duration/i.test(message)) {
+        throw new AppError('HappyWan 的时长参数未被接受：普通生成支持 2-45 秒整数，编辑模式使用 -1 跟随原视频。')
+      }
+      if (/ratio/i.test(message)) {
+        throw new AppError('HappyWan 的画幅比例未被接受：请改用 adaptive 或 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9。')
+      }
+      throw new AppError(getApiErrorMessage(error, 'HappyWan 的参数未被接受，请调整提示词、素材或参数后重试。'))
+    }
+    throw new AppError(getApiErrorMessage(error, 'HappyWan 视频生成失败，请稍后重试或切换模型。'), {
+      code: 'SF-5001',
+    })
+  }
+}
+
+/**
  * 可灵 4.0 / 4.0-Flash 专用生成流程：
  * 1. 参考图 / 首尾帧已由通用上传流程处理为公网 URL（或压缩后的 dataURI）；
  * 2. 按能力组装新版 contents 请求体，端点由 URL 中的 {model} 指定；
@@ -840,6 +922,11 @@ export async function generateVideo(params: VideoGenerateRequest): Promise<Video
   // MiniMax-H3 走独立的 content 数组协议端点。
   if (provider.provider === 'minimax-h3') {
     return generateMinimaxH3Video(preparedParams, provider.models[0])
+  }
+
+  // HappyWan 走独立的 input.media[] 协议端点。
+  if (provider.provider === 'happywan') {
+    return generateHappyWanVideo(preparedParams, provider.models[0])
   }
 
   // 可灵 4.0 走新版「contents + settings」协议，需要按能力选择 text/image/omni 端点。
@@ -1070,6 +1157,15 @@ function normalizeMinimaxH3Status(data: any, taskId: string): VideoStatusRespons
   }
 }
 
+/** 归一化 HappyWan 任务查询结果，并把常见失败原因转成中文提示。 */
+function normalizeHappyWanStatus(data: any, taskId: string): VideoStatusResponse {
+  const normalized = normalizeHappyWanStatusResponse(data, taskId)
+  return {
+    ...normalized,
+    error: formatVideoTaskError(normalized.error),
+  }
+}
+
 export async function getVideoStatusWithProvider(
   taskId: string,
   provider?: string,
@@ -1089,6 +1185,23 @@ export async function getVideoStatusWithProvider(
         data: error.response?.data,
       })
       throw new AppError(getApiErrorMessage(error, `Seedance 视频状态查询失败 (task: ${taskId})`), {
+        code: error?.response?.status ? `http_${error.response.status}` : 'network',
+      })
+    }
+  }
+
+  // HappyWan 走独立任务查询接口：/multimodal/happywan/videos/tasks/{task_id}
+  if (normalizedProvider === 'happywan') {
+    try {
+      debugLog(`getVideoStatus provider=happywan endpoint=${HAPPYWAN_QUERY_TASKS_ENDPOINT}/${taskId}`)
+      const response = await client.get(`${HAPPYWAN_QUERY_TASKS_ENDPOINT}/${encodeURIComponent(taskId)}`)
+      return normalizeHappyWanStatus(response.data, taskId)
+    } catch (error: any) {
+      debugLog('getVideoStatus happywan error:', {
+        status: error.response?.status,
+        data: error.response?.data,
+      })
+      throw new AppError(getApiErrorMessage(error, `HappyWan 视频状态查询失败 (task: ${taskId})`), {
         code: error?.response?.status ? `http_${error.response.status}` : 'network',
       })
     }

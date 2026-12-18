@@ -1,6 +1,7 @@
 import type { UploadedFile } from '@/types/chat'
 import type { ModelCapability, VideoGenerationMode } from '@/types/model'
 import type { ImageGenerateRequest, VideoGenerateRequest } from '@/types/api'
+import { normalizeHappyWanResolution } from '@/api/providers/video/happywanShared'
 import { aspectRatioToDimensions, aspectRatioToImageSize } from '@/features/generate/aspectRatio'
 import { fileToBase64, toRawBase64 } from '@/features/generate/files'
 import { setVideoRatio, deleteVideoRatio } from '@/features/generate/video'
@@ -400,6 +401,105 @@ export async function buildVideoParams(
       delete videoParams.video_list
       delete videoParams.subject_reference
       delete videoParams.audio
+      delete videoParams.movement_amplitude
+      delete videoParams.off_peak
+      delete videoParams.seed
+      delete videoParams.style
+      delete videoParams.payload
+      delete videoParams.extra_body
+      break
+    }
+    case 'happywan': {
+      // HappyWan 走 /multimodal/happywan/videos/video-synthesis，input.media[] 素材协议。
+      // 首/尾帧与 reference_* 互斥；edit 固定 ratio=adaptive、duration=-1；extend 仅参考视频。
+      const startFrameIndex = uploadedFiles.findIndex((file) => file.purpose === 'start-frame')
+      const endFrameIndex = uploadedFiles.findIndex((file) => file.purpose === 'end-frame')
+      const hasFrameUploads = startFrameIndex >= 0 || endFrameIndex >= 0
+
+      if (hasFrameUploads) {
+        if (startFrameIndex >= 0 && uploadValues[startFrameIndex]) {
+          videoParams.first_frame_image = uploadValues[startFrameIndex]
+        }
+        if (endFrameIndex >= 0 && uploadValues[endFrameIndex]) {
+          videoParams.last_frame_image = uploadValues[endFrameIndex]
+        }
+        if (endFrameIndex >= 0 && startFrameIndex < 0 && uploadValues[endFrameIndex]) {
+          delete videoParams.first_frame_image
+        }
+      } else if (
+        videoGenerationMode === 'multimodalReference2video' ||
+        videoGenerationMode === 'editVideo' ||
+        videoGenerationMode === 'extendVideo'
+      ) {
+        const referenceImages: string[] = []
+        const referenceVideos: string[] = []
+        const referenceAudios: string[] = []
+        uploadedFiles.forEach((file, index) => {
+          const value = uploadValues[index]
+          if (!value) return
+          if (file.purpose === 'multimodal-video' || file.type === 'video') {
+            referenceVideos.push(value)
+          } else if (file.purpose === 'multimodal-audio' || file.type === 'audio') {
+            referenceAudios.push(value)
+          } else {
+            referenceImages.push(value)
+          }
+        })
+        if (videoGenerationMode === 'extendVideo') {
+          if (!referenceVideos.length) {
+            throw new Error('HappyWan「延长视频」只支持上传参考视频（reference_video）。')
+          }
+          if (referenceImages.length || referenceAudios.length) {
+            throw new Error('HappyWan「延长视频」仅支持参考视频，请移除图片或音频素材。')
+          }
+        }
+        if (referenceImages.length) videoParams.reference_images = referenceImages
+        if (referenceVideos.length) videoParams.reference_videos = referenceVideos
+        if (referenceAudios.length) videoParams.reference_audios = referenceAudios
+      } else if (uploadValue) {
+        if (videoGenerationMode === 'endFrame2video' || primaryFile?.purpose === 'end-frame') {
+          videoParams.last_frame_image = uploadValue
+        } else {
+          videoParams.first_frame_image = uploadValue
+        }
+      }
+
+      if (videoGenerationMode === 'editVideo') {
+        videoParams.reference_task_type = 'edit'
+        videoParams.duration = -1
+        setVideoRatio(videoParams, 'adaptive')
+      } else if (videoGenerationMode === 'extendVideo') {
+        videoParams.reference_task_type = 'extend'
+        videoParams.duration = duration === -1
+          ? -1
+          : Math.min(45, Math.max(2, Math.round(duration || 5)))
+        setVideoRatio(videoParams, 'adaptive')
+      } else {
+        videoParams.reference_task_type = 'auto'
+        videoParams.duration = duration === -1
+          ? -1
+          : Math.min(45, Math.max(2, Math.round(duration || 5)))
+        setVideoRatio(videoParams, aspectRatio || 'adaptive')
+      }
+
+      videoParams.resolution = normalizeHappyWanResolution(videoResolution)
+      videoParams.audio = true
+      videoParams.watermark = false
+      delete videoParams.seconds
+      delete videoParams.size
+      delete videoParams.image
+      delete videoParams.image_url
+      delete videoParams.image_tail
+      delete videoParams.images
+      delete videoParams.img_url
+      delete videoParams.image_list
+      delete videoParams.video_url
+      delete videoParams.video_list
+      delete videoParams.subject_reference
+      delete videoParams.first_frame_url
+      delete videoParams.last_frame_url
+      delete videoParams.start_image
+      delete videoParams.end_image
       delete videoParams.movement_amplitude
       delete videoParams.off_peak
       delete videoParams.seed

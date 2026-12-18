@@ -158,6 +158,12 @@ export interface VideoGenerateRequest {
   movement_amplitude?: string
   off_peak?: boolean
   watermark?: boolean
+  /** HappyWan 任务模式：auto / reference / edit / extend。 */
+  reference_task_type?: 'auto' | 'reference' | 'edit' | 'extend' | string
+  /** HappyWan 是否返回尾帧图片链接，默认 false。 */
+  return_last_frame?: boolean
+  /** HappyWan 输出格式：mp4 / mov。 */
+  output_format?: 'mp4' | 'mov' | string
   seed?: number
   style?: string
   payload?: string
@@ -201,6 +207,7 @@ export interface VideoStatusResponse {
   model: string
   progress?: number
   video_url?: string
+  last_frame_url?: string
   seconds?: number
   size?: string
   provider?: string

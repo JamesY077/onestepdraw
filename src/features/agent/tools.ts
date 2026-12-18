@@ -5,21 +5,36 @@ import type {
   AgentGeneration,
   AgentGenerationKind,
 } from '@/types/agent'
+import {
+  normalizeAgentVideoAspectRatio,
+  normalizeAgentVideoDuration,
+  normalizeAgentVideoResolution,
+  resolveAgentVideoModel,
+} from '@/features/agent/videoModel'
 
 /** 对话 Agent 默认使用的图片 / 视频模型。 */
 export const AGENT_IMAGE_MODEL = 'MiniMax-H3-Image'
 export const AGENT_IMAGE_MODEL_LABEL = 'MiniMax H3 Image'
-export const AGENT_VIDEO_MODEL = 'MiniMax-H3'
-export const AGENT_VIDEO_MODEL_LABEL = 'MiniMax H3'
-
 export const AGENT_IMAGE_ASPECT_RATIOS = ['16:9', '4:3', '3:4', '1:1', '9:16'] as const
-export const AGENT_VIDEO_ASPECT_RATIOS = ['16:9', '9:16', '1:1'] as const
 export const AGENT_IMAGE_DEFAULT_ASPECT = '16:9'
-export const AGENT_VIDEO_DEFAULT_ASPECT = '16:9'
-export const AGENT_VIDEO_DEFAULT_RESOLUTION = '768P'
-export const AGENT_VIDEO_DEFAULT_DURATION = 5
-export const AGENT_VIDEO_MIN_DURATION = 4
-export const AGENT_VIDEO_MAX_DURATION = 15
+
+// 视频模型能力与默认值统一放在 videoModel.ts，tools.ts 继续导出常量兼容既有调用。
+export {
+  AGENT_HAPPYWAN_ASPECT_RATIOS,
+  AGENT_HAPPYWAN_MODEL,
+  AGENT_HAPPYWAN_PRIME_MODEL,
+  AGENT_VIDEO_ASPECT_RATIOS,
+  AGENT_VIDEO_DEFAULT_ASPECT,
+  AGENT_VIDEO_DEFAULT_DURATION,
+  AGENT_VIDEO_DEFAULT_RESOLUTION,
+  AGENT_VIDEO_MAX_DURATION,
+  AGENT_VIDEO_MIN_DURATION,
+  AGENT_VIDEO_MODEL,
+  AGENT_VIDEO_MODEL_CAPABILITIES,
+  AGENT_VIDEO_MODEL_IDS,
+  AGENT_VIDEO_MODEL_LABEL,
+  resolveAgentVideoModel,
+} from '@/features/agent/videoModel'
 
 export type AgentToolName =
   | 'search_knowledge'
@@ -490,14 +505,15 @@ export function buildAgentGeneration(call: AgentToolCall): AgentGeneration | nul
     }
   }
 
-  const duration = normalizeDuration(call.args.duration)
-  const requestedResolution = String(call.args.resolution || '').toUpperCase()
-  // 生成模型最高 2K：4K 只用于成片导出，AIGC 单镜生成时降到当前最高档。
-  const resolution = requestedResolution === '2K' || requestedResolution === '4K'
-    ? '2K'
-    : requestedResolution === '1080P'
-      ? '1080P'
-      : AGENT_VIDEO_DEFAULT_RESOLUTION
+  const videoModel = resolveAgentVideoModel(
+    call.args.model ?? call.args.video_model ?? call.args.videoModel,
+  )
+  const aspectRatio = normalizeAgentVideoAspectRatio(
+    call.args.aspect_ratio || call.args.ratio,
+    videoModel,
+  )
+  const resolution = normalizeAgentVideoResolution(call.args.resolution, videoModel)
+  const duration = normalizeAgentVideoDuration(call.args.duration, videoModel)
 
   return {
     id,
@@ -505,9 +521,9 @@ export function buildAgentGeneration(call: AgentToolCall): AgentGeneration | nul
     status: 'running',
     prompt,
     sceneId: sceneId || undefined,
-    model: AGENT_VIDEO_MODEL,
-    modelLabel: AGENT_VIDEO_MODEL_LABEL,
-    aspectRatio: normalizeOption(call.args.aspect_ratio || call.args.ratio, AGENT_VIDEO_ASPECT_RATIOS, AGENT_VIDEO_DEFAULT_ASPECT),
+    model: videoModel.model,
+    modelLabel: videoModel.label,
+    aspectRatio,
     resolution,
     duration,
     createdAt,
@@ -538,12 +554,6 @@ function normalizeOption(
   if (raw === '竖屏') return '9:16'
   if (raw === '方图' || raw === '正方形') return '1:1'
   return fallback
-}
-
-function normalizeDuration(value: unknown): number {
-  const number = Number(value)
-  if (!Number.isFinite(number)) return AGENT_VIDEO_DEFAULT_DURATION
-  return Math.min(AGENT_VIDEO_MAX_DURATION, Math.max(AGENT_VIDEO_MIN_DURATION, Math.round(number)))
 }
 
 function asText(value: unknown): string {

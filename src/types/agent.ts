@@ -337,6 +337,8 @@ export interface AgentStoryboardPlan {
   aspectRatio: string
   resolution: string
   delivery: AgentStoryboardDelivery
+  /** AIGC 视频模型；旧分镜缺省为 MiniMax-H3。 */
+  videoModel?: string
   shots: AgentStoryboardDraftShot[]
   status: 'draft' | 'confirmed'
   messageId?: string
@@ -355,6 +357,8 @@ export interface AgentProduction {
   aspectRatio: string
   resolution: string
   delivery: AgentStoryboardDelivery
+  /** AIGC 视频模型；旧制作单缺省为 MiniMax-H3。 */
+  videoModel?: string
   batchSize: number
   status: AgentProductionStatus
   messageId?: string

@@ -264,7 +264,7 @@
                   class="ratio-chip"
                   :class="{ active: settingsStore.aspectRatio === option.value }"
                   type="button"
-                  :disabled="isFrameRatioLocked || isEditVideoMode || isReferenceVideoRatioLocked"
+                  :disabled="isFrameRatioLocked || isEditVideoMode || isExtendVideoMode || isReferenceVideoRatioLocked"
                   @click="selectAspectRatio(option.value)"
                 >
                   <span class="ratio-box" :style="{ width: `${option.boxWidth}px`, height: `${option.boxHeight}px` }" />
@@ -273,6 +273,7 @@
               </div>
               <p v-if="isFrameRatioLocked" class="rail-hint">图生 / 尾帧 / 首尾帧模式下，视频比例由上传图片决定。</p>
               <p v-if="isEditVideoMode" class="rail-hint">编辑视频模式下，输出比例与时长跟随被编辑的原视频。</p>
+              <p v-if="isExtendVideoMode" class="rail-hint">延长视频模式下，输出比例跟随参考视频。</p>
               <p v-if="isReferenceVideoRatioLocked" class="rail-hint">带参考视频时，输出比例跟随参考视频。</p>
             </section>
 
@@ -296,6 +297,9 @@
               </p>
               <p v-else-if="modelCapability?.videoRequestMode === 'seedance-2'" class="rail-hint">
                 Seedance 默认 720P；2.0 / 2.5 支持 1080P 与 4K，Fast / Mini 最高 720P。
+              </p>
+              <p v-else-if="modelCapability?.videoRequestMode === 'happywan'" class="rail-hint">
+                HappyWan 默认 1080P，支持 1080P / 720P / 480P；生成结果默认自带同步音频。
               </p>
             </section>
 
@@ -519,7 +523,8 @@
                 <div v-else-if="videoMode === 'editVideo'" class="multimodal-panel edit-video-panel">
                   <p class="multimodal-note">
                     编辑视频
-                    <small>提供「待编辑视频 + 参考图片 + 提示词」，完成替换主体、对象增删改、局部重绘/修复等编辑；仅需 1 个视频 + 1 张图片。可在文本中输入 <b>@</b> 精确指定素材位置，例如「将 @视频1 礼盒中的香水替换成 @图片1 中的面霜，运镜不变」。支持常见格式：图片 PNG / JPG / WebP，视频 MP4 / MOV / WebM。</small>
+                    <small v-if="isHappyWanVideoModel">提供「待编辑视频 + 提示词」完成替换主体、对象增删改、局部重绘/修复等编辑；参考图片可选，上传后作为替换依据。可在文本中输入 <b>@</b> 精确指定素材位置，例如「将 @视频1 礼盒中的香水替换成 @图片1 中的面霜，运镜不变」。支持常见格式：图片 PNG / JPG / WebP，视频 MP4 / MOV / WebM。</small>
+                    <small v-else>提供「待编辑视频 + 参考图片 + 提示词」，完成替换主体、对象增删改、局部重绘/修复等编辑；仅需 1 个视频 + 1 张图片。可在文本中输入 <b>@</b> 精确指定素材位置，例如「将 @视频1 礼盒中的香水替换成 @图片1 中的面霜，运镜不变」。支持常见格式：图片 PNG / JPG / WebP，视频 MP4 / MOV / WebM。</small>
                   </p>
                   <div class="frame-upload-grid">
                     <div class="upload-mini-row upload-card-row frame-upload-card" :class="{ 'has-file': !!editVideoFile }">
@@ -553,12 +558,37 @@
                         +
                       </button>
                       <div class="upload-copy">
-                        <span class="upload-label">图片1</span>
-                        <span class="upload-hint">请上传想要替换成的图片，支持 PNG / JPG / WebP 等格式</span>
+                        <span class="upload-label">图片1<span v-if="isHappyWanVideoModel">（可选）</span></span>
+                        <span class="upload-hint">{{ isHappyWanVideoModel ? '可选：上传编辑时用于替换或参考的图片，支持 PNG / JPG / WebP 等格式' : '请上传想要替换成的图片，支持 PNG / JPG / WebP 等格式' }}</span>
                       </div>
                       <span v-if="editImageFile" class="pill-filename">{{ editImageFile.name }}</span>
                       <button v-if="editImageFile" class="text-btn" type="button" @click="removeEditFile('image')">移除</button>
                     </div>
+                  </div>
+                </div>
+
+                <div v-else-if="videoMode === 'extendVideo'" class="multimodal-panel extend-video-panel">
+                  <p class="multimodal-note">
+                    延长视频
+                    <small>上传一段参考视频（仅支持视频素材），模型会基于原视频继续延展生成；输出比例跟随参考视频。可在提示词里描述延续的动作、镜头与节奏。</small>
+                  </p>
+                  <div class="upload-mini-row upload-card-row frame-upload-card" :class="{ 'has-file': !!editVideoFile }">
+                    <input
+                      ref="editVideoInput"
+                      type="file"
+                      :accept="VIDEO_FILE_ACCEPT"
+                      class="file-input"
+                      @change="handleEditFileChange($event, 'video')"
+                    />
+                    <button class="upload-btn upload-icon-btn" type="button" aria-label="上传参考视频" @click="editVideoInput?.click()">
+                      +
+                    </button>
+                    <div class="upload-copy">
+                      <span class="upload-label">参考视频</span>
+                      <span class="upload-hint">请上传用于延长的视频，支持 MP4 / MOV / WebM 等格式</span>
+                    </div>
+                    <span v-if="editVideoFile" class="pill-filename">{{ editVideoFile.name }}</span>
+                    <button v-if="editVideoFile" class="text-btn" type="button" @click="removeEditFile('video')">移除</button>
                   </div>
                 </div>
 
@@ -1342,6 +1372,17 @@ const minimaxH3VideoModeOptions: Array<{ value: VideoMode; label: string }> = [
   { value: 'multimodalReference2video', label: '多模态参考' },
 ]
 
+// HappyWan：文生 / 图生（首帧）/ 尾帧 / 首尾帧 / 多模态参考 / 编辑视频 / 延长视频。
+const happyWanVideoModeOptions: Array<{ value: VideoMode; label: string }> = [
+  { value: 'text2video', label: '文生视频' },
+  { value: 'image2video', label: '图生视频' },
+  { value: 'endFrame2video', label: '尾帧生视频' },
+  { value: 'startEnd2video', label: '首尾帧生视频' },
+  { value: 'multimodalReference2video', label: '多模态参考' },
+  { value: 'editVideo', label: '编辑视频' },
+  { value: 'extendVideo', label: '延长视频' },
+]
+
 
 const hasPromptPolishModelConfigured = computed(
   () => settingsStore.promptPolishEnabled && !!settingsStore.promptPolishModel.trim(),
@@ -1421,24 +1462,26 @@ const isKlingReferenceMode = computed(
 
 const isSeedanceVideoModel = computed(() => settingsStore.mediaType === 'video' && modelCapability.value?.videoRequestMode === 'seedance-2')
 const isMinimaxH3VideoModel = computed(() => settingsStore.mediaType === 'video' && modelCapability.value?.videoRequestMode === 'minimax-h3')
+const isHappyWanVideoModel = computed(() => settingsStore.mediaType === 'video' && modelCapability.value?.videoRequestMode === 'happywan')
 // MiniMax-H3 帧图模式（图生 / 尾帧 / 首尾帧）：比例由上传图片决定，不支持手动调整。
 const isFrameRatioLocked = computed(
   () =>
     (isMinimaxH3VideoModel.value && ['image2video', 'endFrame2video', 'startEnd2video'].includes(videoMode.value)) ||
     (isKlingV4VideoModel.value && ['image2video', 'startEnd2video'].includes(videoMode.value)),
 )
-// 多模态参考：Seedance 2.0 与 MiniMax-H3 共用「素材 + @ 引用」面板。
-const isMultimodalReferenceMode = computed(() => (isSeedanceVideoModel.value || isMinimaxH3VideoModel.value) && videoMode.value === 'multimodalReference2video')
+// 多模态参考：Seedance 2.0 / MiniMax-H3 / HappyWan 共用「素材 + @ 引用」面板。
+const isMultimodalReferenceMode = computed(() => (isSeedanceVideoModel.value || isMinimaxH3VideoModel.value || isHappyWanVideoModel.value) && videoMode.value === 'multimodalReference2video')
 // Seedance 多模态参考带参考视频时，输出比例必须跟随参考视频（上游只接受 adaptive）。
 const isReferenceVideoRatioLocked = computed(
   () => isSeedanceVideoModel.value && videoMode.value === 'multimodalReference2video' && multimodalVideos.value.length > 0,
 )
-const isEditVideoMode = computed(() => isSeedanceVideoModel.value && videoMode.value === 'editVideo')
+const isEditVideoMode = computed(() => (isSeedanceVideoModel.value || isHappyWanVideoModel.value) && videoMode.value === 'editVideo')
+const isExtendVideoMode = computed(() => isHappyWanVideoModel.value && videoMode.value === 'extendVideo')
 // 多模态参考、编辑视频、Kling 参考生视频都使用「素材 + @ 引用」的面板
 const isSeedanceMentionMode = computed(() => isMultimodalReferenceMode.value || isEditVideoMode.value || isKlingReferenceMode.value)
 
 
-const usesViduLikeVideoMode = computed(() => isViduVideoModel.value || isMinimaxHailuoVideoModel.value || isMinimaxH3VideoModel.value || isKlingMultimodalVideoModel.value || isKlingV4VideoModel.value || isSeedanceVideoModel.value)
+const usesViduLikeVideoMode = computed(() => isViduVideoModel.value || isMinimaxHailuoVideoModel.value || isMinimaxH3VideoModel.value || isHappyWanVideoModel.value || isKlingMultimodalVideoModel.value || isKlingV4VideoModel.value || isSeedanceVideoModel.value)
 // 统一引用开关：MiniMax-H3 等视频模型只要处于「多模态参考」模式，就复用 seedance2 的 @ 引用面板。
 const isMentionReferenceMode = computed(
   () =>
@@ -1448,6 +1491,7 @@ const isMentionReferenceMode = computed(
 )
 const activeVideoModeOptions = computed(() => {
   if (isMinimaxHailuoVideoModel.value) return minimaxHailuoVideoModeOptions
+  if (isHappyWanVideoModel.value) return happyWanVideoModeOptions
   if (isMinimaxH3VideoModel.value) return minimaxH3VideoModeOptions
   if (isKlingV4VideoModel.value) return isKlingV4FlashModel.value ? klingV4FlashVideoModeOptions : klingV4VideoModeOptions
   if (isKlingMotionControlVideoModel.value) return klingMotionControlVideoModeOptions
@@ -1459,6 +1503,10 @@ const activeVideoModeOptions = computed(() => {
 
 })
 const mentionableAssets = computed<UploadedFile[]>(() => {
+  // 延长视频：只允许单个参考视频
+  if (isExtendVideoMode.value) {
+    return [editVideoFile.value].filter((item): item is UploadedFile => !!item)
+  }
   // 编辑视频：固定「视频1 + 图片1」，用于 @ 引用与彩色标签
   if (isEditVideoMode.value) {
     return [editVideoFile.value, editImageFile.value].filter((item): item is UploadedFile => !!item)
@@ -1663,7 +1711,8 @@ const needsMaterialAttention = computed(() => {
   if (videoMode.value === 'startEnd2video') return !viduStartFrame.value
   if (videoMode.value === 'referenceImage2video') return multimodalImages.value.length === 0
   if (videoMode.value === 'subjectReference2video') return !uploadedFile.value
-  if (videoMode.value === 'editVideo') return !editVideoFile.value || !editImageFile.value
+  if (videoMode.value === 'editVideo') return isHappyWanVideoModel.value ? !editVideoFile.value : !editVideoFile.value || !editImageFile.value
+  if (videoMode.value === 'extendVideo') return !editVideoFile.value
   return false
 })
 const materialSummaryLabel = computed(() => {
@@ -1695,7 +1744,14 @@ const materialSummaryLabel = computed(() => {
     }
     if (videoMode.value === 'editVideo') {
       const count = [editVideoFile.value, editImageFile.value].filter(Boolean).length
+      if (isHappyWanVideoModel.value) {
+        if (!editVideoFile.value) return '编辑素材待上传'
+        return editImageFile.value ? '编辑素材已齐' : '待编辑视频已添加（图片可选）'
+      }
       return count === 2 ? '编辑素材已齐' : `编辑素材 ${count}/2`
+    }
+    if (videoMode.value === 'extendVideo') {
+      return editVideoFile.value ? '延长参考视频已添加' : '参考视频待上传'
     }
     if (videoMode.value === 'subjectReference2video') return uploadedFile.value ? '主体参考已添加' : '主体图待上传'
   }
@@ -1720,6 +1776,9 @@ const inputPlaceholder = computed(() => {
   }
   if (usesViduLikeVideoMode.value && videoMode.value === 'startEnd2video') {
     return '描述首帧到尾帧之间的变化过程、镜头运动、节奏和氛围。'
+  }
+  if (isExtendVideoMode.value) {
+    return '描述参考视频如何继续延展：后续动作、镜头运动、节奏和收尾。'
   }
   if (isImageMultiReferenceMode.value) {
     return '描述生成目标，可输入 @ 引用图片，例如「把 @图片1 的人物放进 @图片2 的场景，保持图2 的光线」。'
@@ -1752,8 +1811,12 @@ const canSend = computed(() => {
   if (usesViduLikeVideoMode.value) {
     if (videoMode.value === 'text2video') return true
     if (videoMode.value === 'multimodalReference2video') return true
-    // 编辑视频：需上传待编辑视频 + 替换图片
-    if (videoMode.value === 'editVideo') return !!editVideoFile.value && !!editImageFile.value
+    // 编辑视频：Seedance 需待编辑视频 + 替换图片；HappyWan 仅需待编辑视频，图片可选
+    if (videoMode.value === 'editVideo') {
+      return isHappyWanVideoModel.value ? !!editVideoFile.value : !!editVideoFile.value && !!editImageFile.value
+    }
+    // 延长视频：需上传参考视频
+    if (videoMode.value === 'extendVideo') return !!editVideoFile.value
     // 参考生视频（Kling Omni / O1）：至少 1 张参考图片（复用 multimodalImages）
     if (videoMode.value === 'referenceImage2video') return multimodalImages.value.length > 0
 
@@ -2546,7 +2609,7 @@ watch(
     if (settingsStore.mediaType === 'image' && capability?.imageReferenceMode !== 'multi') {
       clearMultimodalAssets()
     }
-    const usesModeSwitcher = settingsStore.mediaType === 'video' && ['viduq3-fast', 'minimax-hailuo', 'minimax-h3', 'kling-v26', 'kling-v3', 'kling-omni', 'kling-v4', 'seedance-2'].includes(capability?.videoRequestMode || '')
+    const usesModeSwitcher = settingsStore.mediaType === 'video' && ['viduq3-fast', 'minimax-hailuo', 'minimax-h3', 'happywan', 'kling-v26', 'kling-v3', 'kling-omni', 'kling-v4', 'seedance-2'].includes(capability?.videoRequestMode || '')
     if (!usesModeSwitcher) {
       videoMode.value = 'text2video'
       removeViduFrames()
@@ -2558,6 +2621,7 @@ watch(
       removeViduFrames()
       removeMotionControlFiles()
       clearMultimodalAssets()
+      clearEditFiles()
     }
 
     if (uploadedFile.value?.type === 'image' && !capability?.localUploadInputs?.includes('image')) {
@@ -2803,6 +2867,8 @@ async function handleSend() {
         : videoMode.value === 'multimodalReference2video' || videoMode.value === 'editVideo'
 
           ? (mentionableAssets.value.length ? [...mentionableAssets.value] : null)
+        : videoMode.value === 'extendVideo'
+          ? (editVideoFile.value ? [editVideoFile.value] : null)
 
 
         : videoMode.value === 'subjectReference2video'
@@ -2824,6 +2890,7 @@ async function handleSend() {
   removeViduFrames({ revoke: false })
   removeMotionControlFiles({ revoke: false })
   clearMultimodalAssets({ revoke: false })
+  clearEditFiles({ revoke: false })
   showMentionMenu.value = false
   referenceUrl.value = ''
 

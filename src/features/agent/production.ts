@@ -4,6 +4,7 @@ import type {
   AgentStoryboardDelivery,
   AgentStoryboardShot,
 } from '@/types/agent'
+import { resolveAgentVideoModel } from '@/features/agent/videoModel'
 
 /** AIGC 模式（整片由上游生成）允许的最高并发：全片可以有很多镜，但同时执行的上游生成最多 4 个。 */
 export const AGENT_GENERATION_CONCURRENCY = 4
@@ -33,6 +34,8 @@ export interface StoryboardToolInput {
   aspectRatio: string
   resolution: string
   delivery: AgentStoryboardDelivery
+  /** 整片 AIGC 视频模型；缺省为 MiniMax-H3，可选 HappyWan / HappyWan-Prime。 */
+  videoModel: string
   shots: Array<Pick<AgentStoryboardShot, 'id' | 'prompt' | 'duration' | 'engine'> & { referenceSvg?: string }>
 }
 
@@ -52,6 +55,7 @@ function normalizeSceneId(value: unknown): string {
 export function normalizeStoryboardToolInput(value: unknown): StoryboardToolInput {
   if (!value || typeof value !== 'object') throw new Error('完整分镜参数无效。')
   const raw = value as Record<string, any>
+  const videoModel = resolveAgentVideoModel(raw.model ?? raw.video_model)
   const source = Array.isArray(raw.shots) ? raw.shots : []
   if (source.length < 1) throw new Error('分镜至少需要一个镜头。')
   if (source.length > MAX_STORYBOARD_SHOTS) throw new Error(`一支片最多记录 ${MAX_STORYBOARD_SHOTS} 个镜头。`)
@@ -61,8 +65,9 @@ export function normalizeStoryboardToolInput(value: unknown): StoryboardToolInpu
     if (ids.has(id)) throw new Error(`镜号 ${id} 重复，请保留唯一且连续的分镜。`)
     ids.add(id)
     const duration = Number(item?.duration)
-    if (!Number.isInteger(duration) || duration < 4 || duration > 15) {
-      throw new Error(`${id} 的时长必须是 4-15 秒整数。`)
+    const { minDuration, maxDuration } = videoModel
+    if (!Number.isInteger(duration) || duration < minDuration || duration > maxDuration) {
+      throw new Error(`${id} 的时长必须是 ${minDuration}-${maxDuration} 秒整数。`)
     }
     const engine = item?.engine === 'animation' || item?.engine === 'aigc'
       ? item.engine as 'animation' | 'aigc'
@@ -78,10 +83,10 @@ export function normalizeStoryboardToolInput(value: unknown): StoryboardToolInpu
   const delivery = ['full', 'preview', 'batch'].includes(raw.delivery)
     ? raw.delivery as AgentStoryboardDelivery
     : 'full'
-  const aspectRatio = ['16:9', '9:16', '1:1'].includes(raw.aspect_ratio)
+  const aspectRatio = videoModel.aspectRatios.includes(raw.aspect_ratio)
     ? raw.aspect_ratio
     : '16:9'
-  const resolution = ['768P', '1080P', '2K', '4K'].includes(raw.resolution) ? raw.resolution : '2K'
+  const resolution = [...videoModel.resolutions, '768P', '2K', '4K'].includes(raw.resolution) ? raw.resolution : '2K'
   return {
     title: requiredText(raw.title, '片名', 80),
     brief: requiredText(raw.brief, '完整创作需求', 12000),
@@ -90,6 +95,7 @@ export function normalizeStoryboardToolInput(value: unknown): StoryboardToolInpu
     aspectRatio,
     resolution,
     delivery,
+    videoModel: videoModel.model,
     shots,
   }
 }
@@ -169,7 +175,7 @@ export function productionPendingShots(production: AgentProduction): AgentStoryb
 export function describeStoryboardPlan(plan?: AgentStoryboardPlan): string {
   if (!plan) return ''
   const shots = plan.shots.map((shot) => `${shot.id}${shot.engine && shot.engine !== plan.engine ? ` [${shot.engine === 'animation' ? '动画' : 'AIGC'}]` : ''} ${shot.duration}s · 参考${shot.referenceStatus === 'ready' ? '已就绪' : shot.referenceStatus === 'running' ? '生成中' : shot.referenceStatus === 'failed' ? '失败' : '待重做'}${shot.referenceName ? ` · ${shot.referenceName}` : ''}\n${shot.prompt}`).join('\n')
-  return `片名：${plan.title}\n状态：${plan.status === 'draft' ? '等待用户确认，禁止生成正式视频或创建动效工程' : '用户已确认'}\n完整需求：${plan.brief}\n连续性锚点：${plan.continuity}\n原始分镜：${plan.storyboardText || '见下方逐镜内容'}\n逐镜草案：\n${shots}`
+  return `片名：${plan.title}\nAIGC 视频模型：${resolveAgentVideoModel(plan.videoModel).label}\n状态：${plan.status === 'draft' ? '等待用户确认，禁止生成正式视频或创建动效工程' : '用户已确认'}\n完整需求：${plan.brief}\n连续性锚点：${plan.continuity}\n原始分镜：${plan.storyboardText || '见下方逐镜内容'}\n逐镜草案：\n${shots}`
 }
 
 /** 每轮系统提示词都带完整制作单，即使历史消息被窗口截断也不会只剩 S1。 */
@@ -179,6 +185,7 @@ export function describeProduction(production?: AgentProduction): string {
     `${shot.id} [${shot.status}]${shot.engine ? ` · ${shot.engine === 'animation' ? '动画' : 'AIGC'}` : ''} ${shot.duration}s${shot.attempt ? ` · 第${shot.attempt}次尝试` : ''}${shot.error ? ` · ${shot.error}` : ''}${shot.narration ? `\n旁白：${shot.narration}` : ''}\n${shot.prompt}`,
   ).join('\n')
   return `片名：${production.title}
+AIGC 视频模型：${resolveAgentVideoModel(production.videoModel).label}
 状态：${production.status}；生成方式：${production.delivery}；并发上限：${accountGenerationLimit}；批次大小：${production.batchSize}
 入轨顺序：${production.shots.map((shot) => shot.id).join(' → ')}（按故事顺序，不按完成先后）
 完整需求：${production.brief}

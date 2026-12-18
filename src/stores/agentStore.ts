@@ -95,7 +95,12 @@ import {
   motionDimensions,
   motionSourceHasAsset,
 } from '@/features/agent/motionTools'
-import { pollVideoStatus, VideoTaskFailedError } from '@/features/generate/video'
+import { pollVideoStatus, resolveVideoPollTimeoutMs, VideoTaskFailedError } from '@/features/generate/video'
+import {
+  AGENT_VIDEO_MODEL,
+  normalizeAgentVideoResolution,
+  resolveAgentVideoModel,
+} from '@/features/agent/videoModel'
 import { generateImage, generateVideo } from '@/api/stepframe'
 import { checkMotionProject, captureMotionFrames } from '@/api/motion'
 import { executePipelineTool } from '@/features/agent/pipelineTools'
@@ -1481,41 +1486,52 @@ export const useAgentStore = defineStore('agent', () => {
         generation.status = 'succeeded'
       } else {
         const reference = references[0] || null
+        const videoModel = resolveAgentVideoModel(generation.model)
+        const resolution = normalizeAgentVideoResolution(
+          generation.resolution || videoModel.defaultResolution,
+          videoModel,
+        )
         const params = await buildVideoParams(
           generation.prompt,
           generation.model,
           references.length > 1 ? references : reference,
           generation.aspectRatio,
-          generation.duration || 5,
-          'minimax-h3',
+          generation.duration || videoModel.defaultDuration,
+          videoModel.requestMode,
           'off',
-          generation.resolution || '768P',
+          resolution,
           generation.intent === 'edit' && reference?.type === 'video' ? 'editVideo' : null,
         )
         const task = generation.taskId
           ? {
               id: generation.taskId,
-              provider: generation.provider || 'minimax-h3',
+              provider: generation.provider || videoModel.provider,
               providerCreateEndpoint: generation.providerCreateEndpoint,
             }
           : await generateVideo(params)
         if (!task.id) throw new Error('视频任务创建成功但未返回任务 ID，请重试。')
         generation.taskId = task.id
-        generation.provider = task.provider || 'minimax-h3'
+        generation.provider = task.provider || videoModel.provider
         generation.providerCreateEndpoint = (task as any).providerCreateEndpoint
         // 建单后立刻落盘；后续轮询失败只恢复这个 taskId，绝不盲目重复建单。
         persistNow()
+        const provider = task.provider || generation.provider || videoModel.provider
+        const pollBudgetMs = resolveVideoPollTimeoutMs({
+          provider,
+          duration: generation.duration,
+          resolution,
+        })
         const finalStatus = await pollVideoStatus(
           task.id,
           (progress) => {
             generation.progress = progress
           },
           {
-            provider: task.provider || 'minimax-h3',
+            provider,
             providerCreateEndpoint: (task as any).providerCreateEndpoint,
             duration: generation.duration,
-            resolution: generation.resolution,
-            deadline: Date.now() + 60 * 60 * 1000,
+            resolution,
+            deadline: Date.now() + Math.max(60 * 60 * 1000, pollBudgetMs),
           },
         )
         const url = finalStatus.video_url || finalStatus.data?.find((item) => item.url)?.url
@@ -1900,6 +1916,7 @@ export const useAgentStore = defineStore('agent', () => {
           name: 'generate_video',
           args: {
             prompt: shot.prompt,
+            model: production.videoModel || AGENT_VIDEO_MODEL,
             aspect_ratio: production.aspectRatio,
             resolution: production.resolution,
             duration: shot.duration,
@@ -1938,6 +1955,7 @@ export const useAgentStore = defineStore('agent', () => {
             name: 'generate_video',
             args: {
               prompt: shot.prompt,
+              model: production.videoModel || AGENT_VIDEO_MODEL,
               aspect_ratio: production.aspectRatio,
               resolution: production.resolution,
               duration: shot.duration,
@@ -2112,15 +2130,20 @@ export const useAgentStore = defineStore('agent', () => {
     assistant: AgentMessage,
     call: AgentToolCall,
   ) {
-    let input = normalizeStoryboardToolInput(call.args)
+    const existingPlan = conversation.storyboard
+    const revision = storyboardRevisionTargets.get(conversation.id)
+    const continuingPlan = existingPlan && (revision?.planId === existingPlan.id ||
+      (existingPlan.title === call.args.title && existingPlan.brief === call.args.brief))
+    let input = normalizeStoryboardToolInput({
+      ...call.args,
+      model: call.args.model ?? call.args.video_model ?? (continuingPlan ? existingPlan.videoModel : undefined),
+    })
     if (conversation.production && activeProductionRuns.has(conversation.production.id)) {
       throw new Error('当前整片任务仍在执行，请结束后再制作新的分镜草案。')
     }
     const latestUser = latestUserMessage(conversation.messages)
     const intent = engineIntentForMessage(latestUser?.content || '')
     const defaultEngine = conversation.creativeEngine || 'aigc'
-    const existingPlan = conversation.storyboard
-    const revision = storyboardRevisionTargets.get(conversation.id)
     if (revision && existingPlan && revision.planId === existingPlan.id) {
       const changed = input.shots.find((shot) => shot.id === revision.shotId)
       if (!changed) throw new Error(`单镜重做必须保留并返回 ${revision.shotId}。`)
@@ -2190,6 +2213,7 @@ export const useAgentStore = defineStore('agent', () => {
       aspectRatio: input.aspectRatio,
       resolution: input.resolution,
       delivery: input.delivery,
+      videoModel: input.videoModel,
       shots,
       status: 'draft',
       messageId: assistant.id,
@@ -2249,7 +2273,10 @@ export const useAgentStore = defineStore('agent', () => {
     }
     if (patch.duration !== undefined) {
       const duration = Number(patch.duration)
-      if (!Number.isInteger(duration) || duration < 4 || duration > 15) throw new Error('镜头时长必须是 4-15 秒整数。')
+      const { minDuration, maxDuration } = resolveAgentVideoModel(plan.videoModel)
+      if (!Number.isInteger(duration) || duration < minDuration || duration > maxDuration) {
+        throw new Error(`镜头时长必须是 ${minDuration}-${maxDuration} 秒整数。`)
+      }
       shot.duration = duration
     }
     plan.updatedAt = Date.now()
@@ -2337,9 +2364,12 @@ export const useAgentStore = defineStore('agent', () => {
       : projectTimelineEnd(project)
     let cursor = timelineStart
     const now = Date.now()
+    const sameModel = resolveAgentVideoModel(previous?.videoModel).model ===
+      resolveAgentVideoModel(plan.videoModel).model
     const sameFormat = !!previous &&
       previous.aspectRatio === plan.aspectRatio &&
       previous.resolution === plan.resolution
+    const sameAigcFormat = sameFormat && sameModel
     const shots = plan.shots.map<AgentStoryboardShot>((draft) => {
       const old = continuing ? previous.shots.find((shot) => shot.id === draft.id) : undefined
       const timelineStartForShot = old?.timelineStart ?? cursor
@@ -2369,7 +2399,7 @@ export const useAgentStore = defineStore('agent', () => {
       const matchingExisting = !!old && (shotEngine === 'animation'
         ? sameShot && old.creationSignature === creationSignature &&
           !!old.motionId && !!old.clipId && oldClip?.motionId === old.motionId
-        : sameShot && old.status === 'succeeded' && !!old.clipId && !!old.clipUrl)
+        : sameShot && sameAigcFormat && old.status === 'succeeded' && !!old.clipId && !!old.clipUrl)
       const reusable = matchingExisting && old.status === 'succeeded'
       return {
         ...(matchingExisting ? old : {}),
@@ -2406,6 +2436,7 @@ export const useAgentStore = defineStore('agent', () => {
       aspectRatio: plan.aspectRatio,
       resolution: plan.resolution,
       delivery: plan.delivery,
+      videoModel: resolveAgentVideoModel(plan.videoModel).model,
       batchSize: 1,
       status: 'running',
       messageId: assistant.id,
@@ -2653,6 +2684,7 @@ export const useAgentStore = defineStore('agent', () => {
       name: 'generate_video',
       args: {
         prompt: shot.prompt,
+        model: production.videoModel || AGENT_VIDEO_MODEL,
         aspect_ratio: production.aspectRatio,
         resolution: production.resolution,
         duration: shot.duration,
@@ -2896,6 +2928,7 @@ export const useAgentStore = defineStore('agent', () => {
             storyboard_text: plan.storyboardText,
             aspect_ratio: plan.aspectRatio,
             resolution: plan.resolution,
+            model: plan.videoModel || AGENT_VIDEO_MODEL,
             delivery: plan.delivery,
             shots: plan.shots,
           },
@@ -2981,7 +3014,9 @@ export const useAgentStore = defineStore('agent', () => {
     const now = Date.now()
     const projects = useEditProjectStore()
     const project = conversation.projectId ? projects.getProject(conversation.projectId) : null
+    const previousModel = resolveAgentVideoModel(previous?.videoModel).model
     const formatUnchanged = !!previous &&
+      previousModel === input.videoModel &&
       previous.aspectRatio === input.aspectRatio &&
       previous.resolution === input.resolution
     // 同一片名与需求，或过半镜号仍是同一提示词，视为续跑/改稿；
@@ -3047,6 +3082,7 @@ export const useAgentStore = defineStore('agent', () => {
       aspectRatio: input.aspectRatio,
       resolution: input.resolution,
       delivery: input.delivery,
+      videoModel: input.videoModel,
       batchSize: AGENT_GENERATION_CONCURRENCY,
       status: 'running',
       messageId: assistant.id,
@@ -3281,6 +3317,7 @@ export const useAgentStore = defineStore('agent', () => {
       name: generation.kind === 'image' ? 'generate_image' : 'generate_video',
       args: {
         prompt: generation.prompt,
+        model: generation.model,
         aspect_ratio: generation.aspectRatio,
         resolution: generation.resolution,
         duration: generation.duration,
@@ -3508,9 +3545,14 @@ export const useAgentStore = defineStore('agent', () => {
       aspectRatio: project?.aspectRatio || base.aspectRatio,
       resolution: project?.resolution || '2K',
       expectedRevision,
-    }, base.kind)
+    }, base.kind, { model: base.model })
     targeted.sceneId = base.sceneId
     targeted.intermediate = targeted.kind === 'image' && clip.kind !== 'image'
+    if (targeted.kind === 'image') targeted.model = base.model
+    if (targeted.kind !== 'image') {
+      targeted.model = base.model
+      targeted.modelLabel = base.modelLabel
+    }
     if (targeted.kind === 'image') {
       const referenceImage = referenceImageForSelectedClip(conversation, clip)
       if (referenceImage) targeted.referenceImageUrl = referenceImage

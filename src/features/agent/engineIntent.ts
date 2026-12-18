@@ -25,7 +25,7 @@ const EMPTY_INTENT: EngineTurnIntent = {
 }
 
 const ANIMATION_ENGINE = /动画模式|动画链路|动画引擎|动画工程|动画制作|动画生成|代码动画|动效工程|动效引擎|动效模板|(?:用|走|保持|继续|仍然?|统一|全部)\s*(?:用|走|保持|继续)?\s*(?:动画|代码动画|动效)|motion\s*project|remotion|gsap/i
-const AIGC_ENGINE = /AIGC|AI\s*(?:生成|出图|生图|出片|制作|视频|图片)|图片模型|视频模型|生成模型|Seedream|Seedance|MiniMax|Hailuo|Kling|可灵|即梦|文生视频|图生视频|generate_image|generate_video/i
+const AIGC_ENGINE = /AIGC|AI\s*(?:生成|出图|生图|出片|制作|视频|图片)|图片模型|视频模型|生成模型|Seedream|Seedance|MiniMax|Hailuo|Kling|可灵|即梦|HappyWan|文生视频|图生视频|generate_image|generate_video/i
 const NEGATED_ENGINE = /(?:不要|不用|别用|不走|不是|无需|取消|跳过|避免|停止|不|别|勿)(?:再|继续)?(?:用|走|采用|使用)?\s*$/
 
 function normalizeShotNumber(value: string): string {

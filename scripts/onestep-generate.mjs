@@ -5,10 +5,13 @@
  * 用法：
  *   node scripts/onestep-generate.mjs image --prompt "画面描述" [--ratio 16:9]
  *   node scripts/onestep-generate.mjs video --prompt "镜头描述" [--ratio 16:9] [--resolution 768P] [--duration 5]
+ *   node scripts/onestep-generate.mjs video --model HappyWan --prompt "镜头描述" [--ratio 16:9|adaptive] [--resolution 1080P] [--duration 5] [--audio true] [--reference_task_type auto|reference|edit|extend] [--first_frame 图] [--last_frame 图] [--reference_image 图] [--reference_video 视频] [--reference_audio 音频]
+ *   node scripts/onestep-generate.mjs video --model HappyWan-Prime ...（参数与 HappyWan 相同）
  *
  * 依赖环境变量：
  *   STEPFRAME_API_KEY    必填（仅创作模式由本地服务注入）
  *   STEPFRAME_BASE_URL   可选，默认 https://aiping.cn/api/v1
+ *   ONESTEP_VIDEO_MODEL  可选，默认 MiniMax-H3；也可用 --model 指定 HappyWan / HappyWan-Prime
  *   ONESTEP_ALLOW_GENERATION=0 时直接退出，供普通对话 fail-closed
  *
  * 生成结果保存到项目根目录的 generated/，并在 stdout 打印 Markdown 可用的
@@ -27,7 +30,7 @@ const API_BASE = (process.env.STEPFRAME_BASE_URL || 'https://aiping.cn/api/v1').
 const API_KEY = process.env.STEPFRAME_API_KEY || process.env.STEPFRAME_KEY || ''
 
 const IMAGE_MODEL = process.env.ONESTEP_IMAGE_MODEL || 'MiniMax-H3-Image'
-const VIDEO_MODEL = process.env.ONESTEP_VIDEO_MODEL || 'MiniMax-H3'
+const DEFAULT_VIDEO_MODEL = process.env.ONESTEP_VIDEO_MODEL || 'MiniMax-H3'
 // 旁白模型与音色表跟外部 Agent 网关共用一份，避免两套提示词选出不同声音。
 const { SPEECH_MODEL, NARRATION_VOICES } = await import('../server/local/speech.mjs')
 
@@ -43,8 +46,17 @@ const IMAGE_SIZES = {
 }
 
 const VIDEO_RATIOS = ['16:9', '9:16', '1:1']
+const HAPPYWAN_MODELS = ['HappyWan', 'HappyWan-Prime']
+const HAPPYWAN_RATIOS = ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
+const HAPPYWAN_RESOLUTIONS = ['1080P', '720P', '480P']
+const HAPPYWAN_TASK_TYPES = ['auto', 'reference', 'edit', 'extend']
+const HAPPYWAN_OUTPUT_FORMATS = ['mp4', 'mov']
+const HAPPYWAN_CREATE_ENDPOINT = '/multimodal/happywan/videos/video-synthesis'
+const HAPPYWAN_QUERY_ENDPOINT = '/multimodal/happywan/videos/tasks'
+const MINIMAX_CREATE_ENDPOINT = '/multimodal/minimax/videos/video_generation'
+const MINIMAX_QUERY_ENDPOINT = '/multimodal/minimax/videos/query/video_generation'
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const [kind, ...rest] = argv
   const options = {}
   for (let index = 0; index < rest.length; index += 1) {
@@ -52,14 +64,110 @@ function parseArgs(argv) {
     if (!token.startsWith('--')) continue
     const key = token.slice(2)
     const value = rest[index + 1]
-    if (value === undefined || value.startsWith('--')) {
-      options[key] = 'true'
-      continue
+    let parsed = 'true'
+    if (value !== undefined && !value.startsWith('--')) {
+      parsed = value
+      index += 1
     }
-    options[key] = value
-    index += 1
+    if (Object.prototype.hasOwnProperty.call(options, key)) {
+      options[key] = Array.isArray(options[key]) ? [...options[key], parsed] : [options[key], parsed]
+    } else {
+      options[key] = parsed
+    }
   }
   return { kind, options }
+}
+
+export function optionValues(options, ...keys) {
+  const values = []
+  for (const key of keys) {
+    const raw = options[key]
+    if (raw === undefined) continue
+    const list = Array.isArray(raw) ? raw : [raw]
+    for (const item of list) {
+      for (const part of String(item).split(',')) {
+        const trimmed = part.trim()
+        if (trimmed) values.push(trimmed)
+      }
+    }
+  }
+  return values
+}
+
+export function optionValue(options, ...keys) {
+  const values = optionValues(options, ...keys)
+  return values.length ? values[values.length - 1] : undefined
+}
+
+export function parseBoolOption(value, fallback) {
+  if (value === undefined) return fallback
+  const raw = String(value).trim().toLowerCase()
+  if (['true', '1', 'yes', 'on'].includes(raw)) return true
+  if (['false', '0', 'no', 'off'].includes(raw)) return false
+  return fallback
+}
+
+export function canonicalVideoModel(value) {
+  const raw = String(value || '').trim().toLowerCase().replace(/[\s_]+/g, '-')
+  if (!raw) return 'MiniMax-H3'
+  if (raw === 'happywan') return 'HappyWan'
+  if (raw === 'happywan-prime' || raw === 'happywanprime' || raw === 'happywan-pro') return 'HappyWan-Prime'
+  if (raw === 'minimax-h3' || raw === 'minimaxh3' || raw === 'h3' || raw === 'minimax') return 'MiniMax-H3'
+  return String(value).trim()
+}
+
+export function isHappyWanModel(model) {
+  return HAPPYWAN_MODELS.includes(canonicalVideoModel(model))
+}
+
+export function normalizeHappyWanResolution(value) {
+  const raw = String(value || '').trim().toUpperCase()
+  if (raw === '480' || raw === '480P') return '480P'
+  if (raw === '720' || raw === '720P') return '720P'
+  return '1080P'
+}
+
+export function normalizeHappyWanStatus(value) {
+  const raw = String(value || '').trim().toUpperCase()
+  if (['PENDING', 'QUEUED', 'CREATED'].includes(raw)) return 'pending'
+  if (['RUNNING', 'PROCESSING'].includes(raw)) return 'running'
+  if (['SUCCEEDED', 'SUCCESS', 'COMPLETED'].includes(raw)) return 'succeeded'
+  if (['FAILED', 'ERROR'].includes(raw)) return 'failed'
+  if (['CANCELED', 'CANCELLED'].includes(raw)) return 'cancelled'
+  if (raw === 'UNKNOWN') return 'unknown'
+  return raw ? raw.toLowerCase() : 'pending'
+}
+
+function mediaMimeType(filePath, kind) {
+  const extension = path.extname(filePath).toLowerCase()
+  if (kind === 'image') {
+    if (extension === '.png') return 'image/png'
+    if (extension === '.webp') return 'image/webp'
+    if (extension === '.gif') return 'image/gif'
+    return 'image/jpeg'
+  }
+  if (kind === 'video') {
+    if (extension === '.webm') return 'video/webm'
+    if (extension === '.mov') return 'video/quicktime'
+    return 'video/mp4'
+  }
+  if (extension === '.wav') return 'audio/wav'
+  if (extension === '.mp4' || extension === '.m4a') return 'audio/mp4'
+  if (extension === '.ogg') return 'audio/ogg'
+  return 'audio/mpeg'
+}
+
+export async function toMediaUrl(value, kind, label) {
+  const raw = String(value || '').trim()
+  if (!raw) return ''
+  if (/^(?:https?:\/\/|data:)/i.test(raw)) return raw
+  const filePath = path.isAbsolute(raw) ? raw : path.resolve(projectRoot, raw)
+  try {
+    const buffer = await fs.readFile(filePath)
+    return `data:${mediaMimeType(filePath, kind)};base64,${buffer.toString('base64')}`
+  } catch {
+    fail(`${label} 素材无法读取：${raw}（请传公网 URL、data URL 或本机存在的文件路径）。`)
+  }
 }
 
 function fail(message) {
@@ -182,12 +290,12 @@ async function generateImage(options) {
   })
 }
 
-function readTaskId(data) {
-  const task = data?.task || data?.data?.task || data?.data || data
+export function readTaskId(data) {
+  const task = data?.task || data?.output || data?.data?.output || data?.data?.task || data?.data || data
   return String(task?.task_id || task?.id || '')
 }
 
-function readVideoStatus(data) {
+export function readVideoStatus(data) {
   const task = data?.task || data?.data?.task || data?.data || data
   return {
     status: String(task?.status || task?.state || 'pending').toLowerCase(),
@@ -198,45 +306,183 @@ function readVideoStatus(data) {
   }
 }
 
+export function readHappyWanStatus(data) {
+  const output = data?.output || data?.data?.output || data?.data || data
+  const task = output || {}
+  const code = task.code || task.error_code
+  const message = task.message || task.msg || task.error?.message || task.error
+  const error = [code, message]
+    .filter((part) => part !== undefined && part !== null && String(part).trim() && String(part).trim() !== '0')
+    .map((part) => String(part).trim())
+    .join(': ')
+  return {
+    status: normalizeHappyWanStatus(task.task_status || task.status || task.state),
+    videoUrl: task.video_url || data?.video_url || '',
+    coverUrl: task.last_frame_url || data?.last_frame_url || '',
+    error,
+  }
+}
+
+export async function buildHappyWanVideoRequest(options, model, prompt) {
+  const firstFrame = optionValue(options, 'first_frame', 'first-frame')
+  const lastFrame = optionValue(options, 'last_frame', 'last-frame')
+  const referenceImages = optionValues(options, 'reference_image', 'reference-image', 'reference_images', 'reference-images')
+  const referenceVideos = optionValues(options, 'reference_video', 'reference-video', 'reference_videos', 'reference-videos')
+  const referenceAudios = optionValues(options, 'reference_audio', 'reference-audio', 'reference_audios', 'reference-audios')
+
+  const media = []
+  if (firstFrame) media.push({ type: 'first_frame', url: await toMediaUrl(firstFrame, 'image', '首帧') })
+  if (lastFrame) media.push({ type: 'last_frame', url: await toMediaUrl(lastFrame, 'image', '尾帧') })
+  for (const [index, value] of referenceImages.entries()) {
+    media.push({ type: 'reference_image', url: await toMediaUrl(value, 'image', `参考图 ${index + 1}`) })
+  }
+  for (const [index, value] of referenceVideos.entries()) {
+    media.push({ type: 'reference_video', url: await toMediaUrl(value, 'video', `参考视频 ${index + 1}`) })
+  }
+  for (const [index, value] of referenceAudios.entries()) {
+    media.push({ type: 'reference_audio', url: await toMediaUrl(value, 'audio', `参考音频 ${index + 1}`) })
+  }
+
+  const hasFrames = !!(firstFrame || lastFrame)
+  const hasReferenceMedia = media.some((item) => item.type.startsWith('reference_'))
+  if (hasFrames && hasReferenceMedia) {
+    fail('HappyWan 的首帧 / 尾帧不能与参考图、参考视频、参考音频混用，请只保留一种素材方式。')
+  }
+
+  const rawTaskType = String(
+    optionValue(options, 'reference_task_type', 'reference-task-type', 'task_type', 'task-type', 'mode') || 'auto',
+  ).trim().toLowerCase()
+  const taskType = HAPPYWAN_TASK_TYPES.includes(rawTaskType)
+    ? rawTaskType
+    : rawTaskType === 'editvideo' || rawTaskType === 'video-edit'
+      ? 'edit'
+      : rawTaskType === 'extendvideo' || rawTaskType === 'video-extend'
+        ? 'extend'
+        : 'auto'
+  if (taskType === 'extend') {
+    if (!referenceVideos.length) {
+      fail('HappyWan「延长视频」只支持上传参考视频（--reference_video）。')
+    }
+    if (referenceImages.length || referenceAudios.length || firstFrame || lastFrame) {
+      fail('HappyWan「延长视频」仅支持参考视频，不能同时携带图片、音频或首尾帧。')
+    }
+  }
+  if (!prompt.trim() && !media.length) {
+    fail('HappyWan 至少需要提示词（--prompt）或一个输入素材。')
+  }
+
+  const input = {}
+  if (prompt.trim()) input.prompt = prompt
+  if (media.length) input.media = media
+
+  const isLockedTask = taskType === 'edit' || taskType === 'extend'
+  const rawRatio = optionValue(options, 'ratio', 'aspect_ratio', 'aspect-ratio')
+  if (!isLockedTask && rawRatio && !HAPPYWAN_RATIOS.includes(rawRatio)) {
+    fail(`HappyWan ratio 仅支持：${HAPPYWAN_RATIOS.join(' / ')}。`)
+  }
+  const ratio = isLockedTask ? 'adaptive' : rawRatio || 'adaptive'
+
+  const rawResolution = String(optionValue(options, 'resolution') || '').trim().toUpperCase()
+  let resolution = '1080P'
+  if (['480', '480P'].includes(rawResolution)) resolution = '480P'
+  else if (['720', '720P'].includes(rawResolution)) resolution = '720P'
+  else if (['1080', '1080P', '2K', '4K'].includes(rawResolution)) resolution = '1080P'
+  else if (rawResolution) fail('HappyWan resolution 仅支持：1080P / 720P / 480P。')
+
+  const rawDuration = optionValue(options, 'duration')
+  let duration
+  if (taskType === 'edit') duration = -1
+  else if (String(rawDuration) === '-1') duration = -1
+  else {
+    const parsed = rawDuration === undefined ? 5 : Math.round(Number(rawDuration))
+    if (!Number.isFinite(parsed) || parsed < 2 || parsed > 45) {
+      fail('HappyWan duration 仅支持 -1 或 2-45 秒整数。')
+    }
+    duration = parsed
+  }
+
+  const audio = parseBoolOption(optionValue(options, 'audio'), true)
+  const watermark = parseBoolOption(optionValue(options, 'watermark'), false)
+  const parameters = {
+    reference_task_type: taskType,
+    resolution,
+    ratio,
+    duration,
+    audio,
+    watermark,
+  }
+  const returnLastFrame = optionValue(options, 'return_last_frame', 'return-last-frame')
+  if (returnLastFrame !== undefined) {
+    parameters.return_last_frame = parseBoolOption(returnLastFrame, true)
+  }
+  const outputFormat = String(optionValue(options, 'output_format', 'output-format') || '').trim().toLowerCase()
+  if (outputFormat) {
+    if (!HAPPYWAN_OUTPUT_FORMATS.includes(outputFormat)) {
+      fail('HappyWan output_format 仅支持 mp4 / mov。')
+    }
+    parameters.output_format = outputFormat
+  }
+
+  return {
+    body: { model, input, parameters },
+    summary: { ratio, resolution, duration, taskType, audio },
+  }
+}
+
 async function generateVideo(options) {
-  const prompt = String(options.prompt || '').trim()
-  if (!prompt) fail('video 需要 --prompt 参数。')
+  const prompt = String(optionValue(options, 'prompt', 'text') || '').trim()
+  const model = canonicalVideoModel(optionValue(options, 'model') || DEFAULT_VIDEO_MODEL)
+  const happywan = isHappyWanModel(model)
+  if (!prompt && !happywan) fail('video 需要 --prompt 参数。')
 
-  const ratio = VIDEO_RATIOS.includes(options.ratio) ? options.ratio : '16:9'
-  const resolution = String(options.resolution || '').toUpperCase() === '2K' ? '2K' : '768P'
-  const duration = Math.min(15, Math.max(4, Math.round(Number(options.duration) || 5)))
-
-  const created = await api('/multimodal/minimax/videos/video_generation', {
-    method: 'POST',
-    body: {
-      model: VIDEO_MODEL,
+  let createEndpoint
+  let body
+  let summary
+  if (happywan) {
+    const built = await buildHappyWanVideoRequest(options, model, prompt)
+    body = built.body
+    summary = built.summary
+    createEndpoint = HAPPYWAN_CREATE_ENDPOINT
+  } else {
+    const ratio = VIDEO_RATIOS.includes(optionValue(options, 'ratio', 'aspect_ratio', 'aspect-ratio'))
+      ? optionValue(options, 'ratio', 'aspect_ratio', 'aspect-ratio')
+      : '16:9'
+    const resolution = String(optionValue(options, 'resolution') || '').toUpperCase() === '2K' ? '2K' : '768P'
+    const duration = Math.min(15, Math.max(4, Math.round(Number(optionValue(options, 'duration')) || 5)))
+    body = {
+      model,
       content: [{ type: 'text', text: prompt }],
       resolution,
       duration,
       ratio,
-    },
-  })
+    }
+    summary = { ratio, resolution, duration }
+    createEndpoint = MINIMAX_CREATE_ENDPOINT
+  }
+
+  const created = await api(createEndpoint, { method: 'POST', body })
 
   const taskId = readTaskId(created)
   if (!taskId) fail('视频任务创建成功，但没有返回任务 ID。')
 
-  console.log(`视频任务已创建（${VIDEO_MODEL}，${ratio}，${resolution}，${duration}s）。`)
+  const durationLabel = summary.duration === -1 ? '-1（跟随原视频）' : `${summary.duration}s`
+  console.log(`视频任务已创建（${model}，${summary.ratio}，${summary.resolution}，${durationLabel}${summary.taskType ? `，${summary.taskType}` : ''}）。`)
   console.log(`task_id：${taskId}`)
   console.log('开始等待生成结果，通常需要 1–5 分钟…')
 
-  const deadline = Date.now() + 20 * 60 * 1000
+  const pollUrl = happywan
+    ? `${HAPPYWAN_QUERY_ENDPOINT}/${encodeURIComponent(taskId)}`
+    : `${MINIMAX_QUERY_ENDPOINT}/${encodeURIComponent(taskId)}`
+  const deadline = Date.now() + (happywan ? 45 * 60 * 1000 : 20 * 60 * 1000)
   let last = { status: 'pending', videoUrl: '', coverUrl: '', error: '' }
 
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 5000))
-    const data = await api(
-      `/multimodal/minimax/videos/query/video_generation/${encodeURIComponent(taskId)}`,
-      { timeoutMs: 60_000 },
-    )
-    last = readVideoStatus(data)
+    const data = await api(pollUrl, { timeoutMs: 60_000 })
+    last = happywan ? readHappyWanStatus(data) : readVideoStatus(data)
 
     if (['completed', 'succeed', 'succeeded', 'success', 'done'].includes(last.status)) break
-    if (['failed', 'error', 'cancelled', 'expired'].includes(last.status)) {
+    if (['failed', 'error', 'cancelled', 'canceled', 'unknown', 'expired'].includes(last.status)) {
       fail(last.error || `视频生成失败（task: ${taskId}）。`)
     }
   }
@@ -339,8 +585,12 @@ async function main() {
   console.log('用法：')
   console.log('  node scripts/onestep-generate.mjs image --prompt "画面描述" [--ratio 16:9]')
   console.log('  node scripts/onestep-generate.mjs video --prompt "镜头描述" [--ratio 16:9] [--resolution 768P] [--duration 5]')
+  console.log('  node scripts/onestep-generate.mjs video --model HappyWan|HappyWan-Prime --prompt "镜头描述" [--ratio 16:9|adaptive] [--resolution 1080P|720P|480P] [--duration 2-45] [--audio true|false] [--reference_task_type auto|reference|edit|extend] [--first_frame 图] [--last_frame 图] [--reference_image 图] [--reference_video 视频] [--reference_audio 音频]')
   console.log('  node scripts/onestep-generate.mjs voice --text "旁白全文" [--tone narration|commercial|gentle|bright|news] [--voice 音色ID] [--speed 1]')
   if (kind) process.exit(1)
 }
 
-main().catch((error) => fail(error?.message || String(error)))
+const isDirectRun = !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isDirectRun) {
+  main().catch((error) => fail(error?.message || String(error)))
+}

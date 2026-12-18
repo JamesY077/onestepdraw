@@ -8,9 +8,12 @@ import type { UploadedFile } from '@/types/chat'
 import {
   AGENT_IMAGE_MODEL,
   AGENT_IMAGE_MODEL_LABEL,
-  AGENT_VIDEO_MODEL,
-  AGENT_VIDEO_MODEL_LABEL,
 } from '@/features/agent/tools'
+import {
+  agentVideoDurationForClip,
+  projectResolutionForAgentVideoModel,
+  resolveAgentVideoModel,
+} from '@/features/agent/videoModel'
 import { MOTION_EDIT_RULES } from './motionCraft'
 
 /** 选中片段的执行路由。代码动画与媒体素材不能共用文生视频工具。 */
@@ -132,8 +135,10 @@ export function createMediaRevisionGeneration(
   prompt: string,
   target: MediaRevisionTarget,
   requestedKind?: 'image' | 'video',
+  options: { model?: string } = {},
 ): AgentGeneration {
   const image = (requestedKind || (clip.kind === 'image' ? 'image' : 'video')) === 'image'
+  const capability = resolveAgentVideoModel(options.model)
   return {
     id: `gen_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     kind: image ? 'image' : 'video',
@@ -141,12 +146,12 @@ export function createMediaRevisionGeneration(
     status: 'running',
     // prompt 必须是经过模型需求分析后的提示词；宿主负责绑定目标、保留时长与原位替换。
     prompt,
-    model: image ? AGENT_IMAGE_MODEL : AGENT_VIDEO_MODEL,
-    modelLabel: image ? AGENT_IMAGE_MODEL_LABEL : AGENT_VIDEO_MODEL_LABEL,
+    model: image ? AGENT_IMAGE_MODEL : capability.model,
+    modelLabel: image ? AGENT_IMAGE_MODEL_LABEL : capability.label,
     aspectRatio: target.aspectRatio,
-    // 生成模型最高 2K；4K 只用于成片导出，这里降到 2K 再请求。
-    resolution: image ? undefined : target.resolution === '4K' ? '2K' : target.resolution,
-    duration: image ? undefined : Math.min(15, Math.max(4, Math.round(clip.duration || 5))),
+    // 生成模型最高档位不同：4K 只用于成片导出，按所选模型降到可用档位再请求。
+    resolution: image ? undefined : projectResolutionForAgentVideoModel(target.resolution, capability),
+    duration: image ? undefined : agentVideoDurationForClip(clip.duration || 5, capability),
     targetClipId: clip.id,
     targetClipName: clip.name,
     targetSourceUrl: clip.url,

@@ -72,8 +72,8 @@
               <span>时长</span>
               <input
                 type="number"
-                min="4"
-                max="15"
+                :min="videoModel.minDuration"
+                :max="videoModel.maxDuration"
                 step="1"
                 :value="shot.duration"
                 :readonly="storyboard.status !== 'draft'"
@@ -161,6 +161,7 @@ import type {
   AgentStoryboardShotStatus,
 } from '@/types/agent'
 import type { CreativeEngineMode } from '@/stores/chatModeStore'
+import { resolveAgentVideoModel } from '@/features/agent/videoModel'
 import { storyboardReferencesReady } from '@/features/agent/storyboardReferences'
 
 const props = defineProps<{
@@ -195,6 +196,7 @@ const shots = computed<StoryboardPanelShot[]>(() => {
   }
   return props.storyboard.shots
 })
+const videoModel = computed(() => resolveAgentVideoModel(props.storyboard?.videoModel))
 const totalDuration = computed(() => shots.value.reduce((sum, shot) => sum + shot.duration, 0))
 const shotEngine = (shot: AgentStoryboardDraftShot): CreativeEngineMode =>
   shot.engine || props.storyboard?.engine || 'aigc'

@@ -493,6 +493,36 @@ export async function ensureMinimaxH3VideoForModel(value: string): Promise<strin
 }
 
 /**
+ * HappyWan 专用参考视频处理：校验格式与体积后，优先尝试转公网 URL
+ * （未配置视频上传服务时保持 dataURI 直传，与其他多模态模型一致）。
+ */
+export async function ensureHappyWanVideoForModel(value: string): Promise<string> {
+  if (!isDataUri(value)) return value
+
+  if (!/^data:video\//i.test(value)) {
+    throw new AppError('参考视频格式不正确，请重新选择视频文件后重试。', {
+      code: 'VIDEO_INVALID',
+    })
+  }
+
+  if (estimateDataUriBytes(value) > VIDEO_MAX_BYTES) {
+    throw new AppError('这段参考视频文件太大，请选择 50MB 以内的视频后重试。', {
+      code: 'VIDEO_TOO_LARGE',
+    })
+  }
+
+  if (UPLOAD_SERVICE_URL) {
+    try {
+      return await postAssetToUploadService('video', value)
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'UPLOAD_SERVICE_UNAVAILABLE') return value
+      throw error
+    }
+  }
+  return value
+}
+
+/**
  * Seedance 2 专用：本地参考视频必须换成公网 URL。
  *
  * 实测火山 Seedance 的 `reference_video` 只接受 web url，传 base64 会返回：

@@ -39,6 +39,13 @@ const MINIMAX_H3_2K_LONG_POLL_TIMEOUT_MS = 40 * 60_000
  */
 const KLING_V4_POLL_TIMEOUT_PER_SECOND_MS = 70_000
 const KLING_V4_POLL_TIMEOUT_MS = 10 * 60_000
+/**
+ * HappyWan 单任务轮询预算：普通生成至少 15 分钟，长视频 / 编辑 / 延长按
+ * 「每 1 秒视频给 45 秒轮询」放宽（45s → 约 34 分钟），并设置 45 分钟上限。
+ */
+const HAPPYWAN_POLL_TIMEOUT_PER_SECOND_MS = 45_000
+const HAPPYWAN_POLL_TIMEOUT_MS = 15 * 60_000
+const HAPPYWAN_POLL_TIMEOUT_MAX_MS = 45 * 60_000
 
 /** 上游明确终止：允许下一次尝试重新建单；网络/超时不是此错误，必须保留原 taskId。 */
 export class VideoTaskFailedError extends Error {
@@ -107,6 +114,14 @@ export function resolveVideoPollTimeoutMs(options: VideoPollOptions = {}): numbe
     return duration > 0
       ? Math.max(KLING_V4_POLL_TIMEOUT_MS, duration * KLING_V4_POLL_TIMEOUT_PER_SECOND_MS)
       : KLING_V4_POLL_TIMEOUT_MS
+  }
+
+  if (provider === 'happywan') {
+    const effectiveDuration = duration > 0 ? duration : options.hasReferenceMedia ? 15 : 5
+    return Math.min(
+      HAPPYWAN_POLL_TIMEOUT_MAX_MS,
+      Math.max(HAPPYWAN_POLL_TIMEOUT_MS, effectiveDuration * HAPPYWAN_POLL_TIMEOUT_PER_SECOND_MS),
+    )
   }
 
   return DEFAULT_POLL_TIMEOUT_MS

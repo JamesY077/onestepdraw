@@ -29,7 +29,7 @@
   - 对话自动保存在浏览器本地，不上传服务器。
 - **对话即创作**：普通对话完整完成聊天、灵感、文案、脚本、分镜与提示词；需要实际生成或编辑素材时先展示切换确认卡，用户确认后才在同一对话进入创作模式，调用本项目的图片与视频模型。
   - 图片默认 `Seedream 5.0 Lite` + `16:9`；
-  - 视频默认 `MiniMax H3` + `16:9` + `768P` + `5s`。
+  - 视频默认 `MiniMax H3` + `16:9` + `768P` + `5s`。在视频页可选择 `HappyWan` 或 `HappyWan-Prime`，也可在创作对话中指定模型、分辨率和时长。
 - **对话模型可选**：选择内置 AIPing 时，输入框会同时出现模型选择器；从 AIPing 模型列表实时拉取对话模型，支持关键字搜索与切换，默认 `DeepSeek-V4.1-Flash-1017`。
 - **参考素材**：普通对话与创作对话都能一次带最多 8 个图片、视频、音频或文本文件；图片直接交给多模态模型看，视频自动抽关键帧，纯文本模型会先做一次视觉分析，本机 Agent 则拿到原文件路径。
 - **多 @ 引用**：创作对话输入框可连续 `@` 引用模板、参考素材和 Skill；选中后写成 `@模板1` / `@素材2` / `@Skill1`，一句话里可以混用多个。继续输入关键词会筛选候选，提示词会按清单序号把引用对应到具体素材。
@@ -365,6 +365,7 @@ API Key 只保存在当前浏览器会话中，不会写入项目文件或上传
 ```bash
 node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9
 node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --resolution 768P --duration 5
+node scripts/onestep-generate.mjs video --model HappyWan-Prime --prompt "橘猫在窗台上晒太阳" --ratio 16:9 --resolution 720P --duration 5 --audio true
 ```
 
 脚本会把结果保存到 `generated/`，并打印 `/generated/...` 链接；对话里的 Markdown 图片与视频链接由本地服务直接托管。密钥只存在于 Agent 子进程环境中，不会写入文件。

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'vite'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -41,7 +43,37 @@ try {
   const routing = await server.ssrLoadModule('/src/features/agent/conversationRouting.ts')
   const { buildImageParams, buildVideoParams } = await server.ssrLoadModule('/src/features/generate/buildParams.ts')
   const { aspectRatioToDimensions } = await server.ssrLoadModule('/src/features/generate/aspectRatio.ts')
-  const { getDefaultVideoResolution, getModelCapability, PREFERRED_DEFAULT_MODEL_IDS } = await server.ssrLoadModule('/src/types/model.ts')
+  const {
+    getDefaultVideoDuration,
+    getDefaultVideoResolution,
+    getModelCapability,
+    getSupportedAspectRatios,
+    getSupportedVideoDurations,
+    getSupportedVideoResolutions,
+    PREFERRED_DEFAULT_MODEL_IDS,
+  } = await server.ssrLoadModule('/src/types/model.ts')
+  const {
+    HAPPYWAN_TASKS_ENDPOINT,
+    HAPPYWAN_QUERY_TASKS_ENDPOINT,
+    buildHappyWanMedia,
+    buildHappyWanRequestBody,
+    normalizeHappyWanResponse,
+    normalizeHappyWanStatusResponse,
+    createHappyWanProvider,
+  } = await server.ssrLoadModule('/src/api/providers/video/happywanShared.ts')
+  const {
+    AGENT_VIDEO_MODEL_CAPABILITIES,
+    agentVideoDurationForClip,
+    normalizeAgentVideoAspectRatio,
+    normalizeAgentVideoDuration,
+    normalizeAgentVideoResolution,
+    projectResolutionForAgentVideoModel,
+    resolveAgentVideoModel,
+  } = await server.ssrLoadModule('/src/features/agent/videoModel.ts')
+  const { buildAgentGeneration } = await server.ssrLoadModule('/src/features/agent/tools.ts')
+  const { normalizeStoryboardToolInput } = await server.ssrLoadModule('/src/features/agent/production.ts')
+  const { resolveVideoPollTimeoutMs } = await server.ssrLoadModule('/src/features/generate/video.ts')
+  const { ensureHappyWanVideoForModel } = await server.ssrLoadModule('/src/features/generate/upload.ts')
   const { buildSeedanceRequestBody } = await server.ssrLoadModule('/src/api/providers/video/seedanceShared.ts')
   const {
     buildMinimaxH3ImageRequestBody,
@@ -366,6 +398,652 @@ try {
     routing.attachmentReferenceForGeneration([attachmentImage, attachmentVideo], 'image').url,
     attachmentImage.url,
   )
+
+  // HappyWan / HappyWan-Prime：模型能力、input.media[] 素材协议、参数锁定与状态归一化。
+  for (const model of ['HappyWan', 'HappyWan-Prime']) {
+    const capability = getModelCapability(model)
+    assert.equal(capability?.videoRequestMode, 'happywan')
+    assert.deepEqual(capability?.videoResolutions, ['1080P', '720P', '480P'])
+    assert.deepEqual(capability?.inputs, ['text', 'image', 'video', 'audio'])
+    assert.equal(getDefaultVideoResolution(model), '1080P')
+    assert.equal(getDefaultVideoDuration(model), 5)
+    assert.deepEqual(getSupportedVideoResolutions(model), ['1080P', '720P', '480P'])
+    const durations = getSupportedVideoDurations(model)?.map((item) => item.value) || []
+    assert.equal(durations[0], 2)
+    assert.equal(durations.at(-1), 45)
+    assert.deepEqual(getSupportedAspectRatios(model, 'text2video'), ['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'])
+    assert.deepEqual(getSupportedAspectRatios(model, 'editVideo'), ['adaptive'])
+    assert.deepEqual(getSupportedAspectRatios(model, 'extendVideo'), ['adaptive'])
+  }
+
+  const hwImageFile = (url, purpose) => ({
+    name: `${purpose || 'image'}.png`,
+    type: 'image',
+    url,
+    size: 0,
+    ...(purpose ? { purpose } : {}),
+  })
+  const hwVideoFile = (url, purpose = 'multimodal-video') => ({
+    name: 'reference.mp4',
+    type: 'video',
+    url,
+    size: 0,
+    purpose,
+  })
+  const hwAudioFile = (url) => ({
+    name: 'reference.mp3',
+    type: 'audio',
+    url,
+    size: 0,
+    purpose: 'multimodal-audio',
+  })
+
+  // 文生视频：默认参数与官方协议一致。
+  const hwTextParams = await buildVideoParams(
+    '一只橘猫安静地趴在窗台上晒太阳',
+    'HappyWan',
+    null,
+    '16:9',
+    5,
+    'happywan',
+    'off',
+    '1080P',
+    'text2video',
+  )
+  assert.deepEqual(buildHappyWanRequestBody(hwTextParams), {
+    model: 'HappyWan',
+    input: { prompt: '一只橘猫安静地趴在窗台上晒太阳' },
+    parameters: {
+      reference_task_type: 'auto',
+      resolution: '1080P',
+      ratio: '16:9',
+      duration: 5,
+      audio: true,
+      watermark: false,
+    },
+  })
+
+  // 图生 / 尾帧 / 首尾帧：purpose 标记与历史字段统一归到 first_frame / last_frame。
+  const hwFirstParams = await buildVideoParams(
+    '让画面动起来',
+    'HappyWan',
+    hwImageFile('https://img.local/first.png'),
+    '16:9',
+    6,
+    'happywan',
+    'off',
+    '720P',
+    'image2video',
+  )
+  assert.equal(hwFirstParams.first_frame_image, 'https://img.local/first.png')
+  const hwFirstBody = buildHappyWanRequestBody(hwFirstParams)
+  assert.deepEqual(hwFirstBody.input.media, [{ type: 'first_frame', url: 'https://img.local/first.png' }])
+  assert.equal(hwFirstBody.parameters.resolution, '720P')
+  assert.equal(hwFirstBody.parameters.duration, 6)
+
+  const hwEndParams = await buildVideoParams(
+    '视频如何走向这个结尾',
+    'HappyWan',
+    [{ ...hwImageFile('https://img.local/last.png'), purpose: 'end-frame' }],
+    '9:16',
+    8,
+    'happywan',
+    'off',
+    '1080P',
+    'endFrame2video',
+  )
+  assert.equal(hwEndParams.first_frame_image, undefined)
+  assert.equal(hwEndParams.last_frame_image, 'https://img.local/last.png')
+  assert.deepEqual(buildHappyWanRequestBody(hwEndParams).input.media, [
+    { type: 'last_frame', url: 'https://img.local/last.png' },
+  ])
+
+  const hwStartEndParams = await buildVideoParams(
+    '从清晨走到黄昏',
+    'HappyWan',
+    [
+      hwImageFile('https://img.local/start.png', 'start-frame'),
+      hwImageFile('https://img.local/end.png', 'end-frame'),
+    ],
+    '16:9',
+    10,
+    'happywan',
+    'off',
+    '1080P',
+    'startEnd2video',
+  )
+  assert.deepEqual(buildHappyWanRequestBody(hwStartEndParams).input.media, [
+    { type: 'first_frame', url: 'https://img.local/start.png' },
+    { type: 'last_frame', url: 'https://img.local/end.png' },
+  ])
+
+  // 多模态参考：参考图 / 视频 / 音频按类型归类，顺序稳定。
+  const hwRefParams = await buildVideoParams(
+    '参考图片、视频与音频生成',
+    'HappyWan-Prime',
+    [
+      hwImageFile('https://img.local/ref.png', 'multimodal-image'),
+      hwVideoFile('https://vid.local/ref.mp4'),
+      hwAudioFile('https://aud.local/ref.mp3'),
+    ],
+    '16:9',
+    10,
+    'happywan',
+    'off',
+    '480P',
+    'multimodalReference2video',
+  )
+  assert.deepEqual(hwRefParams.reference_images, ['https://img.local/ref.png'])
+  assert.deepEqual(hwRefParams.reference_videos, ['https://vid.local/ref.mp4'])
+  assert.deepEqual(hwRefParams.reference_audios, ['https://aud.local/ref.mp3'])
+  const hwRefBody = buildHappyWanRequestBody(hwRefParams)
+  assert.equal(hwRefBody.model, 'HappyWan-Prime')
+  assert.deepEqual(hwRefBody.input.media, [
+    { type: 'reference_image', url: 'https://img.local/ref.png' },
+    { type: 'reference_video', url: 'https://vid.local/ref.mp4' },
+    { type: 'reference_audio', url: 'https://aud.local/ref.mp3' },
+  ])
+  assert.equal(hwRefBody.parameters.resolution, '480P')
+  assert.equal(hwRefBody.parameters.ratio, '16:9')
+  assert.equal(hwRefBody.parameters.duration, 10)
+
+  // 编辑视频：可同时带参考图与参考视频，强制 adaptive / -1。
+  const hwEditFiles = [
+    hwVideoFile('https://vid.local/edit.mp4'),
+    hwImageFile('https://img.local/edit-ref.png', 'multimodal-image'),
+  ]
+  const hwEditParams = await buildVideoParams(
+    '把路人移除并换成晚霞',
+    'HappyWan',
+    hwEditFiles,
+    '16:9',
+    6,
+    'happywan',
+    'off',
+    '1080P',
+    'editVideo',
+  )
+  assert.equal(hwEditParams.reference_task_type, 'edit')
+  assert.equal(hwEditParams.duration, -1)
+  assert.equal(hwEditParams.aspect_ratio, 'adaptive')
+  assert.equal(hwEditParams.ratio, 'adaptive')
+  const hwEditBody = buildHappyWanRequestBody(hwEditParams)
+  assert.equal(hwEditBody.parameters.reference_task_type, 'edit')
+  assert.equal(hwEditBody.parameters.ratio, 'adaptive')
+  assert.equal(hwEditBody.parameters.duration, -1)
+  assert.deepEqual(hwEditBody.input.media, [
+    { type: 'reference_image', url: 'https://img.local/edit-ref.png' },
+    { type: 'reference_video', url: 'https://vid.local/edit.mp4' },
+  ])
+
+  // 延长视频：仅参考视频，强制 adaptive，可保留指定时长或 -1。
+  const hwExtendParams = await buildVideoParams(
+    '镜头继续向前推进',
+    'HappyWan',
+    [hwVideoFile('https://vid.local/extend.mp4')],
+    '16:9',
+    9,
+    'happywan',
+    'off',
+    '1080P',
+    'extendVideo',
+  )
+  assert.equal(hwExtendParams.reference_task_type, 'extend')
+  assert.equal(hwExtendParams.ratio, 'adaptive')
+  assert.equal(hwExtendParams.duration, 9)
+  const hwExtendBody = buildHappyWanRequestBody(hwExtendParams)
+  assert.equal(hwExtendBody.parameters.reference_task_type, 'extend')
+  assert.equal(hwExtendBody.parameters.ratio, 'adaptive')
+  assert.equal(hwExtendBody.parameters.duration, 9)
+  assert.deepEqual(hwExtendBody.input.media, [
+    { type: 'reference_video', url: 'https://vid.local/extend.mp4' },
+  ])
+  await assert.rejects(
+    () => buildVideoParams('延长视频', 'HappyWan', [hwImageFile('https://img.local/only.png', 'multimodal-image')], '16:9', 5, 'happywan', 'off', '1080P', 'extendVideo'),
+    /只支持上传参考视频/,
+  )
+  await assert.rejects(
+    () => buildVideoParams('延长视频', 'HappyWan', [hwVideoFile('https://vid.local/extend.mp4'), hwImageFile('https://img.local/extra.png', 'multimodal-image')], '16:9', 5, 'happywan', 'off', '1080P', 'extendVideo'),
+    /仅支持参考视频/,
+  )
+
+  // 共享协议层兜底校验：互斥、延长限制、空请求、透传参数与响应归一化。
+  assert.throws(
+    () => buildHappyWanMedia({ firstFrame: 'https://img.local/first.png', referenceImages: ['https://img.local/ref.png'] }),
+    /不能与参考图/,
+  )
+  assert.throws(
+    () => buildHappyWanMedia({ lastFrame: 'https://img.local/last.png', referenceAudios: ['https://aud.local/ref.mp3'] }),
+    /不能与参考图/,
+  )
+  assert.throws(
+    () => buildHappyWanRequestBody({ prompt: 'x', model: 'HappyWan', reference_task_type: 'extend' }),
+    /只支持上传参考视频/,
+  )
+  assert.throws(
+    () => buildHappyWanRequestBody({ prompt: 'x', model: 'HappyWan', reference_task_type: 'extend', reference_videos: ['https://vid.local/a.mp4'], reference_images: ['https://img.local/a.png'] }),
+    /仅支持参考视频/,
+  )
+  assert.throws(() => buildHappyWanRequestBody({ model: 'HappyWan' }), /至少需要提示词/)
+  const hwExtraBody = buildHappyWanRequestBody({
+    prompt: '镜头缓慢推进',
+    model: 'HappyWan-Prime',
+    reference_task_type: 'reference',
+    aspect_ratio: '21:9',
+    resolution: '720P',
+    duration: 12,
+    audio: false,
+    watermark: true,
+    return_last_frame: true,
+    output_format: 'mov',
+  }, 'HappyWan')
+  assert.deepEqual(hwExtraBody, {
+    model: 'HappyWan-Prime',
+    input: { prompt: '镜头缓慢推进' },
+    parameters: {
+      reference_task_type: 'reference',
+      resolution: '720P',
+      ratio: '21:9',
+      duration: 12,
+      audio: false,
+      watermark: true,
+      return_last_frame: true,
+      output_format: 'mov',
+    },
+  })
+  assert.equal(buildHappyWanRequestBody({ prompt: 'x' }, 'HappyWan-Prime').model, 'HappyWan-Prime')
+
+  const hwCreated = normalizeHappyWanResponse({
+    output: { task_id: 'hw_task_1', task_status: 'PENDING' },
+    request_id: 'hw_req_1',
+  }, 'HappyWan-Prime')
+  assert.equal(hwCreated.id, 'hw_task_1')
+  assert.equal(hwCreated.task_id, 'hw_task_1')
+  assert.equal(hwCreated.status, 'pending')
+  assert.equal(hwCreated.state, 'PENDING')
+  assert.equal(hwCreated.provider, 'happywan')
+  assert.equal(hwCreated.model, 'HappyWan-Prime')
+  assert.equal(hwCreated.aiping_id, 'hw_req_1')
+  assert.equal(hwCreated.object, 'video.generation')
+
+  const hwSucceeded = normalizeHappyWanStatusResponse({
+    model: 'HappyWan',
+    output: {
+      task_id: 'hw_task_1',
+      task_status: 'SUCCEEDED',
+      video_url: 'https://cdn.local/hw.mp4',
+      last_frame_url: 'https://cdn.local/hw-last.png',
+    },
+    usage: { output_video_duration: 5 },
+    request_id: 'hw_req_2',
+  }, 'fallback_task')
+  assert.equal(hwSucceeded.id, 'hw_task_1')
+  assert.equal(hwSucceeded.task_id, 'hw_task_1')
+  assert.equal(hwSucceeded.status, 'succeeded')
+  assert.equal(hwSucceeded.state, 'SUCCEEDED')
+  assert.equal(hwSucceeded.video_url, 'https://cdn.local/hw.mp4')
+  assert.equal(hwSucceeded.last_frame_url, 'https://cdn.local/hw-last.png')
+  assert.equal(hwSucceeded.provider, 'happywan')
+  assert.equal(hwSucceeded.model, 'HappyWan')
+  assert.equal(hwSucceeded.aiping_id, 'hw_req_2')
+  assert.deepEqual(hwSucceeded.data, [{
+    url: 'https://cdn.local/hw.mp4',
+    thumbnail: 'https://cdn.local/hw-last.png',
+    duration: 5,
+  }])
+  assert.equal(hwSucceeded.error, undefined)
+
+  const hwFailed = normalizeHappyWanStatusResponse({
+    output: { task_id: 'hw_task_2', task_status: 'FAILED', code: 'InvalidParameter', message: 'duration out of range' },
+  }, 'hw_task_2')
+  assert.equal(hwFailed.status, 'failed')
+  assert.equal(hwFailed.error, 'InvalidParameter: duration out of range')
+  assert.equal(normalizeHappyWanStatusResponse({ output: { task_id: 'hw_task_3', task_status: 'CANCELED' } }, 'hw_task_3').status, 'cancelled')
+  assert.equal(normalizeHappyWanStatusResponse({ output: { task_id: 'hw_task_4', task_status: 'RUNNING' } }, 'hw_task_4').status, 'running')
+  assert.equal(normalizeHappyWanStatusResponse({ output: { task_id: 'hw_task_5', task_status: 'UNKNOWN' } }, 'hw_task_5').status, 'unknown')
+
+  const hwProvider = createHappyWanProvider('HappyWan-Prime')
+  assert.equal(hwProvider.provider, 'happywan')
+  assert.deepEqual(hwProvider.models, ['HappyWan-Prime'])
+  assert.equal(hwProvider.getEndpoint({}), HAPPYWAN_TASKS_ENDPOINT)
+  assert.equal(hwProvider.buildRequestBody({ prompt: 'x', model: 'HappyWan-Prime' }).model, 'HappyWan-Prime')
+  assert.equal(hwProvider.normalizeResponse({ output: { task_id: 'adapter_task', task_status: 'RUNNING' } })?.provider, 'happywan')
+
+  // 上传校验：HappyWan 视频素材仅接受视频 dataURI / 公网地址，且受 50MB 限制。
+  assert.equal(await ensureHappyWanVideoForModel('https://vid.local/remote.mp4'), 'https://vid.local/remote.mp4')
+  assert.equal(await ensureHappyWanVideoForModel('data:video/mp4;base64,AAAA'), 'data:video/mp4;base64,AAAA')
+  await assert.rejects(
+    () => ensureHappyWanVideoForModel('data:text/plain;base64,AAAA'),
+    (error) => error?.code === 'VIDEO_INVALID',
+  )
+
+  // 前端主链路：generateVideo / 状态查询走 HappyWan 专用端点与协议。
+  const { saveApiAuth, clearApiAuth } = await server.ssrLoadModule('/src/api/config.ts')
+  const hwRequests = []
+  let rejectCreate = false
+  const upstream = createHttpServer(async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const url = req.url
+    const raw = Buffer.concat(chunks).toString()
+    hwRequests.push({ method: req.method.toLowerCase(), url, body: raw && JSON.parse(raw) })
+    res.setHeader('Content-Type', 'application/json')
+    if (req.headers.authorization !== 'Bearer mock-key') {
+      res.writeHead(401).end('{}')
+    } else if (url === HAPPYWAN_TASKS_ENDPOINT && req.method === 'POST') {
+      if (rejectCreate) res.writeHead(400).end(JSON.stringify({ message: 'invalid resolution value' }))
+      else res.end(JSON.stringify({ output: { task_id: 'hw_task_1', task_status: 'PENDING' } }))
+    } else if (url === `${HAPPYWAN_QUERY_TASKS_ENDPOINT}/hw_task_1` && req.method === 'GET') {
+      res.end(JSON.stringify({
+        model: 'HappyWan-Prime',
+        output: {
+          task_id: 'hw_task_1',
+          task_status: 'SUCCEEDED',
+          video_url: 'https://cdn.local/hw.mp4',
+          last_frame_url: 'https://cdn.local/hw-last.png',
+        },
+      }))
+    } else {
+      res.writeHead(404).end('{}')
+    }
+  })
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve))
+  try {
+    saveApiAuth('mock-key', `http://127.0.0.1:${upstream.address().port}`)
+    const { generateVideo, getVideoStatusWithProvider } = await server.ssrLoadModule('/src/api/stepframe.ts')
+    const hwRequestParams = await buildVideoParams(
+      '参考图片和视频生成',
+      'HappyWan-Prime',
+      [
+        hwImageFile('https://img.local/ref.png', 'multimodal-image'),
+        hwVideoFile('https://vid.local/ref.mp4'),
+      ],
+      '4:3',
+      8,
+      'happywan',
+      'off',
+      '720P',
+      'multimodalReference2video',
+    )
+    const hwTask = await generateVideo(hwRequestParams)
+    assert.equal(hwTask.id, 'hw_task_1')
+    assert.equal(hwTask.status, 'pending')
+    assert.equal(hwTask.provider, 'happywan')
+    assert.equal(hwRequests.at(-1).method, 'post')
+    assert.equal(hwRequests.at(-1).url, HAPPYWAN_TASKS_ENDPOINT)
+    assert.deepEqual(hwRequests.at(-1).body, {
+      model: 'HappyWan-Prime',
+      input: {
+        prompt: '参考图片和视频生成',
+        media: [
+          { type: 'reference_image', url: 'https://img.local/ref.png' },
+          { type: 'reference_video', url: 'https://vid.local/ref.mp4' },
+        ],
+      },
+      parameters: {
+        reference_task_type: 'auto',
+        resolution: '720P',
+        ratio: '4:3',
+        duration: 8,
+        audio: true,
+        watermark: false,
+      },
+    })
+    const hwStatus = await getVideoStatusWithProvider('hw_task_1', 'happywan')
+    assert.equal(hwRequests.at(-1).method, 'get')
+    assert.equal(hwRequests.at(-1).url, `${HAPPYWAN_QUERY_TASKS_ENDPOINT}/hw_task_1`)
+    assert.equal(hwStatus.status, 'succeeded')
+    assert.equal(hwStatus.video_url, 'https://cdn.local/hw.mp4')
+    assert.equal(hwStatus.last_frame_url, 'https://cdn.local/hw-last.png')
+    assert.equal(hwStatus.data?.[0]?.thumbnail, 'https://cdn.local/hw-last.png')
+    assert.equal(hwStatus.provider, 'happywan')
+
+    rejectCreate = true
+    await assert.rejects(() => generateVideo(hwRequestParams), /仅支持 1080P、720P、480P/)
+  } finally {
+    clearApiAuth()
+    await new Promise(resolve => upstream.close(resolve))
+  }
+
+  // 轮询预算：HappyWan 至少 15 分钟，长视频按 45 秒/秒放大，上限 45 分钟。
+  assert.equal(resolveVideoPollTimeoutMs({ provider: 'happywan', duration: 5 }), 15 * 60_000)
+  assert.equal(resolveVideoPollTimeoutMs({ provider: 'happywan', duration: 30 }), 30 * 45_000)
+  assert.equal(resolveVideoPollTimeoutMs({ provider: 'happywan', duration: -1, hasReferenceMedia: true }), 15 * 60_000)
+  assert.equal(resolveVideoPollTimeoutMs({ provider: 'happywan', duration: 100 }), 45 * 60_000)
+
+  // Agent 视频模型能力：默认 MiniMax-H3 不变，HappyWan / HappyWan-Prime 独立归一化。
+  assert.equal(resolveAgentVideoModel().model, 'MiniMax-H3')
+  assert.equal(resolveAgentVideoModel('happywan-prime').model, 'HappyWan-Prime')
+  assert.equal(resolveAgentVideoModel('HappyWan').provider, 'happywan')
+  assert.equal(resolveAgentVideoModel('HappyWan').requestMode, 'happywan')
+  assert.equal(AGENT_VIDEO_MODEL_CAPABILITIES['HappyWan-Prime'].defaultResolution, '1080P')
+  assert.equal(normalizeAgentVideoResolution('4K', resolveAgentVideoModel('HappyWan')), '1080P')
+  assert.equal(normalizeAgentVideoResolution('4K', resolveAgentVideoModel()), '2K')
+  assert.equal(normalizeAgentVideoResolution('480', resolveAgentVideoModel('HappyWan')), '480P')
+  assert.equal(normalizeAgentVideoResolution('720P', resolveAgentVideoModel()), '768P')
+  assert.equal(normalizeAgentVideoDuration(45, resolveAgentVideoModel('HappyWan')), 45)
+  assert.equal(normalizeAgentVideoDuration(1, resolveAgentVideoModel('HappyWan')), 2)
+  assert.equal(normalizeAgentVideoDuration(45, resolveAgentVideoModel()), 15)
+  assert.equal(normalizeAgentVideoAspectRatio('4:3', resolveAgentVideoModel('HappyWan')), '4:3')
+  assert.equal(normalizeAgentVideoAspectRatio('adaptive', resolveAgentVideoModel('HappyWan-Prime')), 'adaptive')
+  assert.equal(normalizeAgentVideoAspectRatio('4:3', resolveAgentVideoModel()), '16:9')
+  assert.equal(projectResolutionForAgentVideoModel('4K', resolveAgentVideoModel('HappyWan')), '1080P')
+  assert.equal(projectResolutionForAgentVideoModel('720P', resolveAgentVideoModel('HappyWan')), '720P')
+  assert.equal(projectResolutionForAgentVideoModel('4K', resolveAgentVideoModel()), '2K')
+  assert.equal(agentVideoDurationForClip(20, resolveAgentVideoModel('HappyWan')), 20)
+  assert.equal(agentVideoDurationForClip(20, resolveAgentVideoModel()), 15)
+
+  const hwAgentGeneration = buildAgentGeneration({
+    name: 'generate_video',
+    args: {
+      prompt: '镜头缓慢推近，雨夜霓虹街头',
+      model: 'HappyWan-Prime',
+      resolution: '4K',
+      duration: 30,
+      aspect_ratio: '4:3',
+    },
+  })
+  assert.equal(hwAgentGeneration?.model, 'HappyWan-Prime')
+  assert.equal(hwAgentGeneration?.modelLabel, 'HappyWan Prime')
+  assert.equal(hwAgentGeneration?.resolution, '1080P')
+  assert.equal(hwAgentGeneration?.duration, 30)
+  assert.equal(hwAgentGeneration?.aspectRatio, '4:3')
+  const defaultAgentGeneration = buildAgentGeneration({
+    name: 'generate_video',
+    args: { prompt: '默认模型走 MiniMax-H3', duration: 5, aspect_ratio: '16:9' },
+  })
+  assert.equal(defaultAgentGeneration?.model, 'MiniMax-H3')
+  assert.equal(defaultAgentGeneration?.resolution, '768P')
+  assert.equal(defaultAgentGeneration?.duration, 5)
+
+  const hwStoryboardInput = normalizeStoryboardToolInput({
+    title: 'HappyWan 分镜',
+    brief: '用 HappyWan-Prime 生成一支 20 秒短片',
+    continuity: '同一角色与场景',
+    aspect_ratio: '16:9',
+    resolution: '720P',
+    model: 'HappyWan-Prime',
+    delivery: 'full',
+    shots: [{ id: 'S01', prompt: '首镜', duration: 20 }],
+  })
+  assert.equal(hwStoryboardInput.videoModel, 'HappyWan-Prime')
+  assert.equal(hwStoryboardInput.resolution, '720P')
+  assert.equal(hwStoryboardInput.shots[0].duration, 20)
+  const defaultStoryboardInput = normalizeStoryboardToolInput({
+    title: '默认分镜',
+    brief: '默认 MiniMax-H3',
+    continuity: '同一角色与场景',
+    aspect_ratio: '16:9',
+    resolution: '2K',
+    delivery: 'full',
+    shots: [{ id: 'S01', prompt: '首镜', duration: 4 }],
+  })
+  assert.equal(defaultStoryboardInput.videoModel, 'MiniMax-H3')
+
+  const hwRevisionGeneration = revision.createMediaRevisionGeneration({
+    id: 'clip_hw',
+    kind: 'video',
+    name: '镜头',
+    url: 'https://vid.local/hw.mp4',
+    duration: 20,
+  }, '把画面改成夜景', { aspectRatio: '16:9', resolution: '4K' }, undefined, { model: 'HappyWan' })
+  assert.equal(hwRevisionGeneration.model, 'HappyWan')
+  assert.equal(hwRevisionGeneration.modelLabel, 'HappyWan')
+  assert.equal(hwRevisionGeneration.resolution, '1080P')
+  assert.equal(hwRevisionGeneration.duration, 20)
+  const defaultRevisionGeneration = revision.createMediaRevisionGeneration({
+    id: 'clip_mm',
+    kind: 'video',
+    name: '镜头',
+    url: 'https://vid.local/mm.mp4',
+    duration: 20,
+  }, '把画面改成夜景', { aspectRatio: '16:9', resolution: '4K' })
+  assert.equal(defaultRevisionGeneration.model, 'MiniMax-H3')
+  assert.equal(defaultRevisionGeneration.resolution, '2K')
+  assert.equal(defaultRevisionGeneration.duration, 15)
+
+  // 本机 CLI 脚本：直接导入纯函数验证 HappyWan 请求体、状态解析与参数冲突拦截。
+  const generateCli = await import('./onestep-generate.mjs')
+  const parsedCliArgs = generateCli.parseArgs([
+    'video',
+    '--model', 'HappyWan',
+    '--reference_image', 'https://img.local/a.png',
+    '--reference_image', 'https://img.local/b.png',
+    '--audio', 'false',
+    '--prompt', '镜头描述',
+  ])
+  assert.equal(parsedCliArgs.kind, 'video')
+  assert.deepEqual(generateCli.optionValues(parsedCliArgs.options, 'reference_image'), ['https://img.local/a.png', 'https://img.local/b.png'])
+  assert.equal(generateCli.optionValue(parsedCliArgs.options, 'audio'), 'false')
+  assert.equal(generateCli.optionValue(parsedCliArgs.options, 'prompt'), '镜头描述')
+  assert.equal(generateCli.canonicalVideoModel('happywan-prime'), 'HappyWan-Prime')
+  assert.equal(generateCli.isHappyWanModel('HappyWan'), true)
+  assert.equal(generateCli.isHappyWanModel('MiniMax-H3'), false)
+
+  const cliDefault = await generateCli.buildHappyWanVideoRequest({}, 'HappyWan', '一只橘猫')
+  assert.deepEqual(cliDefault.body, {
+    model: 'HappyWan',
+    input: { prompt: '一只橘猫' },
+    parameters: {
+      reference_task_type: 'auto',
+      resolution: '1080P',
+      ratio: 'adaptive',
+      duration: 5,
+      audio: true,
+      watermark: false,
+    },
+  })
+  const cliFrames = await generateCli.buildHappyWanVideoRequest({
+    first_frame: 'https://img.local/first.png',
+    last_frame: 'https://img.local/last.png',
+    duration: '8',
+  }, 'HappyWan-Prime', '从首帧过渡到尾帧')
+  assert.equal(cliFrames.body.model, 'HappyWan-Prime')
+  assert.deepEqual(cliFrames.body.input.media, [
+    { type: 'first_frame', url: 'https://img.local/first.png' },
+    { type: 'last_frame', url: 'https://img.local/last.png' },
+  ])
+  assert.equal(cliFrames.body.parameters.duration, 8)
+  const cliRefs = await generateCli.buildHappyWanVideoRequest({
+    reference_image: ['https://img.local/a.png', 'https://img.local/b.png'],
+    reference_video: 'https://vid.local/a.mp4',
+    reference_audio: 'https://aud.local/a.mp3',
+    ratio: '9:16',
+    resolution: '720',
+    duration: '12',
+    audio: 'false',
+    watermark: 'true',
+    return_last_frame: 'true',
+    output_format: 'mov',
+  }, 'HappyWan', '多模态参考')
+  assert.deepEqual(cliRefs.body.input.media, [
+    { type: 'reference_image', url: 'https://img.local/a.png' },
+    { type: 'reference_image', url: 'https://img.local/b.png' },
+    { type: 'reference_video', url: 'https://vid.local/a.mp4' },
+    { type: 'reference_audio', url: 'https://aud.local/a.mp3' },
+  ])
+  assert.deepEqual(cliRefs.body.parameters, {
+    reference_task_type: 'auto',
+    resolution: '720P',
+    ratio: '9:16',
+    duration: 12,
+    audio: false,
+    watermark: true,
+    return_last_frame: true,
+    output_format: 'mov',
+  })
+  const cliEdit = await generateCli.buildHappyWanVideoRequest({
+    reference_task_type: 'edit',
+    reference_video: 'https://vid.local/edit.mp4',
+    reference_image: 'https://img.local/ref.png',
+    ratio: '16:9',
+    duration: '10',
+  }, 'HappyWan', '把天空换成晚霞')
+  assert.equal(cliEdit.body.parameters.reference_task_type, 'edit')
+  assert.equal(cliEdit.body.parameters.ratio, 'adaptive')
+  assert.equal(cliEdit.body.parameters.duration, -1)
+  assert.deepEqual(cliEdit.body.input.media, [
+    { type: 'reference_image', url: 'https://img.local/ref.png' },
+    { type: 'reference_video', url: 'https://vid.local/edit.mp4' },
+  ])
+  const cliExtend = await generateCli.buildHappyWanVideoRequest({
+    reference_task_type: 'extend',
+    reference_video: 'https://vid.local/extend.mp4',
+    ratio: '16:9',
+    duration: '9',
+  }, 'HappyWan', '继续向前推进')
+  assert.equal(cliExtend.body.parameters.reference_task_type, 'extend')
+  assert.equal(cliExtend.body.parameters.ratio, 'adaptive')
+  assert.equal(cliExtend.body.parameters.duration, 9)
+  assert.deepEqual(cliExtend.body.input.media, [
+    { type: 'reference_video', url: 'https://vid.local/extend.mp4' },
+  ])
+  assert.deepEqual(generateCli.readHappyWanStatus({
+    model: 'HappyWan',
+    output: {
+      task_id: 'cli_task',
+      task_status: 'SUCCEEDED',
+      video_url: 'https://cdn.local/cli.mp4',
+      last_frame_url: 'https://cdn.local/cli-last.png',
+    },
+  }), {
+    status: 'succeeded',
+    videoUrl: 'https://cdn.local/cli.mp4',
+    coverUrl: 'https://cdn.local/cli-last.png',
+    error: '',
+  })
+  assert.equal(
+    generateCli.readHappyWanStatus({
+      output: { task_status: 'FAILED', code: 'InvalidParameter', message: 'bad duration' },
+    }).error,
+    'InvalidParameter: bad duration',
+  )
+  const cliEnv = { ...process.env, STEPFRAME_API_KEY: 'mock-key' }
+  const runCliFailure = (args) => spawnSync(process.execPath, ['scripts/onestep-generate.mjs', ...args], {
+    cwd: process.cwd(),
+    env: cliEnv,
+    encoding: 'utf8',
+  })
+  const cliExtendWithoutVideo = runCliFailure([
+    'video', '--model', 'HappyWan', '--prompt', '延长', '--reference_task_type', 'extend',
+  ])
+  assert.equal(cliExtendWithoutVideo.status, 1)
+  assert.match(cliExtendWithoutVideo.stderr, /只支持上传参考视频/)
+  const cliFrameConflict = runCliFailure([
+    'video', '--model', 'HappyWan', '--prompt', '冲突',
+    '--first_frame', 'https://img.local/first.png',
+    '--reference_image', 'https://img.local/ref.png',
+  ])
+  assert.equal(cliFrameConflict.status, 1)
+  assert.match(cliFrameConflict.stderr, /不能与参考图/)
+  const cliBadDuration = runCliFailure([
+    'video', '--model', 'HappyWan', '--prompt', '时长', '--duration', '1',
+  ])
+  assert.equal(cliBadDuration.status, 1)
+  assert.match(cliBadDuration.stderr, /2-45/)
+  const cliEmptyPrompt = runCliFailure(['video', '--model', 'HappyWan'])
+  assert.equal(cliEmptyPrompt.status, 1)
+  assert.match(cliEmptyPrompt.stderr, /至少需要提示词/)
 
   const nextHtml = '<html><body><h1>new</h1></body></html>'
   const patch = `\`\`\`onestep-animation\n${JSON.stringify({ edits: [{ clipId: animation.id, sourceType: 'html', code: nextHtml }] })}\n\`\`\``
@@ -1304,7 +1982,7 @@ try {
   assert.ok(slowStamps.every((value, index) => index === 0 || value > slowStamps[index - 1]), '慢放取帧时间戳单调递增')
   assert.ok(slowStamps.at(-1) <= 5.167, '慢放不能读到素材尾帧之后')
 
-  console.log('✓ 对话路由、固定目标回写、GIF 工厂模板/预览/Skill 与原素材优先级测试通过')
+  console.log('✓ 对话路由、固定目标回写、GIF 工厂模板/预览/Skill、HappyWan 双模型协议/CLI/Agent 能力测试通过')
 } finally {
   await server.close()
 }

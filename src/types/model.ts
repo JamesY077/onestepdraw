@@ -37,7 +37,7 @@ export interface ModelCapability {
   imageReferenceMode?: 'multi'
   /** 多图参考最大张数：Seedream 5.0 Lite 为 10，MiniMax H3 Image 为 16。 */
   imageReferenceLimit?: number
-  videoRequestMode?: 'kling-v26' | 'kling-v3' | 'kling-omni' | 'kling-o1' | 'kling-v4' | 'viduq3-fast' | 'minimax-hailuo' | 'minimax-h3' | 'seedance-2'
+  videoRequestMode?: 'kling-v26' | 'kling-v3' | 'kling-omni' | 'kling-o1' | 'kling-v4' | 'viduq3-fast' | 'minimax-hailuo' | 'minimax-h3' | 'seedance-2' | 'happywan'
   /**
    * 视频时长可选项（秒）。不同模型上限不同，未配置时由 videoRequestMode 的默认档位决定。
    * 例：Seedance 2.0 系列 4-15s，Seedance 2.5 4-30s。
@@ -81,6 +81,7 @@ export type VideoGenerationMode =
   | 'motionControl2video'
   | 'multimodalReference2video'
   | 'editVideo'
+  | 'extendVideo'
 
 
 
@@ -200,6 +201,11 @@ export function getSupportedAspectRatios(
     const ratios = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']
     return videoMode && videoMode !== 'text2video' ? ['adaptive', ...ratios] : ratios
   }
+  // HappyWan：支持 adaptive + 6 种固定比例；编辑 / 延长固定 adaptive。
+  if (mode === 'happywan') {
+    if (videoMode === 'editVideo' || videoMode === 'extendVideo') return ['adaptive']
+    return ['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9']
+  }
   if (mode === 'viduq3-fast' || mode === 'minimax-hailuo') {
     return ['16:9', '9:16', '1:1', '4:3']
   }
@@ -264,6 +270,12 @@ export function getSupportedVideoDurations(modelId: string | null | undefined): 
         { value: 12, label: '12s' },
         { value: 15, label: '15s' },
       ]
+    case 'happywan':
+      // HappyWan 支持 2-45 秒整数时长（另有 -1 由编辑 / 延长自动决定）。
+      return [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45].map((value) => ({
+        value,
+        label: `${value}s`,
+      }))
     default:
       return [
         { value: 6, label: '6s' },
@@ -289,8 +301,10 @@ export function getDefaultVideoResolution(modelId: string | null | undefined): s
   if (!options?.length) return null
   // Seedance 官方默认值为 720p；保持未选档位时的原有输出。
   if (capability?.videoRequestMode === 'seedance-2') return '720p'
+  // HappyWan 官方默认 1080P。
+  if (capability?.videoRequestMode === 'happywan') return '1080P'
   // 其他模型优先 1080P / 768P 这类常规档位，避免默认落到 720P 或 2K。
-  return options.find((option) => option === '1080p' || option === '768P') ?? options[0]
+  return options.find((option) => option === '1080p' || option === '1080P' || option === '768P') ?? options[0]
 }
 
 export function getDefaultVideoDuration(modelId: string | null | undefined): number {
@@ -310,6 +324,7 @@ const VIDEO_MODE_LABELS: Record<VideoGenerationMode, string> = {
   motionControl2video: '动作控制',
   multimodalReference2video: '多模态参考',
   editVideo: '编辑视频',
+  extendVideo: '延长视频',
 }
 
 
@@ -370,6 +385,16 @@ export function getSupportedVideoModes(modelId: string | null | undefined): Vide
         'endFrame2video',
         'startEnd2video',
         'multimodalReference2video',
+      ])
+    case 'happywan':
+      return buildVideoModeOptions([
+        'text2video',
+        'image2video',
+        'endFrame2video',
+        'startEnd2video',
+        'multimodalReference2video',
+        'editVideo',
+        'extendVideo',
       ])
     default:
 
