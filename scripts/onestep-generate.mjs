@@ -5,7 +5,7 @@
  * 用法：
  *   node scripts/onestep-generate.mjs image --prompt "画面描述" [--ratio 16:9]
  *   node scripts/onestep-generate.mjs video --prompt "镜头描述" [--ratio adaptive|16:9] [--resolution 1080P] [--duration 5]
- *   node scripts/onestep-generate.mjs video --model HappyWan --prompt "镜头描述" [--ratio 16:9|adaptive] [--resolution 1080P] [--duration 5] [--audio true] [--reference_task_type auto|reference|edit|extend] [--first_frame 图] [--last_frame 图] [--reference_image 图] [--reference_video 视频] [--reference_audio 音频]
+ *   node scripts/onestep-generate.mjs video --model HappyWan --prompt "镜头描述" [--ratio 16:9|adaptive] [--resolution 1080P] [--duration 5|-1 智能时长] [--audio true] [--reference_task_type auto|reference|edit|extend] [--first_frame 图] [--last_frame 图] [--reference_image 图] [--reference_video 视频] [--reference_audio 音频]
  *   node scripts/onestep-generate.mjs video --model HappyWan-Prime ...（参数与 HappyWan 相同）
  *   node scripts/onestep-generate.mjs video --model MiniMax-H3 --prompt "镜头描述" [--ratio 16:9] [--resolution 768P|2K] [--duration 5]
  *
@@ -307,6 +307,12 @@ export function readVideoStatus(data) {
   }
 }
 
+/** 任务创建后的时长展示：编辑固定 -1 跟随原视频，其余 -1 为智能时长。 */
+export function formatHappyWanDurationLabel(summary) {
+  if (summary.duration !== -1) return `${summary.duration}s`
+  return summary.taskType === 'edit' ? '-1（跟随原视频）' : '-1（智能时长）'
+}
+
 export function readHappyWanStatus(data) {
   const output = data?.output || data?.data?.output || data?.data || data
   const task = output || {}
@@ -466,7 +472,7 @@ async function generateVideo(options) {
   const taskId = readTaskId(created)
   if (!taskId) fail('视频任务创建成功，但没有返回任务 ID。')
 
-  const durationLabel = summary.duration === -1 ? '-1（跟随原视频）' : `${summary.duration}s`
+  const durationLabel = formatHappyWanDurationLabel(summary)
   console.log(`视频任务已创建（${model}，${summary.ratio}，${summary.resolution}，${durationLabel}${summary.taskType ? `，${summary.taskType}` : ''}）。`)
   console.log(`task_id：${taskId}`)
   console.log('开始等待生成结果，通常需要 1–5 分钟…')
@@ -586,7 +592,7 @@ async function main() {
   console.log('用法：')
   console.log('  node scripts/onestep-generate.mjs image --prompt "画面描述" [--ratio 16:9]')
   console.log('  node scripts/onestep-generate.mjs video --prompt "镜头描述" [--ratio adaptive] [--resolution 1080P] [--duration 5]')
-  console.log('  node scripts/onestep-generate.mjs video --model HappyWan|HappyWan-Prime --prompt "镜头描述" [--ratio 16:9|adaptive] [--resolution 1080P|720P|480P] [--duration 2-45] [--audio true|false] [--reference_task_type auto|reference|edit|extend] [--first_frame 图] [--last_frame 图] [--reference_image 图] [--reference_video 视频] [--reference_audio 音频]')
+  console.log('  node scripts/onestep-generate.mjs video --model HappyWan|HappyWan-Prime --prompt "镜头描述" [--ratio 16:9|adaptive] [--resolution 1080P|720P|480P] [--duration 2-45|-1]（-1 为智能时长，由模型按提示词决定，最长 45 秒；编辑固定 -1 跟随原视频） [--audio true|false] [--reference_task_type auto|reference|edit|extend] [--first_frame 图] [--last_frame 图] [--reference_image 图] [--reference_video 视频] [--reference_audio 音频]')
   console.log('  node scripts/onestep-generate.mjs voice --text "旁白全文" [--tone narration|commercial|gentle|bright|news] [--voice 音色ID] [--speed 1]')
   if (kind) process.exit(1)
 }

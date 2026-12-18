@@ -44,6 +44,11 @@ export interface ModelCapability {
    */
   videoDurations?: number[]
   /**
+   * 支持智能时长（duration=-1）：模型按提示词自动决定输出时长，
+   * 按上限预授权扣费，完成后按实际输出时长多退少补（目前为 HappyWan 系列）。
+   */
+  supportsSmartVideoDuration?: boolean
+  /**
    * 视频分辨率可选项。未配置时不展示分辨率选择。
    * 例：MiniMax-H3 为 768P / 2K；Kling 4.0 为 720p / 1080p；
    * Seedance 2.0 / 2.5 为 480p / 720p / 1080p / 4k，Fast / Mini 最高 720p。
@@ -226,7 +231,10 @@ export function getSupportedVideoDurations(modelId: string | null | undefined): 
 
   // 模型自己声明了时长档位时优先使用（各 Seedance 版本上限不同）。
   if (capability?.videoDurations?.length) {
-    return capability.videoDurations.map((value) => ({ value, label: `${value}s` }))
+    const fixed = capability.videoDurations.map((value) => ({ value, label: `${value}s` }))
+    return capability.supportsSmartVideoDuration
+      ? [...fixed, { value: -1, label: '智能时长' }]
+      : fixed
   }
 
   switch (mode) {
@@ -271,11 +279,15 @@ export function getSupportedVideoDurations(modelId: string | null | undefined): 
         { value: 15, label: '15s' },
       ]
     case 'happywan':
-      // HappyWan 支持 2-45 秒整数时长（另有 -1 由编辑 / 延长自动决定）。
-      return [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45].map((value) => ({
-        value,
-        label: `${value}s`,
-      }))
+      // HappyWan 普通生成支持 2-45 秒整数或 -1 智能时长（按提示词自动决定，最长 45 秒）；
+      // 编辑固定 -1，延长也支持 -1。
+      return [
+        ...[2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45].map((value) => ({
+          value,
+          label: `${value}s`,
+        })),
+        { value: -1, label: '智能时长' },
+      ]
     default:
       return [
         { value: 6, label: '6s' },

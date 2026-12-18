@@ -46,6 +46,8 @@ const KLING_V4_POLL_TIMEOUT_MS = 10 * 60_000
 const HAPPYWAN_POLL_TIMEOUT_PER_SECOND_MS = 45_000
 const HAPPYWAN_POLL_TIMEOUT_MS = 15 * 60_000
 const HAPPYWAN_POLL_TIMEOUT_MAX_MS = 45 * 60_000
+/** HappyWan 智能时长（duration=-1）的最长输出上限，预授权与轮询都按它计算。 */
+const HAPPYWAN_SMART_DURATION_MAX_SECONDS = 45
 
 /** 上游明确终止：允许下一次尝试重新建单；网络/超时不是此错误，必须保留原 taskId。 */
 export class VideoTaskFailedError extends Error {
@@ -117,7 +119,14 @@ export function resolveVideoPollTimeoutMs(options: VideoPollOptions = {}): numbe
   }
 
   if (provider === 'happywan') {
-    const effectiveDuration = duration > 0 ? duration : options.hasReferenceMedia ? 15 : 5
+    // duration=-1 为智能时长：按上限 45 秒预授权与轮询，完成后按实际时长结算。
+    const effectiveDuration = duration === -1
+      ? HAPPYWAN_SMART_DURATION_MAX_SECONDS
+      : duration > 0
+        ? duration
+        : options.hasReferenceMedia
+          ? 15
+          : 5
     return Math.min(
       HAPPYWAN_POLL_TIMEOUT_MAX_MS,
       Math.max(HAPPYWAN_POLL_TIMEOUT_MS, effectiveDuration * HAPPYWAN_POLL_TIMEOUT_PER_SECOND_MS),
@@ -125,6 +134,17 @@ export function resolveVideoPollTimeoutMs(options: VideoPollOptions = {}): numbe
   }
 
   return DEFAULT_POLL_TIMEOUT_MS
+}
+
+/**
+ * 读取上游任务完成后的实际输出时长（秒）。
+ * HappyWan 智能时长请求的是 -1，只有上游返回的有效正数才可作为项目片段时长。
+ */
+export function resolveActualVideoDuration(
+  status: Pick<VideoStatusResponse, 'seconds' | 'data'> | null | undefined,
+): number | undefined {
+  const duration = Number(status?.seconds || status?.data?.[0]?.duration || 0)
+  return Number.isFinite(duration) && duration > 0 ? duration : undefined
 }
 
 /** 全局轮询时间片，所有任务共享。 */

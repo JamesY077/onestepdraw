@@ -6,7 +6,7 @@ import { createModelExample } from '../types'
  * HappyWan：AI Ping 多模态视频生成模型。
  * - 走 /multimodal/happywan/videos/video-synthesis，input.media[] 素材协议。
  * - 支持文生视频、首/尾帧图生视频、多模态参考、视频编辑与视频延长。
- * - 分辨率 1080P / 720P / 480P；时长 -1 或 2-45 秒；支持 7 种画幅。
+ * - 分辨率 1080P / 720P / 480P；时长 -1（智能时长）或 2-45 秒；支持 7 种画幅。
  */
 export const happywanModel: VideoModelModule = {
   id: 'HappyWan',
@@ -18,6 +18,7 @@ export const happywanModel: VideoModelModule = {
     availabilityNote: 'supports-multimodal-upload',
     videoRequestMode: 'happywan',
     videoDurations: [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45],
+    supportsSmartVideoDuration: true,
     videoResolutions: ['1080P', '720P', '480P'],
   },
   adapter: createHappyWanProvider('HappyWan'),
@@ -56,6 +57,7 @@ export const happywanPrimeModel: VideoModelModule = {
     availabilityNote: 'supports-multimodal-upload',
     videoRequestMode: 'happywan',
     videoDurations: [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45],
+    supportsSmartVideoDuration: true,
     videoResolutions: ['1080P', '720P', '480P'],
   },
   adapter: createHappyWanProvider('HappyWan-Prime'),

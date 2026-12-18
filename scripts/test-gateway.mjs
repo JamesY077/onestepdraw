@@ -135,6 +135,9 @@ try {
   assert.equal(initialAgentSettings.data.agentSettings.agentVideoModel, 'HappyWan')
   assert.ok(initialAgentSettings.data.agentSettings.options.some((item) => item.model === 'HappyWan-Prime'))
   assert.ok(initialAgentSettings.data.agentSettings.options.some((item) => item.model === 'MiniMax-H3'))
+  assert.equal(initialAgentSettings.data.agentSettings.options.find((item) => item.model === 'HappyWan')?.supportsSmartVideoDuration, true)
+  assert.equal(initialAgentSettings.data.agentSettings.options.find((item) => item.model === 'MiniMax-H3')?.supportsSmartVideoDuration, false)
+  assert.ok(initialAgentSettings.data.agentSettings.rules.some((rule) => rule.includes('智能时长')))
 
   // 设置页切换默认视频模型后，外部网关与 CLI / MCP 立即读到同一份配置，9 环门禁不变。
   const badAgentSettings = await request('/local/agent-settings', {

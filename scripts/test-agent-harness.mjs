@@ -950,6 +950,7 @@ try {
                 task_status: 'SUCCEEDED',
                 video_url: `https://mock.local/generated/${taskId}.mp4`,
               },
+              ...(meta.smartDuration ? { usage: { output_video_duration: 7 } } : {}),
             }
           : {
               task_id: taskId,
@@ -993,6 +994,7 @@ try {
         videoTaskMeta.set(taskId, {
           pollRecover: text.includes('POLL-RECOVER'),
           explicitFail: text.includes('EXPLICIT-FAIL'),
+          smartDuration: text.includes('SMART-DURATION'),
         })
         return {
           data: happywan
@@ -2873,6 +2875,62 @@ try {
   const directRedoGeneration = directRedoConversation.messages.at(-1).generations
     ?.find((item) => item.kind === 'video')
   assert.equal(directRedoGeneration?.replacementStatus, 'replaced')
+
+  // 智能时长（duration=-1）：请求原样传 -1，成功后把上游实际输出时长回填到生成记录与项目片段。
+  const smartDurationProjectId = projects.createProject('智能时长回填实际时长').id
+  const smartDurationConversation = store.createConversation(false)
+  smartDurationConversation.mode = 'create'
+  smartDurationConversation.creativeEngine = 'aigc'
+  smartDurationConversation.projectId = smartDurationProjectId
+  smartDurationConversation.storyboard = {
+    id: 'sb_smart_duration',
+    engine: 'aigc',
+    title: '智能时长',
+    brief: '智能时长视频',
+    continuity: '同一场景',
+    status: 'confirmed',
+    shots: [],
+    storyboardText: '',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }
+  const smartVideosBefore = videoCreateRequests.length
+  queuedResponses.push(
+    {
+      name: 'generate_video',
+      args: {
+        prompt: 'SMART-DURATION 海边日落慢镜头，海浪自然推近',
+        model: 'HappyWan',
+        duration: -1,
+        aspect_ratio: '16:9',
+        resolution: '1080P',
+      },
+    },
+    { content: '已启动智能时长视频。', toolCalls: [] },
+  )
+  await store.sendMessage('用智能时长生成一段海边视频', {
+    conversationId: smartDurationConversation.id,
+    mode: 'create',
+    automation: 'default',
+    creativeEngine: 'aigc',
+    projectId: smartDurationProjectId,
+  })
+  let smartDurationGeneration
+  for (let index = 0; index < 4000; index += 1) {
+    smartDurationGeneration = smartDurationConversation.messages
+      .flatMap((message) => message.generations || [])
+      .find((generation) => generation.kind === 'video' && generation.prompt.includes('SMART-DURATION'))
+    if (smartDurationGeneration?.status === 'succeeded') break
+    await sleepFor(4)
+  }
+  assert.equal(videoCreateRequests.length, smartVideosBefore + 1)
+  assert.equal(videoCreateRequests.at(-1).body.parameters?.duration, -1)
+  assert.equal(smartDurationGeneration?.status, 'succeeded')
+  assert.equal(smartDurationGeneration?.duration, 7, '成功后必须回填上游实际输出时长')
+  const smartDurationClip = projects.getProject(smartDurationProjectId)?.tracks
+    .flatMap((track) => track.clips)
+    .find((clip) => clip.url === smartDurationGeneration?.videoUrl)
+  assert.equal(smartDurationClip?.duration, 7, '项目片段必须使用实际输出时长而不是 -1')
 
   // 选中片段修改只能绑定本轮选中目标：模型越权指定未选中片段必须被宿主拦截，原片段保持不动。
   const guardProjectId = projects.createProject('选中片段越权目标拦截').id

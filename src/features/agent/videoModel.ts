@@ -36,6 +36,8 @@ export interface AgentVideoModelCapability {
   minDuration: number
   maxDuration: number
   defaultDuration: number
+  /** 支持智能时长 duration=-1：模型按提示词决定时长（HappyWan 系列，上限 45 秒）。 */
+  supportsSmartVideoDuration?: boolean
 }
 
 export const AGENT_VIDEO_MODEL_CAPABILITIES: Record<string, AgentVideoModelCapability> = {
@@ -51,6 +53,7 @@ export const AGENT_VIDEO_MODEL_CAPABILITIES: Record<string, AgentVideoModelCapab
     minDuration: 2,
     maxDuration: 45,
     defaultDuration: AGENT_VIDEO_DEFAULT_DURATION,
+    supportsSmartVideoDuration: true,
   },
   [AGENT_HAPPYWAN_PRIME_MODEL]: {
     model: AGENT_HAPPYWAN_PRIME_MODEL,
@@ -64,6 +67,7 @@ export const AGENT_VIDEO_MODEL_CAPABILITIES: Record<string, AgentVideoModelCapab
     minDuration: 2,
     maxDuration: 45,
     defaultDuration: AGENT_VIDEO_DEFAULT_DURATION,
+    supportsSmartVideoDuration: true,
   },
   [AGENT_MINIMAX_H3_MODEL]: {
     model: AGENT_MINIMAX_H3_MODEL,
@@ -77,6 +81,7 @@ export const AGENT_VIDEO_MODEL_CAPABILITIES: Record<string, AgentVideoModelCapab
     minDuration: AGENT_VIDEO_MIN_DURATION,
     maxDuration: AGENT_VIDEO_MAX_DURATION,
     defaultDuration: AGENT_VIDEO_DEFAULT_DURATION,
+    supportsSmartVideoDuration: false,
   },
 }
 
@@ -137,7 +142,10 @@ export function resolveAgentVideoModel(value: unknown): AgentVideoModelCapabilit
 export function describeAgentVideoModelCapability(
   capability: AgentVideoModelCapability = resolveAgentVideoModel(undefined),
 ): string {
-  return `${capability.model} 支持 ${capability.resolutions.join(' / ')}、${capability.minDuration}-${capability.maxDuration} 秒，画幅 ${capability.aspectRatios.join(' / ')}，默认 ${capability.defaultResolution} / ${capability.defaultDuration} 秒`
+  const smartDuration = capability.supportsSmartVideoDuration
+    ? '；支持智能时长 duration=-1（模型按提示词自动决定时长，最长 45 秒，按 45 秒预授权、完成后按实际时长多退少补）'
+    : ''
+  return `${capability.model} 支持 ${capability.resolutions.join(' / ')}、${capability.minDuration}-${capability.maxDuration} 秒，画幅 ${capability.aspectRatios.join(' / ')}，默认 ${capability.defaultResolution} / ${capability.defaultDuration} 秒${smartDuration}`
 }
 
 export function normalizeAgentVideoResolution(
@@ -164,6 +172,9 @@ export function normalizeAgentVideoDuration(
 ): number {
   const number = Number(value)
   if (!Number.isFinite(number)) return capability.defaultDuration
+  // 智能时长由上游按提示词决定，只有声明支持该能力的模型保留 -1；
+  // 其他模型继续夹到自身时长范围内（例如 MiniMax-H3 的 -1 会落到最短 4 秒）。
+  if (capability.supportsSmartVideoDuration && Math.round(number) === -1) return -1
   return Math.min(capability.maxDuration, Math.max(capability.minDuration, Math.round(number)))
 }
 
@@ -198,7 +209,10 @@ export function projectResolutionForAgentVideoModel(
   return capability.defaultResolution
 }
 
-/** 把片段原始时长夹到指定模型允许的范围；视频生成不使用 -1 跟随原片。 */
+/**
+ * 把片段原始时长夹到指定模型允许的范围；这里表示时间轴上的实际秒数，
+ * 不使用 -1 智能时长（视频编辑仍由上游固定 duration=-1 跟随原视频）。
+ */
 export function agentVideoDurationForClip(
   value: unknown,
   capability: AgentVideoModelCapability = resolveAgentVideoModel(undefined),

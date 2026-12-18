@@ -534,7 +534,8 @@ export function describeAgentGeneration(generation: AgentGeneration): string {
   if (generation.kind === 'image') {
     return `${generation.aspectRatio} · ${generation.modelLabel}`
   }
-  return `${generation.aspectRatio} · ${generation.resolution} · ${generation.duration}s · ${generation.modelLabel}`
+  const durationLabel = generation.duration === -1 ? '智能时长' : `${generation.duration}s`
+  return `${generation.aspectRatio} · ${generation.resolution} · ${durationLabel} · ${generation.modelLabel}`
 }
 
 export function getGenerationKindLabel(kind: AgentGenerationKind): string {

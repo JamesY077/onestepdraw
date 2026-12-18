@@ -146,7 +146,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'generate_video',
-      description: '生成一段视频。修改选中视频/动效片段时必须传 target_clip_id，宿主会等待完成后原位替换目标片段并保留原时间点与时长。若用户要求先生成图片再生成视频：先调用 generate_image，成功后在下一步调用本工具并传 reference_generation_id=上一步返回的 generationId；直接重做视频时不传 reference_generation_id，宿主使用原视频作参考。未传 target_clip_id 时是后台任务。model 可选 HappyWan（默认，1080P/720P/480P，2-45 秒，16:9/9:16/1:1/4:3/3:4/21:9/adaptive，支持视频编辑与延长）、MiniMax-H3（768P/1080P/2K，4-15 秒，16:9/9:16/1:1）、HappyWan-Prime（同 HappyWan，更高画质）。',
+      description: '生成一段视频。修改选中视频/动效片段时必须传 target_clip_id，宿主会等待完成后原位替换目标片段并保留原时间点与时长。若用户要求先生成图片再生成视频：先调用 generate_image，成功后在下一步调用本工具并传 reference_generation_id=上一步返回的 generationId；直接重做视频时不传 reference_generation_id，宿主使用原视频作参考。未传 target_clip_id 时是后台任务。model 可选 HappyWan（默认，1080P/720P/480P，2-45 秒或 -1 智能时长，16:9/9:16/1:1/4:3/3:4/21:9/adaptive，支持视频编辑与延长）、MiniMax-H3（768P/1080P/2K，4-15 秒，不支持 -1，16:9/9:16/1:1）、HappyWan-Prime（同 HappyWan，更高画质）。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -160,7 +160,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
           },
           aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', 'adaptive'] },
           resolution: { type: 'string', enum: ['480P', '720P', '768P', '1080P', '2K'], description: 'MiniMax-H3 支持 768P/1080P/2K；HappyWan 支持 480P/720P/1080P。' },
-          duration: { type: 'integer', minimum: 2, maximum: 45, description: 'MiniMax-H3 为 4-15 秒；HappyWan 为 2-45 秒。' },
+          duration: { type: 'integer', minimum: -1, maximum: 45, description: 'HappyWan / HappyWan-Prime 支持 2-45 秒整数，或传 -1 使用智能时长（模型按提示词自动决定时长，最长 45 秒，按 45 秒预授权、完成后按实际时长多退少补；用户说「智能时长 / 自动时长 / 时长让模型定」时传 -1）；MiniMax-H3 为 4-15 秒且不支持 -1。' },
           scene_id: {
             type: 'string',
             description: '故事顺序镜号，如 S01、S02。批量生成多条时必填，宿主按它排序入轨并写入制作单。',
@@ -212,7 +212,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
                 id: { type: 'string', description: '唯一镜号，如 S01、S02。' },
                 prompt: { type: 'string', description: '该镜完整画面、动效或生成提示词，并写明与前后镜的承接。动画模式必须写清「首帧状态 / 视觉事件与持续时长 / 落点」：第 0 秒观众看到什么、这一镜唯一要表演的变化发生在哪个主体上并如何持续到片尾、变化推进到哪里结束；根合成与时间线总长必须覆盖本镜完整时长。' },
                 reference_svg: { type: 'string', description: '动画模式：本次画面有改动的镜头必传该镜代表帧的完整自包含 SVG 源码，直接表现主体、构图与字幕；画的就是首帧应有的样子（主体与主标题已在位），不要画「即将淡入的空画面」。禁止脚本、外链和位图。单镜重做只返回目标镜时，不要重发其他镜头的 SVG。AIGC 不传。' },
-                duration: { type: 'integer', minimum: 2, maximum: 45, description: 'HappyWan 系列支持 2–45 秒，默认模型支持 4–15 秒。' },
+                duration: { type: 'integer', minimum: 2, maximum: 45, description: 'HappyWan 系列支持 2–45 秒整数，默认模型支持 4–15 秒；这里填时间轴上的实际秒数，不支持 -1（智能时长 -1 仅用于 generate_video 单次生成）。' },
               },
             },
           },
@@ -259,7 +259,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
                 id: { type: 'string', description: '唯一镜号，如 S01、S02。' },
                 prompt: { type: 'string', description: '该镜完整提示词，重复必要的外观/场景/风格锚点，并写明与前后镜的承接。动画模式必须写清「首帧状态 / 视觉事件与持续时长 / 落点」，并保证根合成与时间线覆盖本镜完整时长。' },
                 reference_svg: { type: 'string', description: '动画模式：本次画面有改动的镜头必传该镜代表帧的完整自包含 SVG 源码；画首帧应有的样子，不要画「即将淡入的空画面」。禁止脚本、外链和位图。单镜重做只返回目标镜时不要重发其他镜头。AIGC 不传。' },
-                duration: { type: 'integer', minimum: 2, maximum: 45, description: 'HappyWan 系列支持 2–45 秒，默认模型支持 4–15 秒。' },
+                duration: { type: 'integer', minimum: 2, maximum: 45, description: 'HappyWan 系列支持 2–45 秒整数，默认模型支持 4–15 秒；这里填时间轴上的实际秒数，不支持 -1（智能时长 -1 仅用于 generate_video 单次生成）。' },
               },
             },
           },
@@ -630,6 +630,14 @@ function withCurrentVideoModelTool(tool: AgentToolDefinition): AgentToolDefiniti
                 resolution: {
                   ...properties.resolution,
                   description: `${describeAgentVideoModelCapability(capability)}。更高项目分辨率会按当前默认模型的上限生成。`,
+                },
+              }
+            : {}),
+          ...(properties.duration && name === 'generate_video'
+            ? {
+                duration: {
+                  ...properties.duration,
+                  description: `${describeAgentVideoModelCapability(capability)}。当前默认模型${capability.supportsSmartVideoDuration ? '支持 duration=-1 智能时长（按提示词自动决定，最长 45 秒）' : '不支持 -1 智能时长'}。`,
                 },
               }
             : {}),

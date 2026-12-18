@@ -18,7 +18,7 @@
         <span v-if="result.provider" class="provider-name">{{ result.provider }}</span>
       </div>
       <div class="meta-line">
-        <span v-if="result.duration" class="meta-chip">{{ result.duration }} 秒</span>
+        <span v-if="result.duration && result.duration > 0" class="meta-chip">{{ result.duration }} 秒</span>
         <span v-if="result.size" class="meta-chip">{{ result.size.width }} × {{ result.size.height }}</span>
         <span v-if="createdTimeLabel" class="meta-chip">{{ createdTimeLabel }}</span>
       </div>

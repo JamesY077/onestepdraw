@@ -270,7 +270,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
   return `## 原生工具与多步执行
 当前请求提供 Function Calling 工具时，直接调用工具，不要再用 Markdown 模拟调用：
 - generate_image：图片生成；prompt 必须是经过需求分析后整理的完整画面提示词。修改选中片段时传 target_clip_id（选中视频时只生成中间参考图、不替换原片段）。
-- generate_video：修改选中视频/动效片段时传 target_clip_id，宿主等待完成后原位替换并保留原时长；如果用户要求先生成图片再生成视频，先调用 generate_image，再在下一步调用 generate_video 并传 reference_generation_id=上一步返回的 generationId；直接重做视频则不要传 reference_generation_id。新视频任务（无 target_clip_id）仍须先 prepare_storyboard，不要直接 generate_video。model 缺省为 ${preferredVideoModel.model}（设置页当前默认；${describeAgentVideoModelCapability(preferredVideoModel)}），用户明确指定时可传 ${otherVideoModels.join(' / ')}。
+- generate_video：修改选中视频/动效片段时传 target_clip_id，宿主等待完成后原位替换并保留原时长；如果用户要求先生成图片再生成视频，先调用 generate_image，再在下一步调用 generate_video 并传 reference_generation_id=上一步返回的 generationId；直接重做视频则不要传 reference_generation_id。新视频任务（无 target_clip_id）仍须先 prepare_storyboard，不要直接 generate_video。HappyWan / HappyWan-Prime 支持 duration=-1 智能时长：模型按提示词自动决定输出时长（最长 45 秒，按 45 秒预授权扣费，完成后按实际输出时长多退少补）；用户说「智能时长 / 自动时长 / 时长让模型定」时传 -1，用户指定具体秒数时传 2-45 整数。MiniMax-H3 不支持 -1（4-15 秒）。分镜工具里的镜头 duration 必须填时间轴上的实际秒数，不能填 -1。model 缺省为 ${preferredVideoModel.model}（设置页当前默认；${describeAgentVideoModelCapability(preferredVideoModel)}），用户明确指定时可传 ${otherVideoModels.join(' / ')}。
 - prepare_storyboard：所有新视频任务（包括单镜）先制作完整分镜脚本，一次提交全部镜号、完整 brief、continuity 和逐镜 prompt。宿主会优先复用用户图片/视频，否则用图片模型逐镜生成参考图；用户可逐卡编辑和单镜 AI 重做，只有总确认后才启动正式视频（完全模式由宿主自动确认）。
 - generate_storyboard：旧协议兼容入口，同样只制作分镜草案，不会直接启动生成。
 - read_project：读取最新项目与时间轴，项目状态可能已变化时先读再改。

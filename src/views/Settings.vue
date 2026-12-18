@@ -289,7 +289,8 @@
               <h2>视频模型</h2>
               <p>
                 选择对话模式 AIGC 视频生成默认使用的模型。内置 Agent、本机 CLI Agent 与外部网关 / CLI / MCP
-                缺省都会遵循这里的选择；单次生成仍可显式指定其他模型。
+                缺省都会遵循这里的选择；单次生成仍可显式指定其他模型。HappyWan 系列支持「智能时长」：模型按提示词
+                自动决定时长（最长 45 秒），按 45 秒预授权扣费，完成后按实际输出时长多退少补。
               </p>
             </div>
 
@@ -307,7 +308,7 @@
                 <span class="video-model-option__copy">
                   <strong>{{ option.label }}</strong>
                   <small>
-                    {{ option.resolutions.join(' / ') }} · {{ option.minDuration }}–{{ option.maxDuration }} 秒 ·
+                    {{ option.resolutions.join(' / ') }} · {{ option.minDuration }}–{{ option.maxDuration }} 秒{{ option.supportsSmartVideoDuration ? ' / 智能时长' : '' }} ·
                     {{ option.aspectRatios.join(' / ') }}
                   </small>
                 </span>
@@ -325,6 +326,7 @@
                 <span class="detail-value">
                   {{ currentAgentVideoModelCapability.defaultResolution }} ·
                   {{ currentAgentVideoModelCapability.defaultDuration }} 秒
+                  <template v-if="currentAgentVideoModelCapability.supportsSmartVideoDuration">（可选智能时长 -1，最长 45 秒）</template>
                 </span>
               </div>
               <div class="detail-row">

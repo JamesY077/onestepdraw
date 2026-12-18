@@ -19,7 +19,7 @@
           <span>{{ generation.aspectRatio }}</span>
           <template v-if="generation.kind === 'video'">
             <span>{{ generation.resolution }}</span>
-            <span>{{ generation.duration }}s</span>
+            <span>{{ generation.duration === -1 ? '智能时长' : `${generation.duration}s` }}</span>
           </template>
           <span>{{ generation.modelLabel }}</span>
         </span>
@@ -110,7 +110,7 @@ const inboxAssets = computed(() => {
       kind: 'video' as const,
       url: props.generation.videoUrl,
       thumbnail: props.generation.thumbnail,
-      duration: props.generation.duration,
+      duration: typeof props.generation.duration === 'number' && props.generation.duration > 0 ? props.generation.duration : undefined,
       source: 'chat' as const,
     },
   ]

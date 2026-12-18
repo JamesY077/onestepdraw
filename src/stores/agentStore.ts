@@ -95,7 +95,7 @@ import {
   motionDimensions,
   motionSourceHasAsset,
 } from '@/features/agent/motionTools'
-import { pollVideoStatus, resolveVideoPollTimeoutMs, VideoTaskFailedError } from '@/features/generate/video'
+import { pollVideoStatus, resolveActualVideoDuration, resolveVideoPollTimeoutMs, VideoTaskFailedError } from '@/features/generate/video'
 import {
   normalizeAgentVideoResolution,
   resolveAgentVideoModel,
@@ -1536,6 +1536,9 @@ export const useAgentStore = defineStore('agent', () => {
         if (!url) throw new Error('视频任务已完成，但没有返回视频地址。')
         generation.videoUrl = url
         generation.thumbnail = finalStatus.data?.[0]?.thumbnail
+        // 智能时长请求的是 -1，完成后回填上游实际输出时长，避免 -1 进入片段与素材库。
+        const actualDuration = resolveActualVideoDuration(finalStatus)
+        if (actualDuration) generation.duration = actualDuration
         generation.progress = 100
         generation.status = 'succeeded'
       }

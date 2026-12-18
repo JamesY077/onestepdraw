@@ -296,11 +296,15 @@ export function normalizeHappyWanStatusResponse(data: any, taskId: string): Vide
     video_url: videoUrl,
     last_frame_url: lastFrameUrl,
     data: videoUrl
-      ? [{
-          url: videoUrl,
-          thumbnail: lastFrameUrl,
-          duration: Number(data?.usage?.output_video_duration || data?.usage?.duration || task.duration || 0),
-        }]
+      ? (() => {
+          // 智能时长请求参数为 -1，上游返回的实际输出时长才有效；避免把 -1 当结果时长展示或入轨。
+          const duration = Number(data?.usage?.output_video_duration || data?.usage?.duration || task.duration || 0)
+          return [{
+            url: videoUrl,
+            thumbnail: lastFrameUrl,
+            duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
+          }]
+        })()
       : undefined,
     error: errorText || undefined,
     provider: 'happywan',

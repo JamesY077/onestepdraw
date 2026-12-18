@@ -64,6 +64,7 @@ try {
   const {
     AGENT_VIDEO_MODEL_CAPABILITIES,
     agentVideoDurationForClip,
+    describeAgentVideoModelCapability,
     getPreferredAgentVideoModelId,
     normalizeAgentVideoAspectRatio,
     normalizeAgentVideoDuration,
@@ -72,9 +73,9 @@ try {
     resolveAgentVideoModel,
     setPreferredAgentVideoModel,
   } = await server.ssrLoadModule('/src/features/agent/videoModel.ts')
-  const { buildAgentGeneration } = await server.ssrLoadModule('/src/features/agent/tools.ts')
+  const { buildAgentGeneration, describeAgentGeneration } = await server.ssrLoadModule('/src/features/agent/tools.ts')
   const { normalizeStoryboardToolInput } = await server.ssrLoadModule('/src/features/agent/production.ts')
-  const { resolveVideoPollTimeoutMs } = await server.ssrLoadModule('/src/features/generate/video.ts')
+  const { resolveActualVideoDuration, resolveVideoPollTimeoutMs } = await server.ssrLoadModule('/src/features/generate/video.ts')
   const { ensureHappyWanVideoForModel } = await server.ssrLoadModule('/src/features/generate/upload.ts')
   const { buildSeedanceRequestBody } = await server.ssrLoadModule('/src/api/providers/video/seedanceShared.ts')
   const {
@@ -410,9 +411,13 @@ try {
     assert.equal(getDefaultVideoResolution(model), '1080P')
     assert.equal(getDefaultVideoDuration(model), 5)
     assert.deepEqual(getSupportedVideoResolutions(model), ['1080P', '720P', '480P'])
-    const durations = getSupportedVideoDurations(model)?.map((item) => item.value) || []
+    assert.equal(capability?.supportsSmartVideoDuration, true)
+    const durationOptions = getSupportedVideoDurations(model) || []
+    const durations = durationOptions.map((item) => item.value)
     assert.equal(durations[0], 2)
-    assert.equal(durations.at(-1), 45)
+    assert.equal(durations.at(-2), 45)
+    assert.equal(durations.at(-1), -1)
+    assert.equal(durationOptions.at(-1)?.label, '智能时长')
     assert.deepEqual(getSupportedAspectRatios(model, 'text2video'), ['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'])
     assert.deepEqual(getSupportedAspectRatios(model, 'editVideo'), ['adaptive'])
     assert.deepEqual(getSupportedAspectRatios(model, 'extendVideo'), ['adaptive'])
@@ -548,6 +553,47 @@ try {
   assert.equal(hwRefBody.parameters.resolution, '480P')
   assert.equal(hwRefBody.parameters.ratio, '16:9')
   assert.equal(hwRefBody.parameters.duration, 10)
+
+  // 智能时长：普通生成、图生与延长都原样透传 duration=-1（由模型按提示词决定，最长 45 秒）。
+  const hwSmartParams = await buildVideoParams(
+    '一只橘猫在窗台上伸懒腰，最后跳下窗台',
+    'HappyWan',
+    null,
+    '16:9',
+    -1,
+    'happywan',
+    'off',
+    '1080P',
+    'text2video',
+  )
+  assert.equal(hwSmartParams.duration, -1)
+  assert.equal(buildHappyWanRequestBody(hwSmartParams).parameters.duration, -1)
+  const hwSmartFirstParams = await buildVideoParams(
+    '让画面动起来',
+    'HappyWan-Prime',
+    hwImageFile('https://img.local/smart-first.png'),
+    'adaptive',
+    -1,
+    'happywan',
+    'off',
+    '1080P',
+    'image2video',
+  )
+  assert.equal(hwSmartFirstParams.duration, -1)
+  assert.equal(buildHappyWanRequestBody(hwSmartFirstParams).parameters.duration, -1)
+  const hwSmartExtendParams = await buildVideoParams(
+    '镜头继续向前推进',
+    'HappyWan',
+    [hwVideoFile('https://vid.local/smart-extend.mp4')],
+    'adaptive',
+    -1,
+    'happywan',
+    'off',
+    '1080P',
+    'extendVideo',
+  )
+  assert.equal(hwSmartExtendParams.duration, -1)
+  assert.equal(buildHappyWanRequestBody(hwSmartExtendParams).parameters.duration, -1)
 
   // 编辑视频：可同时带参考图与参考视频，强制 adaptive / -1。
   const hwEditFiles = [
@@ -695,6 +741,27 @@ try {
   }])
   assert.equal(hwSucceeded.error, undefined)
 
+  // 智能时长任务当上游暂未给出 usage 时不能把 -1 当作实际时长。
+  const hwSmartPendingDuration = normalizeHappyWanStatusResponse({
+    output: {
+      task_id: 'hw_task_smart',
+      task_status: 'SUCCEEDED',
+      video_url: 'https://cdn.local/hw-smart.mp4',
+      duration: -1,
+    },
+    usage: {},
+  }, 'hw_task_smart')
+  assert.equal(hwSmartPendingDuration.data?.[0]?.duration, 0)
+  const hwSmartSucceeded = normalizeHappyWanStatusResponse({
+    output: {
+      task_id: 'hw_task_smart_2',
+      task_status: 'SUCCEEDED',
+      video_url: 'https://cdn.local/hw-smart-2.mp4',
+    },
+    usage: { output_video_duration: 7 },
+  }, 'hw_task_smart_2')
+  assert.equal(hwSmartSucceeded.data?.[0]?.duration, 7)
+
   const hwFailed = normalizeHappyWanStatusResponse({
     output: { task_id: 'hw_task_2', task_status: 'FAILED', code: 'InvalidParameter', message: 'duration out of range' },
   }, 'hw_task_2')
@@ -810,8 +877,14 @@ try {
   // 轮询预算：HappyWan 至少 15 分钟，长视频按 45 秒/秒放大，上限 45 分钟。
   assert.equal(resolveVideoPollTimeoutMs({ provider: 'happywan', duration: 5 }), 15 * 60_000)
   assert.equal(resolveVideoPollTimeoutMs({ provider: 'happywan', duration: 30 }), 30 * 45_000)
-  assert.equal(resolveVideoPollTimeoutMs({ provider: 'happywan', duration: -1, hasReferenceMedia: true }), 15 * 60_000)
+  assert.equal(resolveVideoPollTimeoutMs({ provider: 'happywan', duration: -1 }), 45 * 45_000)
+  assert.equal(resolveVideoPollTimeoutMs({ provider: 'happywan', duration: -1, hasReferenceMedia: true }), 45 * 45_000)
   assert.equal(resolveVideoPollTimeoutMs({ provider: 'happywan', duration: 100 }), 45 * 60_000)
+  assert.equal(resolveActualVideoDuration({ seconds: 7 }), 7)
+  assert.equal(resolveActualVideoDuration({ data: [{ url: 'x', duration: 9 }] }), 9)
+  assert.equal(resolveActualVideoDuration({ seconds: -1, data: [{ url: 'x', duration: -1 }] }), undefined)
+  assert.equal(resolveActualVideoDuration({ data: [{ url: 'x', duration: 0 }] }), undefined)
+  assert.equal(resolveActualVideoDuration(null), undefined)
 
   // Agent 视频模型能力：默认 HappyWan；HappyWan-Prime / MiniMax-H3 仍可显式指定并各自归一化。
   assert.equal(resolveAgentVideoModel().model, 'HappyWan')
@@ -820,6 +893,11 @@ try {
   assert.equal(resolveAgentVideoModel('HappyWan').requestMode, 'happywan')
   assert.equal(resolveAgentVideoModel('MiniMax-H3').provider, 'minimax-h3')
   assert.equal(AGENT_VIDEO_MODEL_CAPABILITIES['HappyWan-Prime'].defaultResolution, '1080P')
+  assert.equal(AGENT_VIDEO_MODEL_CAPABILITIES['HappyWan'].supportsSmartVideoDuration, true)
+  assert.equal(AGENT_VIDEO_MODEL_CAPABILITIES['HappyWan-Prime'].supportsSmartVideoDuration, true)
+  assert.equal(AGENT_VIDEO_MODEL_CAPABILITIES['MiniMax-H3'].supportsSmartVideoDuration, false)
+  assert.match(describeAgentVideoModelCapability(resolveAgentVideoModel('HappyWan')), /智能时长/)
+  assert.doesNotMatch(describeAgentVideoModelCapability(resolveAgentVideoModel('MiniMax-H3')), /智能时长/)
   assert.equal(normalizeAgentVideoResolution('4K', resolveAgentVideoModel('HappyWan')), '1080P')
   assert.equal(normalizeAgentVideoResolution('4K', resolveAgentVideoModel()), '1080P')
   assert.equal(normalizeAgentVideoResolution('4K', resolveAgentVideoModel('MiniMax-H3')), '2K')
@@ -830,6 +908,9 @@ try {
   assert.equal(normalizeAgentVideoDuration(1, resolveAgentVideoModel('HappyWan')), 2)
   assert.equal(normalizeAgentVideoDuration(45, resolveAgentVideoModel()), 45)
   assert.equal(normalizeAgentVideoDuration(45, resolveAgentVideoModel('MiniMax-H3')), 15)
+  assert.equal(normalizeAgentVideoDuration(-1, resolveAgentVideoModel('HappyWan')), -1)
+  assert.equal(normalizeAgentVideoDuration('-1', resolveAgentVideoModel('HappyWan-Prime')), -1)
+  assert.equal(normalizeAgentVideoDuration(-1, resolveAgentVideoModel('MiniMax-H3')), 4)
   assert.equal(normalizeAgentVideoAspectRatio('4:3', resolveAgentVideoModel('HappyWan')), '4:3')
   assert.equal(normalizeAgentVideoAspectRatio('adaptive', resolveAgentVideoModel('HappyWan-Prime')), 'adaptive')
   assert.equal(normalizeAgentVideoAspectRatio('4:3', resolveAgentVideoModel()), '4:3')
@@ -841,6 +922,7 @@ try {
   assert.equal(agentVideoDurationForClip(20, resolveAgentVideoModel('HappyWan')), 20)
   assert.equal(agentVideoDurationForClip(20, resolveAgentVideoModel()), 20)
   assert.equal(agentVideoDurationForClip(20, resolveAgentVideoModel('MiniMax-H3')), 15)
+  assert.equal(agentVideoDurationForClip(-1, resolveAgentVideoModel('HappyWan')), 5)
 
   const hwAgentGeneration = buildAgentGeneration({
     name: 'generate_video',
@@ -871,6 +953,18 @@ try {
   assert.equal(miniMaxAgentGeneration?.model, 'MiniMax-H3')
   assert.equal(miniMaxAgentGeneration?.resolution, '768P')
   assert.equal(miniMaxAgentGeneration?.duration, 5)
+  const smartAgentGeneration = buildAgentGeneration({
+    name: 'generate_video',
+    args: { prompt: '让模型自己决定时长', model: 'HappyWan-Prime', duration: -1, aspect_ratio: '16:9' },
+  })
+  assert.equal(smartAgentGeneration?.duration, -1)
+  assert.match(describeAgentGeneration(smartAgentGeneration), /智能时长/)
+  assert.doesNotMatch(describeAgentGeneration(smartAgentGeneration), /-1s/)
+  const smartMiniMaxGeneration = buildAgentGeneration({
+    name: 'generate_video',
+    args: { prompt: 'MiniMax 不支持智能时长', model: 'MiniMax-H3', duration: -1, aspect_ratio: '16:9' },
+  })
+  assert.equal(smartMiniMaxGeneration?.duration, 4)
 
   const hwStoryboardInput = normalizeStoryboardToolInput({
     title: 'HappyWan 分镜',
@@ -984,6 +1078,23 @@ try {
     { type: 'last_frame', url: 'https://img.local/last.png' },
   ])
   assert.equal(cliFrames.body.parameters.duration, 8)
+  const cliSmart = await generateCli.buildHappyWanVideoRequest({
+    duration: '-1',
+  }, 'HappyWan', '让模型按提示词决定时长')
+  assert.equal(cliSmart.body.parameters.duration, -1)
+  assert.equal(cliSmart.summary.duration, -1)
+  assert.equal(cliSmart.summary.taskType, 'auto')
+  assert.equal(generateCli.formatHappyWanDurationLabel(cliSmart.summary), '-1（智能时长）')
+  const cliSmartExtend = await generateCli.buildHappyWanVideoRequest({
+    reference_task_type: 'extend',
+    reference_video: 'https://vid.local/extend.mp4',
+    duration: '-1',
+  }, 'HappyWan', '延长并让模型决定时长')
+  assert.equal(cliSmartExtend.body.parameters.duration, -1)
+  assert.equal(cliSmartExtend.summary.duration, -1)
+  assert.equal(cliSmartExtend.summary.taskType, 'extend')
+  assert.equal(generateCli.formatHappyWanDurationLabel(cliSmartExtend.summary), '-1（智能时长）')
+  assert.equal(generateCli.formatHappyWanDurationLabel(cliFrames.summary), '8s')
   const cliRefs = await generateCli.buildHappyWanVideoRequest({
     reference_image: ['https://img.local/a.png', 'https://img.local/b.png'],
     reference_video: 'https://vid.local/a.mp4',
@@ -1022,6 +1133,7 @@ try {
   assert.equal(cliEdit.body.parameters.reference_task_type, 'edit')
   assert.equal(cliEdit.body.parameters.ratio, 'adaptive')
   assert.equal(cliEdit.body.parameters.duration, -1)
+  assert.equal(generateCli.formatHappyWanDurationLabel(cliEdit.summary), '-1（跟随原视频）')
   assert.deepEqual(cliEdit.body.input.media, [
     { type: 'reference_image', url: 'https://img.local/ref.png' },
     { type: 'reference_video', url: 'https://vid.local/edit.mp4' },
@@ -1136,6 +1248,13 @@ try {
     reloadedSettings.loadFromStorage()
     assert.equal(reloadedSettings.agentVideoModel, 'MiniMax-H3')
     assert.equal(getPreferredAgentVideoModelId(), 'MiniMax-H3')
+
+    // 智能时长 videoDuration=-1 为有效选项，读取与保存时不能被默认 5 秒覆盖。
+    storage.setItem('settings', JSON.stringify({ mediaType: 'video', selectedModel: 'HappyWan', videoDuration: -1, agentVideoModel: 'MiniMax-H3' }))
+    reloadedSettings.loadFromStorage()
+    assert.equal(reloadedSettings.videoDuration, -1)
+    reloadedSettings.saveToStorage()
+    assert.equal(JSON.parse(storage.getItem('settings')).videoDuration, -1)
 
     // 损坏/未知的设置值回落到 HappyWan，不能把非法模型带给生成入口。
     storage.setItem('settings', JSON.stringify({ agentVideoModel: 'gpt-video' }))

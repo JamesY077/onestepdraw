@@ -51,7 +51,7 @@
                   <div class="batch-meta">
                     <span>{{ currentVideoBatch.model || selectedModelLabel }}</span>
                     <span v-if="currentVideoBatch.aspectRatio">{{ currentVideoBatch.aspectRatio }}</span>
-                    <span v-if="currentVideoBatch.duration">{{ currentVideoBatch.duration }}s</span>
+                    <span v-if="currentVideoBatch.duration">{{ currentVideoBatch.duration === -1 ? '智能时长' : `${currentVideoBatch.duration}s` }}</span>
                     <span v-if="currentVideoBatch.videoResolution">{{ formatVideoResolution(currentVideoBatch.videoResolution) }}</span>
                     <span v-if="currentVideoBatch.results.length">{{ currentVideoBatch.results.length }} 条</span>
                     <span>{{ formatTime(currentVideoBatch.createdAt) }}</span>
@@ -321,6 +321,9 @@
                 </button>
               </div>
               <p v-if="isEditVideoMode" class="rail-hint">输出时长跟随被编辑的原视频。</p>
+              <p v-else-if="modelCapability?.supportsSmartVideoDuration" class="rail-hint">
+                选「智能时长」由模型按提示词决定时长（最长 45 秒），按 45 秒预授权扣费，完成后按实际时长多退少补。
+              </p>
             </section>
 
             <section class="rail-card">
@@ -1235,7 +1238,11 @@ function videoInboxAsset(result: GenerateResult, index: number) {
     kind: 'video' as const,
     url: result.url,
     thumbnail: result.thumbnail || undefined,
-    duration: currentVideoBatch.value?.duration || 5,
+    duration: result.duration && result.duration > 0
+      ? result.duration
+      : currentVideoBatch.value?.duration && currentVideoBatch.value.duration > 0
+        ? currentVideoBatch.value.duration
+        : 5,
     source: 'library' as const,
   }
 }
@@ -1243,7 +1250,7 @@ function videoInboxAsset(result: GenerateResult, index: number) {
 function videoMetaLabel(result: GenerateResult) {
   return [
     result.aspectRatio,
-    result.duration ? `${result.duration}s` : '',
+    result.duration && result.duration > 0 ? `${result.duration}s` : '',
     result.model,
   ].filter(Boolean).join(' · ')
 }
@@ -1673,6 +1680,7 @@ function resolveExpandModel(...candidates: Array<string | null | undefined>): st
 
 const selectedModelLabel = computed(() => settingsStore.selectedModel || '未选择模型')
 const selectedVideoDurationLabel = computed(() => {
+  if (settingsStore.videoDuration === -1) return '智能时长'
   return videoDurationOptions.value.find((option) => option.value === settingsStore.videoDuration)?.label || `${settingsStore.videoDuration}s`
 })
 const activeGenerateModeLabel = computed(() => {

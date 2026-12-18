@@ -10,7 +10,7 @@ import { validatePromptOrThrow } from '@/utils/errorHandling'
 import { normalizeErrorMessage, showErrorMessage } from '@/utils/errors'
 import { buildImageParams, buildVideoParams } from '@/features/generate/buildParams'
 import { aspectRatioToDimensions } from '@/features/generate/aspectRatio'
-import { GLOBAL_VIDEO_TIMEOUT_MS, pollVideoStatus } from '@/features/generate/video'
+import { GLOBAL_VIDEO_TIMEOUT_MS, pollVideoStatus, resolveActualVideoDuration } from '@/features/generate/video'
 import { resolveRealCost } from '@/utils/format'
 import { buildEffectivePrompt } from '@/features/skill/apply'
 import type { MossLayout } from '@/types/layout'
@@ -119,7 +119,7 @@ function buildVideoResult(
     createdAt: Date.now(),
     size: aspectRatioToDimensions(aspectRatio),
     thumbnail: finalStatus.data?.[0]?.thumbnail,
-    duration: finalStatus.seconds || finalStatus.data?.[0]?.duration,
+    duration: resolveActualVideoDuration(finalStatus),
   }
 }
 

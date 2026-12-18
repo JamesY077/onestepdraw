@@ -171,13 +171,16 @@ const loadingText = computed(() => {
 /** 按真实生成耗时给出一个合理的预计区间，避免进度条几十秒就冲到 90%。 */
 const estimatedRange = computed(() => {
   if (!isVideo.value) return batchSize.value > 1 ? '40–90 秒' : '20–60 秒'
-  const duration = props.message.duration || 6
-  const base = duration >= 10 ? '3–6 分钟' : duration <= 5 ? '1–3 分钟' : '2–4 分钟'
+  const rawDuration = props.message.duration || 6
+  const duration = rawDuration === -1 ? 45 : rawDuration
+  const base = rawDuration === -1 ? '3–8 分钟' : duration >= 10 ? '3–6 分钟' : duration <= 5 ? '1–3 分钟' : '2–4 分钟'
   return batchSize.value >= 4 ? '3–6 分钟' : batchSize.value >= 2 ? '2–5 分钟' : base
 })
 const estimatedMaxSeconds = computed(() => {
   if (!isVideo.value) return batchSize.value > 1 ? 90 : 60
-  return batchSize.value >= 4 ? 360 : batchSize.value >= 2 ? 300 : 240
+  if (batchSize.value >= 4) return 360
+  if (batchSize.value >= 2) return 300
+  return props.message.duration === -1 ? 480 : 240
 })
 const elapsedLabel = computed(() => {
   const minutes = Math.floor(elapsedSeconds.value / 60)

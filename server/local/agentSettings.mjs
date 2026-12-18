@@ -29,6 +29,7 @@ export const AGENT_VIDEO_MODEL_DEFINITIONS = {
     minDuration: 2,
     maxDuration: 45,
     defaultDuration: 5,
+    supportsSmartVideoDuration: true,
     supportsEdit: true,
     supportsExtend: true,
   },
@@ -44,6 +45,7 @@ export const AGENT_VIDEO_MODEL_DEFINITIONS = {
     minDuration: 2,
     maxDuration: 45,
     defaultDuration: 5,
+    supportsSmartVideoDuration: true,
     supportsEdit: true,
     supportsExtend: true,
   },
@@ -59,6 +61,7 @@ export const AGENT_VIDEO_MODEL_DEFINITIONS = {
     minDuration: 4,
     maxDuration: 15,
     defaultDuration: 5,
+    supportsSmartVideoDuration: false,
     supportsEdit: false,
     supportsExtend: false,
   },
@@ -159,8 +162,8 @@ export function agentSettingsMeta({ dataDir } = {}) {
     rules: [
       '所有对话入口（内置 Agent、本机 CLI Agent、外部网关、CLI、MCP）缺省使用这里选择的视频模型；用户明确指定其他模型时以用户为准。',
       `可选模型：${AGENT_VIDEO_MODEL_IDS.join(' / ')}；默认 ${DEFAULT_AGENT_VIDEO_MODEL}。`,
-      'HappyWan / HappyWan-Prime：2–45 秒、1080P/720P/480P、16:9/9:16/1:1/4:3/3:4/21:9/adaptive，支持视频编辑与延长。',
-      'MiniMax-H3：4–15 秒、768P/1080P/2K、16:9/9:16/1:1。',
+      'HappyWan / HappyWan-Prime：2–45 秒或 -1 智能时长（模型按提示词自动决定，最长 45 秒，按 45 秒预授权扣费、完成后按实际输出时长多退少补）、1080P/720P/480P、16:9/9:16/1:1/4:3/3:4/21:9/adaptive，支持视频编辑（固定 -1）与延长（也支持 -1）。',
+      'MiniMax-H3：4–15 秒（不支持 -1 智能时长）、768P/1080P/2K、16:9/9:16/1:1。',
       '本机 CLI 脚本通过 ONESTEP_VIDEO_MODEL 环境变量继承当前默认值，也可用 --model 显式覆盖。',
     ],
   }
@@ -169,5 +172,5 @@ export function agentSettingsMeta({ dataDir } = {}) {
 /** 生成给内置/外部 Agent 阅读的当前视频模型能力说明。 */
 export function describeAgentVideoModel(value) {
   const cap = agentVideoModelCapability(value)
-  return `${cap.model}：${cap.resolutions.join(' / ')}，${cap.minDuration}–${cap.maxDuration} 秒，默认 ${cap.defaultResolution} / ${cap.defaultDuration} 秒，画幅 ${cap.aspectRatios.join(' / ')}${cap.provider === 'happywan' ? '；支持首尾帧、多模态参考与视频编辑/延长（edit 固定 adaptive、-1；extend 仅 reference_video）' : ''}`
+  return `${cap.model}：${cap.resolutions.join(' / ')}，${cap.minDuration}–${cap.maxDuration} 秒${cap.supportsSmartVideoDuration ? '或 -1 智能时长（模型按提示词自动决定，最长 45 秒，按 45 秒预授权扣费、完成后按实际时长多退少补）' : ''}，默认 ${cap.defaultResolution} / ${cap.defaultDuration} 秒，画幅 ${cap.aspectRatios.join(' / ')}${cap.provider === 'happywan' ? '；支持首尾帧、多模态参考与视频编辑/延长（edit 固定 adaptive、-1；extend 仅 reference_video）' : ''}`
 }
