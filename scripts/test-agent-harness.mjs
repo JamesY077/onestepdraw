@@ -3592,7 +3592,269 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 20))
   assert.equal(modelRequests.length, stopQueueRequests, '停止后不得自动发送队列里的消息')
 
-  console.log('✓ Agent Harness：SSE、多步回注、普通/创作切换、双引擎确认与持久化、取消、CLI 门禁、刷新恢复、六镜全片、三会话并行与排队、429 自动排队、账号级并发池（上限 5 / 动画 2 / FIFO 排队与失败补位）、失败重试、定位入轨、改稿原位替换、轮询幂等、续跑跳镜、计划续跑与完全模式自动确认、对话等待队列全部通过（全部为本地 mock）')
+  // 通用模式：分镜必须逐镜收敛引擎；缺失 engine 报错、混合分镜走顺序队列、纯 AIGC 保持 aigc。
+  const generalMissing = store.createConversation(false)
+  generalMissing.mode = 'create'
+  generalMissing.creativeEngine = 'general'
+  generalMissing.projectId = projects.createProject('通用模式缺引擎校验').id
+  const generalMissingId = generalMissing.id
+  const missingRequestStart = modelRequests.length
+  const missingGenerationStart = generationRequests.length
+  queuedResponses.push(
+    {
+      name: 'prepare_storyboard',
+      args: {
+        title: '缺引擎分镜', brief: '通用模式必须逐镜填写引擎。', continuity: '同一品牌背景。',
+        storyboard_text: 'S01 缺少引擎的分镜', aspect_ratio: '16:9', resolution: '768P', delivery: 'full',
+        shots: [{ id: 'S01', prompt: 'S01 未填写引擎的镜头。', duration: 4 }],
+      },
+    },
+    { content: '缺少引擎，分镜未创建。', toolCalls: [] },
+  )
+  await store.sendMessage('制作通用模式分镜', { conversationId: generalMissingId, automation: 'default' })
+  assert.equal(generalMissing.creativeEngine, 'general')
+  assert.equal(generalMissing.storyboard, undefined, '通用模式缺 engine 时不得静默落为 AIGC 或被创建')
+  assert.equal(modelRequests.length, missingRequestStart + 2)
+  assert.ok(
+    modelRequests[missingRequestStart].messages.some((message) => message.role === 'system' &&
+      String(message.content).includes('创作对话 · 通用模式')),
+    '通用模式系统提示词必须注入模型上下文',
+  )
+  assert.deepEqual(
+    modelRequests[missingRequestStart].tools.map((tool) => tool.function.name),
+    AGENT_NATIVE_TOOLS.map((tool) => tool.function.name),
+    '通用模式无显式引擎偏好时必须保持自然工具顺序',
+  )
+  const missingToolResult = modelRequests[missingRequestStart + 1].messages
+    .find((message) => message.role === 'tool' && message.name === 'prepare_storyboard')
+  assert.match(String(missingToolResult?.content || ''), /通用模式下 S01 必须显式提供 engine/)
+  assert.equal(generationRequests.length, missingGenerationStart, '缺引擎被拒绝时不得生成参考图')
+
+  const generalMixed = store.createConversation(false)
+  generalMixed.mode = 'create'
+  generalMixed.creativeEngine = 'general'
+  generalMixed.projectId = projects.createProject('通用模式混合分镜').id
+  const generalMixedId = generalMixed.id
+  const generalMixedGenerationStart = generationRequests.length
+  const generalMixedVideoStart = videoCreateRequests.length
+  const generalMixedMotionStart = motionCreateRequests.length
+  const generalMixedTitle = '通用混合两镜'
+  const generalMixedBrief = 'S01 代码动画开场，S02 AIGC 写实产品特写。'
+  const generalMixedContinuity = '两镜保持同一品牌配色与暖光。'
+  queuedResponses.push(
+    {
+      name: 'prepare_storyboard',
+      args: {
+        title: generalMixedTitle, brief: generalMixedBrief, continuity: generalMixedContinuity,
+        storyboard_text: 'S01 动画开场\nS02 AIGC 产品特写', aspect_ratio: '16:9', resolution: '768P', delivery: 'full',
+        shots: [
+          {
+            id: 'S01', engine: 'animation', prompt: 'S01 品牌标题代码动画，首帧标题已在位并持续推进。', duration: 4,
+            reference_svg: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" fill="#191512"/><text x="48" y="190" fill="#fff" font-size="40">S01 动画开场</text></svg>',
+          },
+          { id: 'S02', engine: 'aigc', prompt: 'S02 暖光下的产品写实特写，镜头缓慢推近。', duration: 4 },
+        ],
+      },
+    },
+    { content: '通用混合分镜已准备。', toolCalls: [] },
+  )
+  await store.sendMessage('制作通用模式混合分镜', { conversationId: generalMixedId, automation: 'default' })
+  assert.equal(generalMixed.creativeEngine, 'general')
+  assert.equal(generalMixed.storyboard?.engine, 'animation', '通用模式混合分镜走顺序逐镜队列')
+  assert.deepEqual(
+    generalMixed.storyboard.shots.map((shot) => [shot.id, shot.engine]),
+    [['S01', 'animation'], ['S02', 'aigc']],
+  )
+  assert.equal(generalMixed.storyboard.shots[0].referenceSource, 'code', '动画镜头使用本地代码分镜图')
+  assert.equal(generalMixed.storyboard.shots[1].referenceSource, 'aigc', 'AIGC 镜头由图片模型准备参考图')
+  assert.equal(generationRequests.length, generalMixedGenerationStart + 1, '只有 AIGC 镜头调用图片模型')
+  assert.equal(videoCreateRequests.length, generalMixedVideoStart, '确认前不得创建视频任务')
+  assert.equal(motionCreateRequests.length, generalMixedMotionStart, '确认前不得创建动画工程')
+
+  const generalMixedS01Reference = generalMixed.storyboard.shots[0].referenceImage
+  const generalRedoRequestStart = modelRequests.length
+  const generalRedoGenerationStart = generationRequests.length
+  queuedResponses.push(
+    {
+      name: 'prepare_storyboard',
+      args: {
+        title: generalMixedTitle, brief: generalMixedBrief, continuity: generalMixedContinuity,
+        storyboard_text: 'S02 单镜重做', aspect_ratio: '16:9', resolution: '768P', delivery: 'full',
+        shots: [{ id: 'S02', prompt: 'S02 暖光下的产品写实特写，镜头更近并缓慢推近。', duration: 4 }],
+      },
+    },
+    { content: '已重做 S02。', toolCalls: [] },
+  )
+  await store.regenerateStoryboardShot(generalMixedId, 'S02', '镜头更近一点')
+  assert.equal(generalMixed.creativeEngine, 'general', '单镜重做不得把通用模式覆盖成动画模式')
+  assert.ok(
+    modelRequests[generalRedoRequestStart].messages.some((message) => message.role === 'system' &&
+      String(message.content).includes('创作对话 · 通用模式')),
+  )
+  assert.ok(
+    modelRequests[generalRedoRequestStart].messages.some((message) => message.role === 'user' &&
+      String(message.content).includes('engine="aigc"')),
+    '通用模式单镜重做提示必须要求保留本镜原引擎',
+  )
+  assert.equal(generalMixed.storyboard.shots[0].prompt, 'S01 品牌标题代码动画，首帧标题已在位并持续推进。')
+  assert.equal(generalMixed.storyboard.shots[0].referenceImage, generalMixedS01Reference, '单镜重做不得改动其他镜头参考图')
+  assert.match(generalMixed.storyboard.shots[1].prompt, /镜头更近/)
+  assert.deepEqual(
+    generalMixed.storyboard.shots.map((shot) => [shot.id, shot.engine]),
+    [['S01', 'animation'], ['S02', 'aigc']],
+    '单镜重做未填写 engine 时必须沿用原镜头引擎',
+  )
+  assert.equal(generalMixed.storyboard.engine, 'animation')
+  assert.equal(generationRequests.length, generalRedoGenerationStart + 1, '重做的 AIGC 镜头只重生成该镜参考图')
+
+  const generalAigc = store.createConversation(false)
+  generalAigc.mode = 'create'
+  generalAigc.creativeEngine = 'general'
+  generalAigc.projectId = projects.createProject('通用模式纯 AIGC').id
+  const generalAigcId = generalAigc.id
+  const generalAigcGenerationStart = generationRequests.length
+  queuedResponses.push(
+    {
+      name: 'prepare_storyboard',
+      args: {
+        title: '通用纯 AIGC 两镜', brief: '两镜都用写实 AIGC 生成。', continuity: '同一人物与场景。',
+        storyboard_text: 'S01 产品特写\nS02 品牌落版', aspect_ratio: '16:9', resolution: '768P', delivery: 'full',
+        shots: [
+          { id: 'S01', engine: 'aigc', prompt: 'S01 写实产品特写。', duration: 4 },
+          { id: 'S02', engine: 'aigc', prompt: 'S02 写实品牌落版。', duration: 4 },
+        ],
+      },
+    },
+    { content: '纯 AIGC 分镜已准备。', toolCalls: [] },
+  )
+  await store.sendMessage('制作通用模式纯 AIGC 分镜', { conversationId: generalAigcId, automation: 'default' })
+  assert.equal(generalAigc.creativeEngine, 'general')
+  assert.equal(generalAigc.storyboard?.engine, 'aigc', '纯 AIGC 通用分镜必须走 AIGC 队列')
+  assert.ok(generalAigc.storyboard.shots.every((shot) => shot.engine === 'aigc'))
+  assert.ok(generalAigc.storyboard.shots.every((shot) => shot.referenceSource !== 'code'))
+  assert.equal(generationRequests.length, generalAigcGenerationStart + 2)
+
+  // 普通对话里接收创作交接时保留用户选定的通用模式，不因交接卡默认引擎覆盖。
+  const generalHandoffConversation = store.createConversation(false)
+  generalHandoffConversation.mode = 'chat'
+  generalHandoffConversation.creativeEngine = 'general'
+  const generalHandoffId = generalHandoffConversation.id
+  queuedResponses.push(
+    {
+      name: 'suggest_create_mode',
+      args: { target: 'create', engine: 'aigc', reason: '通用模式交接回归', prompt: '按通用模式继续制作分镜' },
+    },
+    { content: '是否进入创作对话？', toolCalls: [] },
+  )
+  await store.sendMessage('继续制作', { conversationId: generalHandoffId, automation: 'default' })
+  const generalPendingMessage = generalHandoffConversation.messages.at(-1)
+  assert.equal(generalPendingMessage.creativeHandoff?.status, 'pending')
+  const handoffRequestStart = modelRequests.length
+  queuedResponses.push({ content: '已在通用模式继续。', toolCalls: [] })
+  const generalAccepted = store.acceptCreativeHandoff(generalPendingMessage.id)
+  assert.equal(generalAccepted?.creativeEngine, 'general')
+  await waitFor(() => !store.isConversationStreaming(generalHandoffId) && modelRequests.length > handoffRequestStart)
+  assert.equal(generalHandoffConversation.creativeEngine, 'general')
+  assert.ok(
+    modelRequests[handoffRequestStart].messages.some((message) => message.role === 'system' &&
+      String(message.content).includes('创作对话 · 通用模式')),
+    '交接后的通用会话必须继续注入通用模式提示词',
+  )
+
+  // 通用模式选中动效片段：默认按片段类型走动效改稿；只有显式要求 AIGC 视频模型重生成才切到 AIGC 工具。
+  const generalClipProjectId = projects.createProject('通用模式选中动效片段').id
+  const generalClipMotionId = 'motion_general_selected_01'
+  const generalClip = projects.appendAsset(
+    generalClipProjectId,
+    {
+      kind: 'motion',
+      name: 'S01 · 通用模式动效',
+      url: `/local/motion/view/${generalClipMotionId}/index.html`,
+      motionId: generalClipMotionId,
+      source: 'chat',
+    },
+    { at: 0, duration: 4 },
+  )
+  assert.ok(generalClip)
+  const generalClipRef = {
+    id: generalClip.id,
+    name: generalClip.name,
+    kind: 'motion',
+    trackId: 'trk_general_selected',
+    trackName: '轨道 1',
+    trackKind: 'video',
+    start: generalClip.start,
+    duration: generalClip.duration,
+    url: generalClip.url,
+    motionId: generalClipMotionId,
+    scope: 'clip',
+    note: '把标题字号调大一些。',
+  }
+  const generalMotionConversation = store.createConversation(false)
+  generalMotionConversation.mode = 'create'
+  generalMotionConversation.creativeEngine = 'general'
+  generalMotionConversation.projectId = generalClipProjectId
+  const generalMotionRequestStart = modelRequests.length
+  queuedResponses.push({ content: '已按通用模式分析动效改稿需求。', toolCalls: [] })
+  await store.sendMessage('', {
+    conversationId: generalMotionConversation.id,
+    mode: 'create',
+    automation: 'default',
+    creativeEngine: 'general',
+    projectId: generalClipProjectId,
+    clips: [generalClipRef],
+  })
+  assert.equal(generalMotionConversation.creativeEngine, 'general')
+  const generalMotionRequest = modelRequests[generalMotionRequestStart]
+  const generalMotionTools = generalMotionRequest.tools.map((tool) => tool.function.name)
+  assert.deepEqual(generalMotionTools, motionSelectionTools().map((tool) => tool.function.name))
+  assert.ok(generalMotionTools.includes('write_motion_project'), '通用模式选中动效片段默认走动效工程改稿')
+  assert.equal(generalMotionTools.includes('generate_video'), false, '通用模式不得把选中的动效片段默认兜底成 AIGC')
+  assert.ok(
+    generalMotionRequest.messages.some((message) => message.role === 'system' &&
+      String(message.content).includes('当前处于通用模式')),
+    '选中动效片段时必须注入通用模式改稿规则',
+  )
+
+  const generalConvertConversation = store.createConversation(false)
+  generalConvertConversation.mode = 'create'
+  generalConvertConversation.creativeEngine = 'general'
+  generalConvertConversation.projectId = generalClipProjectId
+  const generalConvertRequestStart = modelRequests.length
+  queuedResponses.push({ content: '已分析为改用 AIGC 视频模型重新生成。', toolCalls: [] })
+  await store.sendMessage('', {
+    conversationId: generalConvertConversation.id,
+    mode: 'create',
+    automation: 'default',
+    creativeEngine: 'general',
+    projectId: generalClipProjectId,
+    clips: [{ ...generalClipRef, note: '这段改用 AIGC 视频模型重新生成。' }],
+  })
+  const generalConvertTools = modelRequests[generalConvertRequestStart].tools.map((tool) => tool.function.name)
+  assert.ok(generalConvertTools.includes('generate_video'), '显式要求改用 AIGC 时必须开放视频生成工具')
+  assert.equal(generalConvertTools.includes('write_motion_project'), false, '显式 AIGC 改生成时不得继续只走动效工程改稿')
+
+  // 本机 CLI Agent 的通用模式提示词同样要求 AI 自行判断链路。
+  const generalLocalPrompt = buildRunPrompt({
+    messages: [{ role: 'user', content: '帮我做一支通用模式短片' }],
+    rootDir: undefined,
+    baseUrl: 'http://127.0.0.1:41739',
+    agentName: 'Mock CLI',
+    mode: 'create',
+    automation: 'default',
+    creativeEngine: 'general',
+    pipelineStages: [],
+  })
+  assert.match(String(generalLocalPrompt), /创作对话 · 通用模式/)
+  assert.match(String(generalLocalPrompt), /自行判断走「代码动画/)
+  assert.match(String(generalLocalPrompt), /逐镜混用/)
+  assert.doesNotMatch(
+    String(generalLocalPrompt),
+    /一句话到可执行脚本/,
+    '本机 CLI 通用模式不能退回默认短视频脚本 Skill 预设链路',
+  )
+
+  console.log('✓ Agent Harness：SSE、多步回注、普通/创作切换、双引擎确认与持久化、取消、CLI 门禁、刷新恢复、六镜全片、三会话并行与排队、429 自动排队、账号级并发池（上限 5 / 动画 2 / FIFO 排队与失败补位）、失败重试、定位入轨、改稿原位替换、轮询幂等、续跑跳镜、计划续跑与完全模式自动确认、通用模式分镜/交接/片段路由、对话等待队列全部通过（全部为本地 mock）')
 } finally {
   globalThis.fetch = originalFetch
   await server.close()

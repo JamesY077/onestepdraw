@@ -3,8 +3,8 @@ import { defineStore } from 'pinia'
 
 /** 普通对话完成文字任务且不做项目；创作对话复用生成链路，结果进入剪辑项目。 */
 export type ConversationMode = 'chat' | 'create'
-/** 动画走 动效引擎/动效模板库 工程；AIGC 走原图片/视频生成。 */
-export type CreativeEngineMode = 'animation' | 'aigc'
+/** 动画走 动效引擎/动效模板库 工程；AIGC 走原图片/视频生成；通用由 AI 自行判断。 */
+export type CreativeEngineMode = 'animation' | 'aigc' | 'general'
 /** 默认模式 = grill-me 分轮提问；完全模式 = 模型自行决策、直接出结果。 */
 export type AutomationMode = 'default' | 'auto'
 
@@ -30,7 +30,12 @@ function load(): StoredMode {
     return {
       conversation: parsed?.conversation === 'chat' ? 'chat' : 'create',
       automation: parsed?.automation === 'auto' ? 'auto' : 'default',
-      creativeEngine: parsed?.creativeEngine === 'animation' ? 'animation' : 'aigc',
+      creativeEngine:
+        parsed?.creativeEngine === 'animation' ||
+        parsed?.creativeEngine === 'general' ||
+        parsed?.creativeEngine === 'aigc'
+          ? parsed.creativeEngine
+          : 'aigc',
     }
   } catch {
     return { ...DEFAULT_MODE }
@@ -46,9 +51,16 @@ export const useChatModeStore = defineStore('chatMode', () => {
   const isCreate = computed(() => conversation.value === 'create')
   const isAuto = computed(() => automation.value === 'auto')
   const isAnimation = computed(() => creativeEngine.value === 'animation')
+  const isGeneral = computed(() => creativeEngine.value === 'general')
   const conversationLabel = computed(() => (conversation.value === 'create' ? '创作对话' : '普通对话'))
   const automationLabel = computed(() => (automation.value === 'auto' ? '完全模式' : '默认模式'))
-  const creativeEngineLabel = computed(() => (creativeEngine.value === 'animation' ? '动画模式' : 'AIGC 模式'))
+  const creativeEngineLabel = computed(() =>
+    creativeEngine.value === 'animation'
+      ? '动画模式'
+      : creativeEngine.value === 'general'
+        ? '通用模式'
+        : 'AIGC 模式',
+  )
 
   function persist() {
     try {
@@ -91,6 +103,7 @@ export const useChatModeStore = defineStore('chatMode', () => {
     isCreate,
     isAuto,
     isAnimation,
+    isGeneral,
     conversationLabel,
     automationLabel,
     creativeEngineLabel,

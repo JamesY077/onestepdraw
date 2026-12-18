@@ -2,6 +2,16 @@
   <div class="engine-switch" :class="{ 'is-compact': compact }" role="group" aria-label="创作引擎">
     <button
       type="button"
+      :class="{ active: modelValue === 'general' }"
+      :aria-pressed="modelValue === 'general'"
+      :disabled="disabled"
+      title="通用模式：AI 自行判断走代码动画还是 AIGC 生成"
+      @click="$emit('update:modelValue', 'general')"
+    >
+      通用
+    </button>
+    <button
+      type="button"
       :class="{ active: modelValue === 'animation' }"
       :aria-pressed="modelValue === 'animation'"
       :disabled="disabled"

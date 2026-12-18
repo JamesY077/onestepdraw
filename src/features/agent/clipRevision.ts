@@ -74,17 +74,26 @@ export interface SelectedClipModeFailure {
  */
 export function validateSelectedClipMode(
   clips: AgentClipRef[] | undefined,
-  creativeEngine: 'aigc' | 'animation',
+  creativeEngine: 'aigc' | 'animation' | 'general',
   options: { requestedAigcConversion?: boolean } = {},
 ): SelectedClipModeFailure | null {
   if (!clips?.length) return null
   const animationClips = clips.filter(isAnimationSideClip)
   const aigcClips = clips.filter(isAigcSideClip)
-  const modeLabel = creativeEngine === 'animation' ? '动画模式' : 'AIGC 模式'
+  const modeLabel =
+    creativeEngine === 'animation' ? '动画模式' : creativeEngine === 'general' ? '通用模式' : 'AIGC 模式'
   if (animationClips.length && aigcClips.length) {
+    const scopeRule = creativeEngine === 'animation'
+      ? '只能修改动效工程与代码动画片段'
+      : creativeEngine === 'aigc'
+        ? '只能修改图片、视频、音频等 AIGC 片段'
+        : '通用模式会按片段类型由 AI 选择动画工程或 AIGC 链路，但同一轮不能同时处理动画片段与 AIGC 片段'
+    const splitHint = creativeEngine === 'general'
+      ? '请分开选择：修改图片/视频/音频请只选 AIGC 片段；修改动效工程/代码动画请只选动画片段。'
+      : '请分开选择：修改 AIGC 片段请切换到「AIGC 模式」，修改动效工程/代码动画请切换到「动画模式」。'
     return {
       code: 'mixed',
-      message: `同一轮不能混选 AIGC 片段（图片/视频/音频）与动画片段（动效工程/代码动画）。当前是「${modeLabel}」，${creativeEngine === 'animation' ? '只能修改动效工程与代码动画片段' : '只能修改图片、视频、音频等 AIGC 片段'}。请分开选择：修改 AIGC 片段请切换到「AIGC 模式」，修改动效工程/代码动画请切换到「动画模式」。本次未修改任何片段。`,
+      message: `同一轮不能混选 AIGC 片段（图片/视频/音频）与动画片段（动效工程/代码动画）。当前是「${modeLabel}」，${scopeRule}。${splitHint}本次未修改任何片段。`,
     }
   }
   if (creativeEngine === 'animation') {
@@ -102,6 +111,8 @@ export function validateSelectedClipMode(
     }
     return null
   }
+  // 通用模式允许按片段类型选择对应链路，且放行「把选中动画片段改用 AIGC 生成」的显式指令。
+  if (creativeEngine === 'general') return null
   if (animationClips.length) {
     if (options.requestedAigcConversion) return null
     return {
@@ -263,10 +274,11 @@ export function animationEditsForSelection(
 export function buildMotionEditSystemPrompt(
   clips: AgentClipRef[],
   runtime: 'builtin' | 'local' = 'builtin',
-  options: { wholeAnimationScope?: boolean } = {},
+  options: { wholeAnimationScope?: boolean; generalMode?: boolean } = {},
 ): string {
   const ids = clips.map((clip) => `${clip.name}（工程 ${clip.motionId || '未知'}）`).join('、')
   const wholeAnimationScope = options.wholeAnimationScope === true
+  const generalMode = options.generalMode === true
   const scopeLine = wholeAnimationScope
     ? `本轮用户提出了覆盖整个动画的修改要求，允许读取、导入素材并修改当前剪辑项目里的全部动效工程（不只是下列选中工程：${ids}）；用户消息里的全局动画要求要应用到全部动效工程，下列片段修改意见只绑定对应工程。`
     : `本轮只允许修改这些选中工程：${ids}。`
@@ -298,7 +310,9 @@ ${readWriteRules.join('\n')}
 - 同一工程收到多条元素意见时逐条绑定：意见 A 只改元素 A，意见 B 只改元素 B；写回前逐个核对每个目标元素都命中自己的修改，未列出的元素零改动。
 - 选中元素是 Logo / 品牌素材时，必须继续引用原文件（路径或 data URL），不得重绘、改色、加滤镜或换成近似图形。
 - 不得用另一个相似选择器替代选中目标；找不到目标时明确报错，不要重写整份工程。
-- 当前处于动画模式，只修改动效工程源码，不调用 generate_video / generate_image 替代动效工程；${wholeAnimationScope ? '除本轮全局动画要求覆盖的全部动效工程外，不改动其他片段' : '也不改动未选中的片段'}；若用户要求改用 AIGC/视频模型生成，提醒用户切换到「AIGC 模式」后再发送，不得自行改为生成视频。
+- ${generalMode
+    ? `当前处于通用模式，本轮只修改动效工程源码；只有用户本轮明确要求改用 AIGC / 视频模型重新生成时才走 AIGC 链路，否则不得调用 generate_video / generate_image 替代动效工程；${wholeAnimationScope ? '除本轮全局动画要求覆盖的全部动效工程外，不改动其他片段' : '也不改动未选中的片段'}。`
+    : `当前处于动画模式，只修改动效工程源码，不调用 generate_video / generate_image 替代动效工程；${wholeAnimationScope ? '除本轮全局动画要求覆盖的全部动效工程外，不改动其他片段' : '也不改动未选中的片段'}；若用户要求改用 AIGC/视频模型生成，提醒用户切换到「AIGC 模式」后再发送，不得自行改为生成视频。`}
 - 完成后用一两句中文说明改了什么、还差什么。
 
 ${MOTION_EDIT_RULES}`

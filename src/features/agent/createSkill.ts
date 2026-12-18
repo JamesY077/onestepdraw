@@ -24,7 +24,9 @@ export function createFlowSystemPrompt(base: {
 }): string {
   const pipelineSkills = (base.pipelineSkills || []).filter((item) => item?.content?.trim())
   const skills = [
-    ...(pipelineSkills.length || base.creativeEngine === 'animation'
+    ...(pipelineSkills.length ||
+      base.creativeEngine === 'animation' ||
+      base.creativeEngine === 'general'
       ? []
       : [{ name: CREATE_FLOW_SKILL_NAME, content: CREATE_FLOW_SKILL_CONTENT }]),
     ...(base.extraSkills || []),

@@ -80,11 +80,11 @@ const PROMPT_ENGINE_KEY = 'onestep_composer_engine_v1'
 
 export interface ComposerPromptContext {
   prompt: string
-  creativeEngine?: 'animation' | 'aigc'
+  creativeEngine?: 'animation' | 'aigc' | 'general'
 }
 
 /** 模板复刻 / 参考做同款：提示词和真实引擎一起交接，不能只改变界面文案。 */
-export function flashComposerPrompt(prompt: string, engine?: 'animation' | 'aigc'): void {
+export function flashComposerPrompt(prompt: string, engine?: 'animation' | 'aigc' | 'general'): void {
   try {
     sessionStorage.setItem(PROMPT_KEY, prompt)
     if (engine) sessionStorage.setItem(PROMPT_ENGINE_KEY, engine)
@@ -103,7 +103,10 @@ export function consumeComposerPromptContext(): ComposerPromptContext {
     if (!prompt) return { prompt: '' }
     return {
       prompt,
-      creativeEngine: storedEngine === 'animation' || storedEngine === 'aigc' ? storedEngine : undefined,
+      creativeEngine:
+        storedEngine === 'animation' || storedEngine === 'aigc' || storedEngine === 'general'
+          ? storedEngine
+          : undefined,
     }
   } catch {
     return { prompt: '' }

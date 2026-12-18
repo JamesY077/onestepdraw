@@ -54,7 +54,7 @@ const EXPLICIT_GENERATION = /(生成图片|生成视频|出图|生图|图片生�
 export interface MediaIntentInput {
   content: string
   attachments?: Array<{ kind: string; url?: string }>
-  creativeEngine?: 'aigc' | 'animation'
+  creativeEngine?: 'aigc' | 'animation' | 'general'
 }
 
 /**
@@ -70,7 +70,8 @@ export function hasMediaGenerationIntent(input: MediaIntentInput): boolean {
   if (hasMediaAttachment && isDirectMediaEditRequest(text)) return true
   if (!text) return false
   if (EXPLICIT_GENERATION.test(text)) return true
-  if (input.creativeEngine === 'animation') return false
+  // 动效与通用模式下只拦明确的图片/视频生成，避免把「改镜头代码」或 AI 自动判断误判为付费生成。
+  if (input.creativeEngine === 'animation' || input.creativeEngine === 'general') return false
   return MEDIA_NOUN.test(text) && MEDIA_ACTION.test(text)
 }
 

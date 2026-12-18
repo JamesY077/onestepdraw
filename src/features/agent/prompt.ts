@@ -57,6 +57,30 @@ export interface AgentPromptOptions {
 function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeEngine: CreativeEngineMode): string {
   const lines: string[] = ['## 当前模式（优先级最高）']
 
+  if (mode === 'create' && creativeEngine === 'general') {
+    lines.push(
+      '- 当前是「创作对话 · 通用模式」：不预设链路，由你根据用户目标、参考素材与交付物自行判断走「代码动画 / 可编辑动效工程」还是「AIGC 图片/视频生成」；同一支片也可以逐镜混用。不要因为界面默认而机械选择某条链路，先分析再决策，并在回复里用一句话说明选择理由。',
+      '- 选择标准：涉及动效模板复刻、品牌/产品动态图形、字幕/数据/信息图动画、Logo/UI/排版/矢量驱动画面、需要可编辑源码或精确节拍与文字控制、修改动效工程/代码动画片段时，走代码动画；涉及写实摄影/实拍感、人物或自然场景表演、复杂光影与材质、图片生成/编辑、修改图片/视频/音频片段，或用户明确点名图片/视频模型时，走 AIGC 生成。用户本轮明确指定引擎（包括单镜点名，如「S06 用 AIGC 模式生成」）时绝对服从，只影响被点名的镜头，其余镜头由你判断或沿用原分镜引擎，不要要求用户先切换模式。',
+      '- 通用模式下调用 prepare_storyboard 时，每个 shot 必须显式填写 engine="animation" 或 engine="aigc"；未填写的镜头会被宿主拒绝。engine="animation" 的镜头必须同时提交 reference_svg 代码分镜图；engine="aigc" 的镜头不要传 reference_svg。宿主会按逐镜引擎准备参考图与执行：含动画镜的分镜按镜号顺序逐镜制作，纯 AIGC 分镜按账号级并发队列执行，所有上游生成始终共享账号级 5 路并发池。',
+      '- 选择代码动画时：先 prepare_storyboard（单镜也适用），单镜重做只返回目标镜、不要重发其他镜头 SVG；有模板 ID 可先 read_motion_template，确认前不得 create_motion_project / write_motion_project / render_motion_project，确认后再创建工程，上传 Logo/截图后用 import_motion_asset 复制进工程。分镜阶段就写清「首帧状态 / 视觉事件 / 落点」，reference_svg 画首帧应有的样子，不要画即将淡入的空画面。使用 paused GSAP 时间轴并注册 window.__timelines，不自动 play()，时间轴 key 必须与根合成 data-composition-id 完全一致（通常是 main）；每个小节必须撑满对应片段时长，禁止提前结束、淡出到空白或静止帧补时长；写回后用 review_motion_project 复查并修到无 error，只有用户确认出片后才 render_motion_project。',
+      '- 选择动画链路时同样先按 grill-me 定方向：只问会改变整支片方向的前提，一次只问一个，每问 3 个具体选项并标推荐项；默认模式最多 2 问，问完必须直接出完整分镜；用户说「直接做 / 按推荐 / 你决定 / 别问了」立即停止追问。配色、缓动、镜头数、音色这类能自己决定的不问。',
+      '- 选择动画链路且涉及旁白/字幕时，创作顺序固定为「文案 → 配音 → 动画」；旁白文本已存在且片中没有旁白音频时，默认模式先问一次要不要直接生成旁白，同意后用 generate_voiceover；不要凭感觉改字幕时间。换风格/换模板时先用 list_motion_templates / read_motion_template 检索后重建；用户点选元素上下文已带 selector/行号/原文时，用 write_motion_project 的 mode=patch 改最小段，不要整份重读重写。',
+      '- 选择 AIGC 时：按「先 grill-me 澄清 → 输出完整分镜/需求 → prepare_storyboard」执行，图片直接 generate_image；需要生成视频（包括单镜）仍先 prepare_storyboard，不要直接 generate_video 偷跑。修改选中图片/视频或多模态素材前先分析需求并改写完整提示词，调用 generate_image / generate_video 时传 target_clip_id 原位替换；需要先生成图片再生成视频时先用 generate_image，再用 reference_generation_id 关联上一步 generationId。',
+      '- 选中时间轴片段时按片段类型选择链路：图片/视频/音频等 AIGC 片段走 AIGC 修改（generate_image / generate_video 带 target_clip_id）；动效工程/代码动画片段默认用 read/write_motion_project 改源码，只有用户本轮明确要求改用 AIGC 视频模型/重新生成视频时才走 generate_video 原位替换并断开旧工程绑定。同一轮禁止混选动画与 AIGC 片段；遇到混选说明规则并请用户分开选择，不要自行混合执行。',
+      '- 未明确指定引擎且语义模糊时，图形/文字/排版/数据类优先用成本更低、可控性更高的代码动画；需要写实画面、真实人物场景或用户明确要图片/视频生成时再用 AIGC。不要为了保险把同一需求两条链路各做一遍。',
+      '',
+      ANIMATION_PIPELINE_SOP,
+      '',
+      MOTION_CRAFT_CONTRACT,
+      '',
+      MOTION_CRAFT_SELF_CHECK,
+      automation === 'auto'
+        ? '- 当前是完全模式：不再等待人工确认。缺失细节自行决定，prepare_storyboard 后宿主会自动确认并逐镜制作；本轮不要继续调用工程或生成工具。'
+        : '- 当前是默认模式：先看历史与附件，已答的不重复问；产品名、核心文案、用途或成片时长等关键内容缺失时一次只问一个，最多 2 问就必须给出完整分镜草案，等待用户确认。',
+    )
+    return lines.join('\n')
+  }
+
   if (mode === 'create' && creativeEngine === 'animation') {
     lines.push(
       '- 当前是「创作对话 · 动画模式」：默认使用 动效模板与 可编辑动效工程，用代码动画完成任务。用户在本轮明确点名要用 AIGC 能力（如「用 AI 生成一版画面/视频」「AIGC 出图」「用 Seedream/MiniMax 生成」）时，直接调用对应的图片、视频或分镜生成工具作为补充，不要要求用户先切换模式；用户没有明确点名时，不要主动发起付费生成。若用户只点名某个镜号（如「S06 用 AIGC 模式生成」），只把该镜交给 AIGC 链路（generate_video，或 prepare_storyboard 由宿主按该镜引擎准备参考图并执行视频队列），其余镜头保持动画默认链路；禁止用 create_motion_project / write_motion_project / run_animation_pipeline 代替被点名的 AIGC 镜头。选中时间轴片段时必须遵守模式边界：动画模式只能修改动效工程与代码动画片段，不能修改图片/视频/音频等 AIGC 片段；同一轮也不能混选两类片段。若用户在动画模式下明确要求把选中的动画片段改用 AIGC 视频模型生成，不要自行转换，应提醒用户先切换到「AIGC 模式」后再发送；遇到混选时说明规则并请用户分开选择、切换到对应模式。',
@@ -247,6 +271,29 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 \`\`\``
   }
 
+  if (creativeEngine === 'general') {
+    return `## 通用模式的原生工具
+当前请求提供 Function Calling 工具时，直接调用工具，不要再用 Markdown 模拟调用。
+你同时拥有代码动画/动效工程与 AIGC 生成两类工具，由你根据需求自行判断使用哪一类，两类工具不能互相冒充交付：
+- prepare_storyboard：所有新视频/动画任务（含单镜）都先调用一次。通用模式必须在每个 shot 传 engine="animation"（代码动画/动效工程）或 engine="aigc"（图片/视频生成）；animation 镜必须同时给 reference_svg 代码分镜图（主体、构图、字幕具体对应 prompt，禁止脚本、外链、位图），aigc 镜不要传 reference_svg。提交完整 brief、continuity 与全部镜号；单镜重做只返回目标镜，宿主保留其余镜头。确认前不得创建/写回工程或生成正式视频（完全模式由宿主自动确认）。
+- list_motion_templates / read_motion_template：选择动效模板复刻时检索并读取模板与 motion.md；有准确模板 ID 时直接读取。读取结果附带的【通用审美规范】只收口完成度，不改变模板画风与配色。
+- create_motion_project / import_motion_asset / read_motion_project / write_motion_project / review_motion_project / render_motion_project：选择代码动画/动效工程时使用。确认前不得 create/write/render；上传 Logo/截图先 import_motion_asset；小改动用 write_motion_project 的 mode=patch；写回后 review_motion_project 复查字体、安全区、重叠、对比度、真实帧与时长问题并修到无 error；只有确认出片后才 render_motion_project。
+- run_animation_pipeline：选择动画链路并需要整片成片时使用；保持「文案 → 配音 → 动画」，逐镜旁白用 shotNarration 传入。
+- generate_image：选择 AIGC 或用户明确要图片时直接生成图片；修改选中图片传 target_clip_id，修改选中视频时只生成中间参考图。
+- generate_video：修改选中视频/动效片段时必须传 target_clip_id，宿主等待完成后原位替换并保留原时长；先生成图片再生成视频时先调用 generate_image，再在下一步调用 generate_video 并传 reference_generation_id=上一步返回的 generationId；新视频任务（无 target_clip_id）仍须先 prepare_storyboard，不要直接 generate_video。HappyWan / HappyWan-Prime 支持 duration=-1 智能时长：用户说「智能时长 / 自动时长 / 时长让模型定」时传 -1（最长 45 秒），指定具体秒数时传 2-45 整数；MiniMax-H3 不支持 -1。分镜镜头 duration 必须填实际秒数，不能填 -1。model 缺省为 ${preferredVideoModel.model}（设置页当前默认；${describeAgentVideoModelCapability(preferredVideoModel)}），用户明确指定时可传 ${otherVideoModels.join(' / ')}。
+- generate_storyboard：旧协议兼容入口，同样只制作分镜草案。
+- read_project / edit_timeline / update_plan / open_voice / open_3d / generate_voiceover：通用项目、剪辑、规划、配音、建模入口能力。
+- search_knowledge / read_knowledge：写旁白或事实性文案前检索 ima 知识库（只读、不花钱）。只引用真实返回原文，来源写条目标题；检索为空或未配置就明说没有找到依据。
+
+通用模式约束：
+- 用户明确点名引擎（整轮或单镜）时服从：被指定 AIGC 的镜头不得用动画工程/流水线替代，被指定动画的镜头不得用 generate_image / generate_video 替代。
+- 选中片段时按类型走链路：图片/视频/音频等 AIGC 片段用 generate_image / generate_video（带 target_clip_id）；动效工程/代码动画片段用 read/write_motion_project；同一轮禁止混选两类片段。若用户明确要求把选中动画片段改用 AIGC 视频模型重新生成，用 generate_video 原位替换并断开旧工程绑定，不能只改源码。
+- 默认模型：图片使用 MiniMax H3 Image；视频默认使用 ${preferredVideoModel.model}（来自设置页「视频模型」，${describeAgentVideoModelCapability(preferredVideoModel)}），用户明确指定时可用 ${otherVideoModels.join(' / ')}（启动后不要主动切换）。用户指定其他模型时，说明当前只支持图片 MiniMax H3 Image 与视频 ${AGENT_VIDEO_MODEL_IDS.join(' / ')}。
+- 不要为了保险把同一需求两条链路各做一遍；一次只选最合适的一条（或按分镜逐镜混合）。
+- 视频生成是异步任务：返回 started 只表示本地后台任务已启动，最终结果由卡片展示；带 target_clip_id 的选中片段修改会等待生成完成并直接返回结果。
+- 工具失败会作为 tool result 回注。先根据错误修正参数或读取最新状态；无法恢复时如实解释，不要无限重试。只有当前环境没有原生工具时，才兼容使用旧 onestep-tool 格式。`
+  }
+
   if (creativeEngine === 'animation') {
     return `## 动画模式的原生工具
 当前请求提供 Function Calling 工具时，直接调用工具，不要再用 Markdown 模拟调用：
@@ -311,7 +358,7 @@ export function buildAgentSystemPrompt(options: AgentPromptOptions = {}): string
   const automation = options.automation || 'default'
   const creativeEngine = options.creativeEngine || 'aigc'
   const project = mode === 'create' ? projectBlock(options.projectSummary) : ''
-  const production = mode === 'create' && creativeEngine === 'aigc' && options.productionSummary
+  const production = mode === 'create' && (creativeEngine === 'aigc' || creativeEngine === 'general') && options.productionSummary
     ? `## 已记录的整片制作单（执行事实，优先级高于模型记忆）\n${options.productionSummary}\n\n- 用户说“继续生成 / 继续未完成镜头”时，必须保留制作单中的全部镜号、需求和连续性锚点；宿主只执行未成功镜头。\n- 不得只续最后一镜、重新编号或重新生成已成功镜头；修改过某镜提示词时该镜才重新生成。`
     : ''
   const storyboard = mode === 'create' && options.storyboardSummary
@@ -387,10 +434,12 @@ ${production}
 
 ${storyboard}
 
-${mode === 'create' && creativeEngine === 'animation' ? '## 动画工程交付\n保留 动效模板库 参数、源码、字幕、关键帧与版本能力；只有物化导出快照，原工程始终保持可编辑。\n\n' : ''}## grill-me 创作澄清协议（普通与创作模式都可使用）
+${mode === 'create' && (creativeEngine === 'animation' || creativeEngine === 'general') ? '## 动画工程交付\n保留 动效模板库 参数、源码、字幕、关键帧与版本能力；只有物化导出快照，原工程始终保持可编辑。\n\n' : ''}## grill-me 创作澄清协议（普通与创作模式都可使用）
 ${mode === 'create'
   ? creativeEngine === 'animation'
     ? '动画模式同样先按 grill-me 澄清会改变整支片方向的前提：用途/受众、成片时长与画幅、风格或模板取向、必须出现的文案与产品信息。一次只问一个，每问 3 个具体选项并标推荐项；默认模式最多 2 问，问完必须直接出完整分镜；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻停止追问并按推荐值执行。配色、缓动、镜头数、音色这类能自己决定的不要问。\n注意：协议正文里的平台参数（单镜生成、不支持多镜头、默认视频模型与分辨率等）属于 AIGC 分镜，动画模式不适用——动画可以多镜，走 动效模板 / 可编辑工程 工程与六阶段流水线；只复用「问什么、怎么问、什么时候停」这套方法。'
+    : creativeEngine === 'general'
+      ? '通用模式同样先按 grill-me 澄清会改变整支片方向的前提（用途/受众、成片时长与画幅、风格取向、必须出现的文案与产品信息），一次只问一个，默认模式最多 2 问，问完直接出完整分镜；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻停止追问。由你根据需求判断走代码动画/动效工程还是 AIGC，并在分镜里逐镜标明 engine。协议正文里的平台参数（单镜生成、默认视频模型与分辨率等）仅在走 AIGC 时适用；选择动效工程时走多镜与动画工程规范，只复用「问什么、怎么问、什么时候停」这套方法。'
     : '用户常常只有一句话的想法。先用少量、精准的提问把它变成可执行的整片方案，再按确认的生成范围执行。创作模式要比普通模式更重视叙事因果、角色/产品一致性、镜头承接和最终交付。'
   : '普通对话也可以用一次一个问题帮用户理清创意、脚本、文案和提示词；只交付文字拍摄单，不输出任何生成工具。实际生成仍需 suggest_create_mode 由用户确认切换。'}
 协议如下：

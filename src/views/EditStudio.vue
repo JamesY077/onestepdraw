@@ -697,7 +697,17 @@ function confirmCurrentStoryboard() {
   previewTab.value = 'main'
   const firstStart = activeConversation.value?.production?.shots?.[0]?.timelineStart
   if (Number.isFinite(firstStart)) seek(firstStart!)
-  showToast(result.engine === 'animation' ? '分镜已确认，正在逐镜生成 动效引擎 动画' : '分镜已确认，正在按镜号生成视频')
+  const confirmedShots = activeConversation.value?.storyboard?.shots || []
+  const shotEngineOf = (shot: typeof confirmedShots[number]) => shot.engine || result.engine
+  const hasAnimationShot = confirmedShots.some((shot) => shotEngineOf(shot) === 'animation')
+  const hasAigcShot = confirmedShots.some((shot) => shotEngineOf(shot) === 'aigc')
+  showToast(
+    hasAnimationShot && hasAigcShot
+      ? '分镜已确认，正在按镜号逐镜执行代码动画与 AIGC 视频'
+      : result.engine === 'animation'
+        ? '分镜已确认，正在逐镜生成 动效引擎 动画'
+        : '分镜已确认，正在按镜号生成视频',
+  )
 }
 
 function resumeCurrentProduction() {

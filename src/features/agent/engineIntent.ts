@@ -1,7 +1,10 @@
 import type { CreativeEngineMode } from '@/stores/chatModeStore'
 
+/** 实际执行链路只会落到动画工程或 AIGC 生成；通用模式在决定后也必须收敛到这两种之一。 */
+export type ConcreteCreativeEngine = 'animation' | 'aigc'
+
 export type EngineDirective = {
-  engine: CreativeEngineMode
+  engine: ConcreteCreativeEngine
   /** 本轮明确点名的镜号；空数组表示整轮/默认引擎指令。 */
   shotIds: string[]
   global: boolean
@@ -11,11 +14,11 @@ export type EngineTurnIntent = {
   explicit: boolean
   directives: EngineDirective[]
   /** 每个镜号在本轮被明确指定的引擎。 */
-  shotEngines: Record<string, CreativeEngineMode>
+  shotEngines: Record<string, ConcreteCreativeEngine>
   /** 未点名镜号时的整轮引擎指令（也作为未覆盖镜头的兜底）。 */
-  globalEngine?: CreativeEngineMode
+  globalEngine?: ConcreteCreativeEngine
   /** 用于本轮工具排序的引擎偏好：只有整轮指向同一引擎时才覆盖当前模式。 */
-  preferredEngine?: CreativeEngineMode
+  preferredEngine?: ConcreteCreativeEngine
 }
 
 const EMPTY_INTENT: EngineTurnIntent = {
@@ -85,8 +88,8 @@ function shotIdsInClause(clause: string): string[] {
   return ids
 }
 
-function engineMentions(clause: string): Array<{ engine: CreativeEngineMode; index: number }> {
-  const mentions: Array<{ engine: CreativeEngineMode; index: number }> = []
+function engineMentions(clause: string): Array<{ engine: ConcreteCreativeEngine; index: number }> {
+  const mentions: Array<{ engine: ConcreteCreativeEngine; index: number }> = []
   // MiniMax-M3 / MiniMax-M4 等是文本/改稿模型（动画改稿也用它），不是 AIGC 图片/视频生成引擎；
   // 先把这类模型名遮掉，避免「用 minimaxm4 模型重新过一遍动画」被误判成跨模式改走 AIGC。
   const searchable = clause.replace(/minimax[\s-]*m\d+/gi, (match) => ' '.repeat(match.length))
@@ -121,8 +124,8 @@ export function engineIntentForMessage(content: string): EngineTurnIntent {
     .map((item) => item.trim())
     .filter(Boolean)
   const directives: EngineDirective[] = []
-  const shotEngines: Record<string, CreativeEngineMode> = {}
-  let globalEngine: CreativeEngineMode | undefined
+  const shotEngines: Record<string, ConcreteCreativeEngine> = {}
+  let globalEngine: ConcreteCreativeEngine | undefined
 
   let lastScopedShotIds: string[] = []
   for (const clause of clauses) {
@@ -150,7 +153,7 @@ export function engineIntentForMessage(content: string): EngineTurnIntent {
   if (!directives.length) return { ...EMPTY_INTENT, shotEngines: {} }
   const shotEngineValues = Object.values(shotEngines)
   const scopedEngines = new Set(shotEngineValues)
-  let preferredEngine: CreativeEngineMode | undefined
+  let preferredEngine: ConcreteCreativeEngine | undefined
   if (!shotEngineValues.length) {
     preferredEngine = globalEngine
   } else if (scopedEngines.size === 1 && (!globalEngine || globalEngine === shotEngineValues[0])) {
@@ -171,13 +174,15 @@ export function engineIntentForMessage(content: string): EngineTurnIntent {
 export function engineForShot(
   intent: EngineTurnIntent,
   shotId: string,
-  fallback: CreativeEngineMode,
-): CreativeEngineMode {
+  fallback: ConcreteCreativeEngine,
+): ConcreteCreativeEngine {
   return intent.shotEngines[shotId] || intent.globalEngine || fallback
 }
 
 export function engineLabel(engine: CreativeEngineMode): string {
-  return engine === 'animation' ? '动画工程' : 'AIGC'
+  if (engine === 'animation') return '动画工程'
+  if (engine === 'general') return '通用模式'
+  return 'AIGC'
 }
 
 /** 注入系统提示词/本机 Agent 的本轮显式引擎约束。 */

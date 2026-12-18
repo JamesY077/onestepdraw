@@ -47,7 +47,8 @@ export function routeConversationRequest(input: ConversationRouteInput): Convers
   const selectedRoute = routeSelectedClips(input.clips)
   if (selectedRoute !== 'none') return selectedRoute
   // 动效模板库 + Logo/截图也是动效工程任务，附件绝不能把它改道到付费素材编辑。
-  if (input.creativeEngine === 'animation') return 'agent'
+  // 通用模式由 AI 自行判断链路，同样不绕过模型直接进入附件素材编辑。
+  if (input.creativeEngine === 'animation' || input.creativeEngine === 'general') return 'agent'
   if (!input.attachments?.length || input.templates?.length) return 'none'
   if (!input.attachments.every((item) => (item.kind === 'image' || item.kind === 'video') && !!item.url)) return 'none'
   return isDirectMediaEditRequest(input.content) ? 'attachment-media' : 'none'

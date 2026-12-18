@@ -210,8 +210,9 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
               required: ['id', 'prompt', 'duration'],
               properties: {
                 id: { type: 'string', description: '唯一镜号，如 S01、S02。' },
+                engine: { type: 'string', enum: ['animation', 'aigc'], description: '本镜引擎。通用模式必须逐镜填写：animation=代码动画/可编辑动效工程（需同时传 reference_svg）；aigc=图片/视频生成（不传 reference_svg）。动画/AIGC 模式通常跟随当前模式，只有用户明确点名单镜换引擎时才需要填写。' },
                 prompt: { type: 'string', description: '该镜完整画面、动效或生成提示词，并写明与前后镜的承接。动画模式必须写清「首帧状态 / 视觉事件与持续时长 / 落点」：第 0 秒观众看到什么、这一镜唯一要表演的变化发生在哪个主体上并如何持续到片尾、变化推进到哪里结束；根合成与时间线总长必须覆盖本镜完整时长。' },
-                reference_svg: { type: 'string', description: '动画模式：本次画面有改动的镜头必传该镜代表帧的完整自包含 SVG 源码，直接表现主体、构图与字幕；画的就是首帧应有的样子（主体与主标题已在位），不要画「即将淡入的空画面」。禁止脚本、外链和位图。单镜重做只返回目标镜时，不要重发其他镜头的 SVG。AIGC 不传。' },
+                reference_svg: { type: 'string', description: '动画镜头：本次画面有改动的镜头必传该镜代表帧的完整自包含 SVG 源码，直接表现主体、构图与字幕；画的就是首帧应有的样子（主体与主标题已在位），不要画「即将淡入的空画面」。禁止脚本、外链和位图。单镜重做只返回目标镜时，不要重发其他镜头的 SVG。AIGC 镜头不传。' },
                 duration: { type: 'integer', minimum: 2, maximum: 45, description: 'HappyWan 系列支持 2–45 秒整数，默认模型支持 4–15 秒；这里填时间轴上的实际秒数，不支持 -1（智能时长 -1 仅用于 generate_video 单次生成）。' },
               },
             },
@@ -257,8 +258,9 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
               required: ['id', 'prompt', 'duration'],
               properties: {
                 id: { type: 'string', description: '唯一镜号，如 S01、S02。' },
+                engine: { type: 'string', enum: ['animation', 'aigc'], description: '本镜引擎。通用模式必须逐镜填写：animation=代码动画/动效工程；aigc=图片/视频生成。其他模式通常跟随当前模式。' },
                 prompt: { type: 'string', description: '该镜完整提示词，重复必要的外观/场景/风格锚点，并写明与前后镜的承接。动画模式必须写清「首帧状态 / 视觉事件与持续时长 / 落点」，并保证根合成与时间线覆盖本镜完整时长。' },
-                reference_svg: { type: 'string', description: '动画模式：本次画面有改动的镜头必传该镜代表帧的完整自包含 SVG 源码；画首帧应有的样子，不要画「即将淡入的空画面」。禁止脚本、外链和位图。单镜重做只返回目标镜时不要重发其他镜头。AIGC 不传。' },
+                reference_svg: { type: 'string', description: '动画镜头：本次画面有改动的镜头必传该镜代表帧的完整自包含 SVG 源码；画首帧应有的样子，不要画「即将淡入的空画面」。禁止脚本、外链和位图。单镜重做只返回目标镜时不要重发其他镜头。AIGC 镜头不传。' },
                 duration: { type: 'integer', minimum: 2, maximum: 45, description: 'HappyWan 系列支持 2–45 秒整数，默认模型支持 4–15 秒；这里填时间轴上的实际秒数，不支持 -1（智能时长 -1 仅用于 generate_video 单次生成）。' },
               },
             },
@@ -654,6 +656,11 @@ export function agentToolsForMode(
   preferredEngine?: CreativeEngineMode,
 ): AgentToolDefinition[] {
   if (mode === 'chat') return AGENT_CHAT_NATIVE_TOOLS
+  // 通用模式没有预设链路：不强行把任何一类工具排前，保持自然顺序；
+  // 只有用户本轮明确指定引擎（preferredEngine）时才按指定链路优先排序。
+  if (creativeEngine === 'general' && !preferredEngine) {
+    return [...AGENT_NATIVE_TOOLS].map(withCurrentVideoModelTool)
+  }
   const effectiveEngine = preferredEngine || creativeEngine
   const preferred = effectiveEngine === 'animation'
     ? (name: string) => !AIGC_TOOL_NAMES.has(name) && name !== 'open_3d'

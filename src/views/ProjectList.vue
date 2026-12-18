@@ -12,13 +12,20 @@
         <div class="pl-actions">
           <button
             type="button"
-            class="pl-btn"
+            class="pl-btn is-ghost"
             :class="{ 'is-active': showTrash }"
             @click="showTrash = !showTrash"
           >
-            {{ showTrash ? '返回项目列表' : '回收站' }}{{ trashCount ? `（${trashCount}）` : '' }}
+            <svg v-if="showTrash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 6 9 12l6 6" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M6.5 7l.8 11.1A2 2 0 0 0 9.3 20h5.4a2 2 0 0 0 2-1.9L17.5 7M10 11v5M14 11v5" />
+            </svg>
+            {{ showTrash ? '返回项目列表' : '回收站' }}
+            <span v-if="!showTrash && trashCount" class="pl-btn-count">{{ trashCount }}</span>
           </button>
-          <button type="button" class="pl-btn" @click="handleNew">
+          <button type="button" class="pl-btn is-primary" @click="handleNew">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
               <path d="M12 5v14M5 12h14" />
             </svg>
@@ -29,17 +36,39 @@
 
       <template v-if="showTrash">
         <div v-if="!trashEntries.length" class="pl-empty">
+          <span class="pl-empty-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M6.5 7l.8 11.1A2 2 0 0 0 9.3 20h5.4a2 2 0 0 0 2-1.9L17.5 7" />
+            </svg>
+          </span>
           <h2>回收站是空的。</h2>
           <p>删除的项目会连同关联对话在这里保留 14 天，期间可以还原。</p>
           <button type="button" class="pl-btn" @click="showTrash = false">返回项目列表</button>
         </div>
         <div v-else class="pl-trash">
-          <p class="pl-trash-hint">删除的项目与关联对话会保留 14 天，到期自动永久清理。</p>
+          <div class="pl-trash-bar">
+            <span class="pl-trash-bar-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M6.5 7l.8 11.1A2 2 0 0 0 9.3 20h5.4a2 2 0 0 0 2-1.9L17.5 7" />
+              </svg>
+            </span>
+            <div class="pl-trash-bar-text">
+              <strong>回收站</strong>
+              <p>删除的项目与关联对话会保留 14 天，到期自动永久清理。</p>
+            </div>
+            <span class="pl-trash-bar-count">{{ trashCount }} 个项目</span>
+          </div>
           <div class="pl-grid">
             <article v-for="entry in trashEntries" :key="entry.id" class="pl-card is-trash">
               <div class="pl-card-head">
-                <span class="pl-ratio">已删除</span>
-                <span class="pl-res">{{ trashDaysLeft(entry) }} 天后清理</span>
+                <span class="pl-ratio is-trash">已删除</span>
+                <span class="pl-res pl-trash-expire">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="8.2" />
+                    <path d="M12 7.8V12l2.6 1.6" />
+                  </svg>
+                  {{ trashDaysLeft(entry) }} 天后清理
+                </span>
               </div>
               <h2>{{ entry.project.name }}</h2>
               <p class="pl-workspace">{{ workspaceName(entry.project) }}</p>
@@ -47,9 +76,19 @@
                 <span>删除于 {{ formatTime(entry.deletedAt) }}</span>
                 <span v-if="entry.conversation">含关联对话</span>
               </p>
-              <div class="pl-card-actions">
-                <button type="button" class="pl-link" @click="handleRestore(entry)">还原</button>
-                <button type="button" class="pl-link is-danger" @click="handlePermanentDelete(entry)">永久删除</button>
+              <div class="pl-card-actions is-trash-actions">
+                <button type="button" class="pl-link is-restore" @click="handleRestore(entry)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4.5 9.5A8 8 0 1 1 5 16M4.5 9.5V4.8m0 4.7h4.7" />
+                  </svg>
+                  还原
+                </button>
+                <button type="button" class="pl-link is-danger" @click="handlePermanentDelete(entry)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 7h14M9.5 7V5.4A1.4 1.4 0 0 1 10.9 4h2.2a1.4 1.4 0 0 1 1.4 1.4V7M7.2 7l.7 10.6A2 2 0 0 0 9.9 19.5h4.2a2 2 0 0 0 2-1.9L16.8 7" />
+                  </svg>
+                  永久删除
+                </button>
               </div>
             </article>
           </div>
@@ -311,12 +350,20 @@ async function handlePermanentDelete(entry: TrashProjectEntry) {
   line-height: 1.7;
 }
 
+.pl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
 .pl-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
-  min-height: 40px;
-  padding: 0 18px;
+  min-height: 38px;
+  padding: 0 16px;
   border: 1px solid var(--sf-line);
   border-radius: 999px;
   background: var(--sf-surface);
@@ -324,13 +371,20 @@ async function handlePermanentDelete(entry: TrashProjectEntry) {
   font: inherit;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background var(--sf-dur-2) var(--sf-ease-out), border-color var(--sf-dur-2) var(--sf-ease-out);
+  transition:
+    background var(--sf-dur-2) var(--sf-ease-out),
+    border-color var(--sf-dur-2) var(--sf-ease-out),
+    color var(--sf-dur-2) var(--sf-ease-out),
+    box-shadow var(--sf-dur-2) var(--sf-ease-out);
 }
 
 .pl-btn svg {
   width: 15px;
   height: 15px;
+  flex: none;
 }
 
 .pl-btn:hover {
@@ -338,8 +392,53 @@ async function handlePermanentDelete(entry: TrashProjectEntry) {
   background: var(--sf-surface-2);
 }
 
+.pl-btn:focus-visible {
+  outline: 2px solid var(--sf-terra);
+  outline-offset: 2px;
+}
+
+.pl-btn.is-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--sf-ink-2);
+}
+
+.pl-btn.is-ghost:hover,
+.pl-btn.is-ghost.is-active {
+  border-color: var(--sf-line);
+  background: var(--sf-surface-2);
+  color: var(--sf-ink);
+}
+
 .pl-btn.is-primary {
   border-color: var(--sf-ink);
+  background: var(--sf-ink);
+  color: var(--sf-surface);
+  box-shadow: 0 1px 2px rgba(36, 31, 25, 0.12);
+}
+
+.pl-btn.is-primary:hover {
+  border-color: var(--sf-ink);
+  background: var(--sf-ink-2, #3a332a);
+}
+
+.pl-btn-count {
+  display: inline-flex;
+  min-width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--sf-surface-3, var(--sf-surface-2));
+  color: var(--sf-ink-2);
+  font-family: var(--sf-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.pl-btn.is-ghost.is-active .pl-btn-count {
   background: var(--sf-ink);
   color: var(--sf-surface);
 }
@@ -389,10 +488,62 @@ async function handlePermanentDelete(entry: TrashProjectEntry) {
   margin: 0 auto;
 }
 
-.pl-trash-hint {
+.pl-trash-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin: 0 0 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 14px;
+  background: var(--sf-surface-2);
+}
+
+.pl-trash-bar-icon {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--sf-surface);
+  color: var(--sf-ink-2);
+}
+
+.pl-trash-bar-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.pl-trash-bar-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.pl-trash-bar-text strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.pl-trash-bar-text p {
+  margin: 2px 0 0;
   color: var(--sf-ink-3);
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.pl-trash-bar-count {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 999px;
+  background: var(--sf-surface);
+  color: var(--sf-ink-2);
+  font-family: var(--sf-font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 
 .pl-grid {
@@ -491,23 +642,100 @@ async function handlePermanentDelete(entry: TrashProjectEntry) {
 }
 
 .pl-link {
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  margin: -5px -8px;
   border: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--sf-terra);
   font: inherit;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: background var(--sf-dur-2) var(--sf-ease-out), color var(--sf-dur-2) var(--sf-ease-out);
+}
+
+.pl-link svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
 }
 
 .pl-link:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  background: color-mix(in srgb, var(--sf-terra) 9%, transparent);
 }
 
 .pl-link.is-danger {
   color: var(--sf-danger);
+}
+
+.pl-link.is-danger:hover {
+  background: color-mix(in srgb, var(--sf-danger) 9%, transparent);
+}
+
+.pl-card.is-trash {
+  border-color: var(--sf-line-soft);
+  background: var(--sf-surface);
+  cursor: default;
+}
+
+.pl-card.is-trash:hover,
+.pl-card.is-trash:focus-visible {
+  border-color: var(--sf-line);
+  box-shadow: none;
+  transform: none;
+}
+
+.pl-card.is-trash h2 {
+  color: var(--sf-ink-2);
+}
+
+.pl-ratio.is-trash {
+  border-color: color-mix(in srgb, var(--sf-danger) 28%, var(--sf-line-soft));
+  background: color-mix(in srgb, var(--sf-danger) 7%, transparent);
+  color: var(--sf-danger);
+  font-family: var(--sf-font-display, inherit);
+  letter-spacing: 0;
+}
+
+.pl-trash-expire {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pl-trash-expire svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.pl-card-actions.is-trash-actions {
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+}
+
+.pl-link.is-restore {
+  margin: 0 auto 0 0;
+  padding: 6px 12px;
+  border: 1px solid var(--sf-line);
+  border-radius: 999px;
+  background: var(--sf-surface);
+  color: var(--sf-ink);
+}
+
+.pl-link.is-restore:hover {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-surface-2);
+}
+
+.pl-card-actions.is-trash-actions .pl-link.is-danger {
+  margin: 0;
+  padding: 6px 10px;
 }
 
 .pl-pager {
@@ -575,15 +803,38 @@ async function handlePermanentDelete(entry: TrashProjectEntry) {
   }
 }
 
+@media (max-width: 900px) {
+  .pl-main {
+    padding: 22px 16px 48px;
+  }
+
+  .pl-head {
+    align-items: flex-start;
+    margin-bottom: 20px;
+  }
+}
+
 @media (max-width: 640px) {
   .pl-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-}
 
-@media (max-width: 900px) {
-  .pl-main {
-    padding: 22px 16px 48px;
+  .pl-actions {
+    width: 100%;
+  }
+
+  .pl-btn {
+    flex: 1;
+    padding: 0 12px;
+  }
+
+  .pl-trash-bar {
+    align-items: flex-start;
+    padding: 12px;
+  }
+
+  .pl-trash-bar-count {
+    display: none;
   }
 }
 </style>

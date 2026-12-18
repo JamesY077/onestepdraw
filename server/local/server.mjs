@@ -477,7 +477,10 @@ async function handleAgentRun(req, res) {
   const model = typeof body?.model === 'string' ? body.model.trim().slice(0, 120) : ''
   const mode = body?.mode === 'create' ? 'create' : 'chat'
   const automation = body?.automation === 'auto' ? 'auto' : 'default'
-  const creativeEngine = body?.creativeEngine === 'animation' ? 'animation' : 'aigc'
+  const creativeEngine =
+    body?.creativeEngine === 'animation' || body?.creativeEngine === 'general'
+      ? body.creativeEngine
+      : 'aigc'
   const projectSummary =
     typeof body?.projectSummary === 'string' ? body.projectSummary.slice(0, 6000) : ''
   const skills = typeof body?.skills === 'string' ? body.skills.slice(0, 20000) : ''

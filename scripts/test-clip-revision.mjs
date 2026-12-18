@@ -41,6 +41,11 @@ const server = await createServer({
 try {
   const revision = await server.ssrLoadModule('/src/features/agent/clipRevision.ts')
   const routing = await server.ssrLoadModule('/src/features/agent/conversationRouting.ts')
+  const engineIntent = await server.ssrLoadModule('/src/features/agent/engineIntent.ts')
+  const productionModule = await server.ssrLoadModule('/src/features/agent/production.ts')
+  const promptModule = await server.ssrLoadModule('/src/features/agent/prompt.ts')
+  const createSkillModule = await server.ssrLoadModule('/src/features/agent/createSkill.ts')
+  const toolDefinitionsModule = await server.ssrLoadModule('/src/features/agent/toolDefinitions.ts')
   const { buildImageParams, buildVideoParams } = await server.ssrLoadModule('/src/features/generate/buildParams.ts')
   const { aspectRatioToDimensions } = await server.ssrLoadModule('/src/features/generate/aspectRatio.ts')
   const {
@@ -1891,6 +1896,9 @@ try {
     '永久删除必须二次确认',
   )
   assert.match(projectListSource, /天后清理/, '回收站必须显示剩余可还原天数')
+  assert.match(projectListSource, /pl-trash-bar/, '回收站必须有明确的顶部信息条')
+  assert.match(projectListSource, /is-trash/, '回收站项目卡片必须有独立视觉状态')
+  assert.match(projectListSource, /is-restore/, '回收站必须提供独立还原按钮')
 
   const { verifyExport } = await server.ssrLoadModule('/src/features/edit/exportVerification.ts')
   const checkProject = store.createProject('导出校验测试')
@@ -2209,6 +2217,113 @@ try {
   assert.equal(slowStamps.length, 81)
   assert.ok(slowStamps.every((value, index) => index === 0 || value > slowStamps[index - 1]), '慢放取帧时间戳单调递增')
   assert.ok(slowStamps.at(-1) <= 5.167, '慢放不能读到素材尾帧之后')
+
+  // 通用模式：由 AI 按片段类型选择链路，不预设具体引擎；混选仍须拦截并给出通用模式专用提示。
+  assert.equal(revision.validateSelectedClipMode([image, video, audio], 'general'), null)
+  assert.equal(revision.validateSelectedClipMode([motion, animation], 'general'), null)
+  assert.equal(revision.validateSelectedClipMode([motion], 'general', { requestedAigcConversion: true }), null)
+  const generalMixedError = revision.validateSelectedClipMode([image, motion], 'general')
+  assert.equal(generalMixedError?.code, 'mixed')
+  assert.match(generalMixedError.message, /通用模式/)
+  assert.match(generalMixedError.message, /按片段类型由 AI 选择/)
+  const generalMotionPrompt = revision.buildMotionEditSystemPrompt([motion], 'builtin', { generalMode: true })
+  assert.match(generalMotionPrompt, /当前处于通用模式/)
+  assert.match(generalMotionPrompt, /明确要求改用 AIGC/)
+  assert.doesNotMatch(generalMotionPrompt, /当前处于动画模式/)
+  const animationMotionPrompt = revision.buildMotionEditSystemPrompt([motion], 'builtin')
+  assert.match(animationMotionPrompt, /当前处于动画模式/)
+  assert.match(animationMotionPrompt, /切换到「AIGC 模式」/)
+
+  // 通用模式的对话路由：不绕过模型直接进入附件素材编辑；只有 AIGC 模式保留直改。
+  const directAttachmentEditInput = {
+    content: '把这张图改成夜景',
+    attachments: [{
+      id: 'att-general-1',
+      kind: 'image',
+      name: 'product.png',
+      mime: 'image/png',
+      size: 12,
+      url: 'https://mock.local/product.png',
+      createdAt: 1,
+    }],
+  }
+  assert.equal(routing.routeConversationRequest({ ...directAttachmentEditInput, creativeEngine: 'general' }), 'agent')
+  assert.equal(routing.routeConversationRequest({ ...directAttachmentEditInput, creativeEngine: 'animation' }), 'agent')
+  assert.equal(routing.routeConversationRequest({ ...directAttachmentEditInput, creativeEngine: 'aigc' }), 'attachment-media')
+
+  // 通用模式的并发与工具/提示词契约：未决定链路时按保守的 2 路；逐镜 engine 进入统一归一化。
+  assert.equal(productionModule.generationConcurrencyForEngine('general'), 2)
+  assert.equal(productionModule.generationConcurrencyForEngine('animation'), 2)
+  assert.equal(productionModule.generationConcurrencyForEngine('aigc'), 5)
+  const normalizedGeneralStoryboard = productionModule.normalizeStoryboardToolInput({
+    title: '通用模式两镜',
+    brief: '由 AI 决定代码动画或 AIGC',
+    continuity: '同一品牌背景',
+    storyboard_text: 'S01 动画开场\nS02 AIGC 产品特写',
+    aspect_ratio: '16:9',
+    resolution: '768P',
+    delivery: 'full',
+    shots: [
+      { id: 'S01', prompt: 'S01 动画标题', duration: 4, engine: 'animation' },
+      { id: 'S02', prompt: 'S02 写实产品', duration: 4, engine: 'aigc' },
+    ],
+  })
+  assert.deepEqual(normalizedGeneralStoryboard.shots.map((shot) => shot.engine), ['animation', 'aigc'])
+  assert.equal(engineIntent.engineLabel('general'), '通用模式')
+  assert.equal(engineIntent.engineLabel('animation'), '动画工程')
+  assert.equal(engineIntent.engineLabel('aigc'), 'AIGC')
+  const generalScopedIntent = engineIntent.engineIntentForMessage('S02 用 AIGC 生成，其余用动画')
+  assert.equal(generalScopedIntent.explicit, true)
+  assert.equal(generalScopedIntent.shotEngines.S02, 'aigc')
+  assert.equal(generalScopedIntent.globalEngine, 'animation')
+  assert.equal(generalScopedIntent.preferredEngine, undefined, '混合引擎指令不能把整轮工具排序偏到一侧')
+  assert.equal(engineIntent.engineIntentForMessage('全部用动画模式').preferredEngine, 'animation')
+
+  const generalSystemPrompt = promptModule.buildAgentSystemPrompt({
+    mode: 'create',
+    automation: 'default',
+    creativeEngine: 'general',
+  })
+  assert.match(generalSystemPrompt, /创作对话 · 通用模式/)
+  assert.match(generalSystemPrompt, /由你根据用户目标、参考素材与交付物自行判断/)
+  assert.match(generalSystemPrompt, /每个 shot 必须显式填写 engine="animation" 或 engine="aigc"/)
+  assert.match(generalSystemPrompt, /通用模式的原生工具/)
+  const generalFlowPrompt = createSkillModule.createFlowSystemPrompt({
+    automation: 'default',
+    creativeEngine: 'general',
+  })
+  assert.match(generalFlowPrompt, /创作对话 · 通用模式/)
+  assert.doesNotMatch(
+    generalFlowPrompt,
+    new RegExp(createSkillModule.CREATE_FLOW_SKILL_NAME),
+    '通用模式不能退回默认脚本 Skill 预设链路',
+  )
+  const generalTools = toolDefinitionsModule.agentToolsForMode('create', 'general')
+  assert.deepEqual(
+    generalTools.map((tool) => tool.function.name),
+    toolDefinitionsModule.AGENT_NATIVE_TOOLS.map((tool) => tool.function.name),
+    '通用模式无显式偏好时保持工具自然顺序',
+  )
+  const prepareStoryboardTool = generalTools.find((tool) => tool.function.name === 'prepare_storyboard')
+  const shotEngineSchema = prepareStoryboardTool?.function.parameters?.properties?.shots?.items?.properties?.engine
+  assert.deepEqual(shotEngineSchema?.enum, ['animation', 'aigc'], 'prepare_storyboard 必须支持逐镜 engine')
+  const preferredAigcTools = toolDefinitionsModule.agentToolsForMode('create', 'general', 'aigc')
+    .map((tool) => tool.function.name)
+  assert.ok(preferredAigcTools.indexOf('generate_video') < preferredAigcTools.indexOf('create_motion_project'))
+  const preferredAnimationTools = toolDefinitionsModule.agentToolsForMode('create', 'general', 'animation')
+    .map((tool) => tool.function.name)
+  assert.ok(preferredAnimationTools.indexOf('create_motion_project') < preferredAnimationTools.indexOf('generate_video'))
+
+  // 三态创作引擎持久化：通用模式必须被记住，读回仍是 general。
+  const { useChatModeStore } = await server.ssrLoadModule('/src/stores/chatModeStore.ts')
+  const chatMode = useChatModeStore()
+  chatMode.setCreativeEngine('general')
+  assert.equal(JSON.parse(localStorage.getItem('onestep_chat_mode_v1') || '{}').creativeEngine, 'general')
+  assert.equal(chatMode.isGeneral, true)
+  assert.equal(chatMode.creativeEngineLabel, '通用模式')
+  chatMode.setCreativeEngine('animation')
+  assert.equal(JSON.parse(localStorage.getItem('onestep_chat_mode_v1') || '{}').creativeEngine, 'animation')
+  chatMode.setCreativeEngine('general')
 
   console.log('✓ 对话路由、固定目标回写、GIF 工厂模板/预览/Skill、HappyWan 双模型协议/CLI/Agent 能力测试通过')
 } finally {

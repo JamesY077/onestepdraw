@@ -411,7 +411,36 @@ export function buildRunPrompt({
   const history = historyLines.join('\n\n')
 
   const modeBlock =
-    mode === 'create' && creativeEngine === 'animation'
+    mode === 'create' && creativeEngine === 'general'
+      ? [
+          '',
+          '## 当前模式：创作对话 · 通用模式',
+          '- 不预设链路：先分析用户目标、参考素材与交付物，自行判断走「代码动画 / 可编辑动效工程」还是「AIGC 图片/视频生成」，同一支片也可以逐镜混用；在回复里用一句话说明选择理由。不要因为默认值机械选择某条链路。',
+          '- 判断标准：动效模板复刻、品牌/产品动态图形、字幕/数据/信息图动画、Logo/UI/排版/矢量驱动画面、需要可编辑源码或精确节拍与文字控制、修改动效工程/代码动画片段时，走代码动画；写实摄影/实拍感、人物或自然场景表演、复杂光影与材质、图片生成/编辑、修改图片/视频/音频片段，或用户明确点名图片/视频模型时，走 AIGC 生成。',
+          '- 用户本轮明确指定引擎（包括单镜点名，如「S06 用 AIGC 模式生成」）时绝对服从，只覆盖被点名的镜头，不要要求用户切换模式。',
+          '- 选择代码动画时：先读下面的「动画成片规范」，按 grill-me 澄清（最多 2 问）→ 确定逐镜方案 → 通过 /local/motion/* 逐镜 create → write(requiredDuration=本镜时长) → check → frames；使用 paused GSAP 时间轴并注册 window.__timelines，不自动 play()，时间轴 key 等于根合成 data-composition-id（通常 main）；每镜复查 error 修到 0 后才输出 onestep-motion-clip 块入轨。只有用户确认出片才调用 /local/motion/render；渲染前会跑真实帧门禁。',
+          '- 选择 AIGC 时：按 grill-me 澄清 → 输出完整拍摄单/分镜 → 运行图片/视频生成脚本，保留全部镜号与连续性锚点，逐镜报告进度；生成脚本输出的 /generated/... 链接会在回复后自动加入时间轴，直接用 Markdown 展示。账号级最多同时 5 个生成任务，超出按 FIFO 排队，不能声称超过并发或跳过失败镜头。',
+          '- 选中时间轴片段时按类型走链路：图片/视频/音频等 AIGC 片段走 AIGC 生成并原位替换；动效工程/代码动画片段默认改动画工程源码，只有用户本轮明确要求改用 AIGC 视频模型重新生成时才走视频生成并原位替换；同一轮不能混选动画与 AIGC 片段，遇到混选说明规则请用户分开选择。',
+          '- 不要把同一需求两条链路各做一遍；图形/文字/排版类语义模糊时优先成本更低的代码动画，需要写实画面或用户明确要生成时再走 AIGC。',
+          ...(automation === 'auto'
+            ? ['- 当前是完全模式：不向用户提问，所有未定细节按推荐值决定，直接完成分镜并逐镜制作或生成。']
+            : ['- 当前是默认模式：先按 grill-me 一次只问一个会改变整支片方向的前提，最多 2 问，问完直接给出完整方案；已答信息不重复问，能推断的不问。']),
+          ...(projectSummary
+            ? [
+                '',
+                '## 当前剪辑项目（执行事实，优先级高于记忆）',
+                projectSummary,
+                '- 重做或新增镜头时必须保留用户要求的镜号、每镜秒数与时间轴顺序；选择动画链路时每镜一个独立工程，工程名含镜号。',
+                '- 已有分镜/制作单里的秒数就是本镜的目标时长，写入与复查时必须按该时长校验，不得缩短或让动画提前结束。',
+                '- 当用户要求移动、裁剪、删除片段或调整音量/透明度时，在回复最后输出：',
+                '```onestep-timeline',
+                '{"ops":[{"op":"move","clipId":"片段ID","start":12.5}]}',
+                '```',
+                '支持 move（start）、trim（start/duration）、delete、volume / opacity（value 0-1）。片段 ID 必须来自上面的摘要。',
+              ]
+            : []),
+        ]
+      : mode === 'create' && creativeEngine === 'animation'
       ? [
           '',
           '## 当前模式：创作对话 · 动画模式',
@@ -489,11 +518,13 @@ export function buildRunPrompt({
   ]
 
   const animationStandardBlock =
-    mode === 'create' && creativeEngine === 'animation'
+    mode === 'create' && (creativeEngine === 'animation' || creativeEngine === 'general')
       ? [
           '',
           `## 动画成片规范（${MOTION_STANDARD_ID} · 与内置 Agent 完全一致，必须全部执行）`,
-          '下面是内置 Agent 宿主闭环逐镜下发、并在交付前强制复查的同一份标准。本机 CLI 没有宿主逐镜流水线，但必须自行按同样的顺序与门槛完成，不得降级。',
+          creativeEngine === 'general'
+            ? '以下标准仅在你选择代码动画/动效工程链路时执行；若本轮选择 AIGC 生成，可跳过本节的工程交付要求，但仍要遵守 grill-me、分镜连续性与账号级并发限制。'
+            : '下面是内置 Agent 宿主闭环逐镜下发、并在交付前强制复查的同一份标准。本机 CLI 没有宿主逐镜流水线，但必须自行按同样的顺序与门槛完成，不得降级。',
           '',
           MOTION_SHOT_BRIEF_REQUIREMENTS,
           '',
@@ -516,7 +547,21 @@ export function buildRunPrompt({
         ].join('\n')
       : ''
 
-  const generationBlock = mode === 'create' && creativeEngine === 'animation'
+  const generationBlock = mode === 'create' && creativeEngine === 'general'
+    ? [
+        '通用模式能力：你可以在本轮自行判断使用代码动画/动效工程（本机 /local/motion/* 服务）或 AIGC 图片/视频生成脚本；判断标准见当前模式说明，不要把同一需求两条链路各做一遍。',
+        '- 选择 AIGC 时直接运行：node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9',
+        videoModelCliLine,
+        '图片可选比例：21:9 / 16:9 / 3:2 / 4:3 / 1:1 / 3:4 / 2:3 / 9:16，默认 16:9。',
+        videoModelPromptLine,
+        '脚本会把结果保存到 generated/，并输出 /generated/... 链接；请在最终回复里用 Markdown 图片或视频链接展示结果。',
+        '账号最多同时运行5个生成任务（与图片/视频工作室、内置 Agent 及动画链路中的 AIGC 插图共用同一账号级并发池，超出会 FIFO 排队）。多镜头完整成片必须保留所有镜号，失败镜头要重试，全部完成前不得声称整片完成。',
+        '本机 CLI 没有 generate_storyboard 工具；选择 AIGC 时按完整分镜逐镜运行上述脚本，并在回复中记录每镜成功/失败与剩余镜号。',
+        '旁白已获用户同意时：node scripts/onestep-generate.mjs voice --text "旁白全文" --tone narration，输出里的 /generated 链接直接放进回复即可入轨。',
+        '选择代码动画/动效工程时走本地服务；上传资产必须复制进工程 assets/ 后再引用：',
+        ...motionRuntimeLines,
+      ]
+    : mode === 'create' && creativeEngine === 'animation'
     ? [
         '动画能力：使用本机 动效工程与 CLI；旁白语音合成可用。',
         '默认不要把 Logo 复刻或代码动画改写成 Seedream/MiniMax 生成；只有用户本轮明确要求 AIGC 出图/生成视频时（包括选中动效片段后明确说「用 AIGC 模式生成」），才运行下面的生成脚本并在回复里说明这是按用户要求生成的 AIGC 成片；生成后按原时间点原位替换该片段，不能只改动画工程。',
@@ -560,7 +605,16 @@ export function buildRunPrompt({
       ]
     : []
 
-  const workPrinciples = mode === 'create' && creativeEngine === 'animation'
+  const workPrinciples = mode === 'create' && creativeEngine === 'general'
+    ? [
+        '- 先按需求判断引擎并说明理由；用户明确点名时优先服从，单镜点名只影响该镜。',
+        '- 选择代码动画/动效工程时：有 动效模板库 模板 ID 先读取模板资料，创建独立工程并导入用户素材，再写回完整 动效工程 HTML；每镜交付前必须按「动画成片规范」自行跑完 check + frames 真实帧复查并修到无 error；只写回不复查或仍有 error 不得声称完成；未确认出片不渲染；不声称工程已渲染，只有真实 CLI 成功后才报告 MP4 完成。',
+        '- 选择代码动画时创作顺序为「文案 → 配音 → 动画」：先写定逐镜旁白，再配音，最后按旁白真实句读排画面；旁白文本已存在且无音频时默认模式先问一次要不要生成旁白，同意后用 voice 命令；用户不要就只留字幕。',
+        '- 选择 AIGC 时：先按 grill-me 协议澄清需求，再输出完整拍摄单并真正运行生成脚本；整片任务不能只生成 S01 就停止，保留完整镜号与连续性锚点，逐镜报告进度；生成可能耗时数分钟，请耐心等待脚本输出，不要中途放弃。',
+        '- 图片任务只需补上画面内容和比例，不必走多轮拷问；需要用户选择时一次只问一个，用 onestep-ask 给 3 个具体选项并标 recommended；旁白未确认不调用语音合成。',
+        '- 混合镜头时逐镜按方案执行，不得用一条链路替代被点名或已确定的另一条链路；能直接完成的任务就直接做，不要只给方案。',
+      ]
+    : mode === 'create' && creativeEngine === 'animation'
     ? [
         '- 有 动效模板库 模板 ID 时先读取模板资料，创建独立工程，再导入用户素材并写回完整 动效工程 HTML。',
         '- 换风格、换模板或用户中途改方向时，用 list_motion_templates / read_motion_template 先检索模板库再重建；选中片段时这些工具仍然可用，不要声称“没有模板检索工具”。',
@@ -622,15 +676,19 @@ export function buildRunPrompt({
     '## grill-me 创作澄清协议（普通与创作模式都可使用）',
     mode === 'chat'
       ? '普通对话仅用于澄清并交付文字，不执行协议末的生成工具。'
-      : creativeEngine === 'animation'
+      : creativeEngine === 'general'
+        ? '通用模式同样先按 grill-me 问清会改变整支片方向的前提（用途/受众、时长与画幅、风格取向、必须出现的文案与产品信息），一次只问一个，默认模式最多 2 问；由你判断走代码动画还是 AIGC 并说明理由。协议正文里的单镜生成、不支持多镜头、默认视频模型与分辨率等参数只在选择 AIGC 时适用；选择动效工程时以 动效模板库 / 可编辑动效工程 工程与多镜动画规范为准，只复用提问方法。'
+        : creativeEngine === 'animation'
         ? '动画模式同样先按 grill-me 问清会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案与产品信息），一次只问一个，默认模式最多 2 问；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻按推荐值执行。配色、缓动、镜头数、音色这类能自己决定的不问。协议正文里的单镜生成、不支持多镜头、默认视频模型与分辨率等参数属于 AIGC 分镜，动画模式不适用——动画可以多镜，以 动效模板库 / 可编辑动效工程 工程与六阶段流水线为准，只复用提问方法。'
         : '创作模式确认完整拍摄单和生成范围后再执行。',
     readVideoInterviewProtocol(rootDir) || '（协议文件缺失，按上面的工作原则执行。）',
-    ...(mode === 'create' && creativeEngine === 'animation'
+    ...(mode === 'create' && (creativeEngine === 'animation' || creativeEngine === 'general')
       ? [
           '',
-          '## 动画工程工作流',
-          '按上面的 动效模板库 / 可编辑动效工程 工作流与「动画成片规范 / 本机 CLI 动画交付闭环」执行；默认不运行 AIGC 生成脚本，只有用户本轮明确点名要 AIGC 素材时才作为补充。',
+          creativeEngine === 'general' ? '## 动画工程工作流（选择代码动画链路时执行）' : '## 动画工程工作流',
+          creativeEngine === 'general'
+            ? '若本轮选择代码动画，按上面的 动效模板库 / 可编辑动效工程 工作流与「动画成片规范 / 本机 CLI 动画交付闭环」执行；若选择 AIGC，则按生成脚本与 grill-me 流程执行，不要把两种链路混做同一结果。'
+            : '按上面的 动效模板库 / 可编辑动效工程 工作流与「动画成片规范 / 本机 CLI 动画交付闭环」执行；默认不运行 AIGC 生成脚本，只有用户本轮明确点名要 AIGC 素材时才作为补充。',
           '每镜独立工程：create → write(requiredDuration=本镜时长) → check → frames(duration=本镜时长)，把 error 级问题修到 0 后才算完成；全部通过后再输出 onestep-motion-clip 块入轨。',
           '保留可编辑工程；用户确认出片后才渲染，渲染前会跑真实帧门禁。',
         ]

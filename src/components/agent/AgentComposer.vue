@@ -795,6 +795,7 @@ const placeholderText = computed(() => {
   if (props.placeholder) return props.placeholder
   if (chatMode.isCreate) {
     if (chatMode.isAnimation) return '选择 动效模板，或描述要做的动效并附上 Logo、截图…'
+    if (chatMode.isGeneral) return '描述想做的视频、动效或画面，AI 会自行选择代码动画或 AIGC 生成…'
     return chatMode.isAuto
       ? '直接说需求，模型会自己定下镜头与节奏…'
       : '先说说你想拍什么，步帧会问清镜头与节奏…'
@@ -804,6 +805,7 @@ const placeholderText = computed(() => {
 
 const modeTip = computed(() => {
   if (chatMode.isCreate && chatMode.isAnimation) return '可编辑动效工程，不调用图片/视频生成'
+  if (chatMode.isCreate && chatMode.isGeneral) return 'AI 自行判断：代码动画或 AIGC 生成'
   if (chatMode.isCreate && chatMode.isAuto) return 'AIGC 生成结果进入时间轴'
   if (chatMode.isCreate) return '先问清需求，再进入剪辑台'
   if (chatMode.isAuto) return '模型自行补全细节，不追问'

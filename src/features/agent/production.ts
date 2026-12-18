@@ -33,10 +33,10 @@ export const AGENT_ANIMATION_GENERATION_CONCURRENCY = 2
 /** 未指定引擎时的保守默认值（旧会话或不带引擎的普通对话）。 */
 export const AGENT_GENERATION_CONCURRENCY_FALLBACK = 2
 
-/** 按创作引擎取并发上限：AIGC 模式可放行到账号级上限 5 路，动画模式最多 2 路。 */
-export function generationConcurrencyForEngine(engine?: 'animation' | 'aigc' | null): number {
+/** 按创作引擎取并发上限：AIGC 模式可放行到账号级上限 5 路，动画模式最多 2 路；通用模式未决定逐镜引擎时保守按 2 路。 */
+export function generationConcurrencyForEngine(engine?: 'animation' | 'aigc' | 'general' | null): number {
   if (engine === 'aigc') return AGENT_GENERATION_CONCURRENCY
-  if (engine === 'animation') return AGENT_ANIMATION_GENERATION_CONCURRENCY
+  if (engine === 'animation' || engine === 'general') return AGENT_ANIMATION_GENERATION_CONCURRENCY
   return AGENT_GENERATION_CONCURRENCY_FALLBACK
 }
 /** 首次失败后再自动重试 2 次；不会无限扣费，最终失败仍保留手动续跑入口。 */
@@ -144,10 +144,17 @@ export function productionPendingShots(production: AgentProduction): AgentStoryb
   return pending
 }
 
+function storyboardEngineLabel(engine?: 'animation' | 'aigc' | 'general' | null): string {
+  if (engine === 'animation') return '代码动画/动效工程'
+  if (engine === 'general') return '通用模式（逐镜由 AI 判断）'
+  return 'AIGC'
+}
+
 export function describeStoryboardPlan(plan?: AgentStoryboardPlan): string {
   if (!plan) return ''
   const shots = plan.shots.map((shot) => `${shot.id}${shot.engine && shot.engine !== plan.engine ? ` [${shot.engine === 'animation' ? '动画' : 'AIGC'}]` : ''} ${shot.duration}s · 参考${shot.referenceStatus === 'ready' ? '已就绪' : shot.referenceStatus === 'running' ? '生成中' : shot.referenceStatus === 'failed' ? '失败' : '待重做'}${shot.referenceName ? ` · ${shot.referenceName}` : ''}\n${shot.prompt}`).join('\n')
-  return `片名：${plan.title}\nAIGC 视频模型：${resolveAgentVideoModel(plan.videoModel).label}\n状态：${plan.status === 'draft' ? '等待用户确认，禁止生成正式视频或创建动效工程' : '用户已确认'}\n完整需求：${plan.brief}\n连续性锚点：${plan.continuity}\n原始分镜：${plan.storyboardText || '见下方逐镜内容'}\n逐镜草案：\n${shots}`
+  const mixed = plan.shots.some((shot) => (shot.engine || plan.engine) !== plan.shots[0]?.engine)
+  return `片名：${plan.title}\n默认引擎：${storyboardEngineLabel(plan.engine)}${mixed ? '（混合分镜：逐镜引擎见下方标记）' : ''}\nAIGC 视频模型：${resolveAgentVideoModel(plan.videoModel).label}\n状态：${plan.status === 'draft' ? '等待用户确认，禁止生成正式视频或创建动效工程' : '用户已确认'}\n完整需求：${plan.brief}\n连续性锚点：${plan.continuity}\n原始分镜：${plan.storyboardText || '见下方逐镜内容'}\n逐镜草案：\n${shots}`
 }
 
 /** 每轮系统提示词都带完整制作单，即使历史消息被窗口截断也不会只剩 S1。 */
@@ -156,7 +163,9 @@ export function describeProduction(production?: AgentProduction): string {
   const shots = production.shots.map((shot) =>
     `${shot.id} [${shot.status}]${shot.engine ? ` · ${shot.engine === 'animation' ? '动画' : 'AIGC'}` : ''} ${shot.duration}s${shot.attempt ? ` · 第${shot.attempt}次尝试` : ''}${shot.error ? ` · ${shot.error}` : ''}${shot.narration ? `\n旁白：${shot.narration}` : ''}\n${shot.prompt}`,
   ).join('\n')
+  const mixed = production.shots.some((shot) => shot.engine && shot.engine !== production.shots[0]?.engine)
   return `片名：${production.title}
+执行引擎：${storyboardEngineLabel(production.engine)}${mixed ? '（混合分镜：逐镜引擎见下方）' : ''}
 AIGC 视频模型：${resolveAgentVideoModel(production.videoModel).label}
 状态：${production.status}；生成方式：${production.delivery}；并发上限：${generationConcurrencyForEngine(production.engine)}；批次大小：${production.batchSize}
 入轨顺序：${production.shots.map((shot) => shot.id).join(' → ')}（按故事顺序，不按完成先后）

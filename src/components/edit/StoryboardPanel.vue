@@ -198,8 +198,10 @@ const shots = computed<StoryboardPanelShot[]>(() => {
 })
 const videoModel = computed(() => resolveAgentVideoModel(props.storyboard?.videoModel))
 const totalDuration = computed(() => shots.value.reduce((sum, shot) => sum + shot.duration, 0))
-const shotEngine = (shot: AgentStoryboardDraftShot): CreativeEngineMode =>
-  shot.engine || props.storyboard?.engine || 'aigc'
+const shotEngine = (shot: AgentStoryboardDraftShot): 'animation' | 'aigc' =>
+  shot.engine ||
+  props.storyboard?.engine ||
+  (props.engine === 'animation' ? 'animation' : 'aigc')
 const shotEngineLabel = (shot: AgentStoryboardDraftShot) =>
   shotEngine(shot) === 'animation' ? '动画' : 'AIGC'
 const shotMix = computed(() => {

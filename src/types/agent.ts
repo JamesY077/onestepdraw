@@ -421,7 +421,7 @@ export interface AgentConversation {
   mode?: AgentConversationMode
   automation?: AgentAutomationMode
   /** 创作对话实际使用的引擎；普通对话忽略，旧会话缺省为 aigc。 */
-  creativeEngine?: 'animation' | 'aigc'
+  creativeEngine?: 'animation' | 'aigc' | 'general'
   /** 两种引擎共用的分镜草案；确认前不会生成素材或搭建动效工程。 */
   storyboard?: AgentStoryboardPlan
   /** 最近一次生成的旁白；用于自动入轨和流水线漏传 audio 时兜底。 */

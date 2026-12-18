@@ -67,8 +67,8 @@ export interface LocalAgentStreamOptions {
   mode?: 'chat' | 'create'
   /** default = 分轮提问，auto = 模型自行决策。 */
   automation?: 'default' | 'auto'
-  /** 创作引擎：动画禁用付费生成；AIGC 保持原图片/视频路线。 */
-  creativeEngine?: 'animation' | 'aigc'
+  /** 创作引擎：动画禁用付费生成；AIGC 保持原图片/视频路线；通用由 AI 自行判断。 */
+  creativeEngine?: 'animation' | 'aigc' | 'general'
   /** 当前剪辑项目摘要，让 Agent 能做时间轴操作。 */
   projectSummary?: string
   /** Skill 专区启用的 Skill 正文，会注入本机 Agent 的提示词。 */

@@ -34,7 +34,11 @@
         compact
         @update:model-value="changeCreativeEngine"
       />
-      <span>{{ activeCreativeEngine === 'animation' ? '动效引擎 动效工程' : '图片 / 视频生成' }}</span>
+      <span>{{ activeCreativeEngine === 'animation'
+        ? '动效引擎 动效工程'
+        : activeCreativeEngine === 'general'
+          ? 'AI 自行判断动画 / AIGC'
+          : '图片 / 视频生成' }}</span>
     </div>
 
     <div ref="scrollRef" class="sc-scroll">

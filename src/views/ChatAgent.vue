@@ -189,7 +189,11 @@
           </p>
           <p v-else-if="chatMode.isCreate" class="composer-mode-note">
             <i class="note-dot" aria-hidden="true" />
-            {{ chatMode.isAnimation ? '动画模式 · 动效工程会自动进入剪辑项目' : 'AIGC 模式 · 生成结果会自动进入剪辑项目' }}
+            {{ chatMode.isAnimation
+              ? '动画模式 · 动效工程会自动进入剪辑项目'
+              : chatMode.isGeneral
+                ? '通用模式 · AI 自行判断代码动画或 AIGC，结果会自动进入剪辑项目'
+                : 'AIGC 模式 · 生成结果会自动进入剪辑项目' }}
           </p>
           <AgentComposer
             ref="composerRef"
@@ -612,8 +616,13 @@ watch(
   ([_id, mode, automation, creativeEngine]) => {
     if (mode === 'create' || mode === 'chat') chatMode.setConversation(mode)
     if (automation === 'auto' || automation === 'default') chatMode.setAutomation(automation)
-    if (creativeEngine === 'animation' || creativeEngine === 'aigc') chatMode.setCreativeEngine(creativeEngine)
-    else if (mode === 'create') chatMode.setCreativeEngine('aigc')
+    if (
+      creativeEngine === 'animation' ||
+      creativeEngine === 'general' ||
+      creativeEngine === 'aigc'
+    ) {
+      chatMode.setCreativeEngine(creativeEngine)
+    } else if (mode === 'create') chatMode.setCreativeEngine('aigc')
   },
   { immediate: true },
 )
