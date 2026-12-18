@@ -7,6 +7,11 @@ import {
   type MediaType,
 } from '@/types/model'
 import { isRetiredImageModel } from '@/models/image'
+import {
+  AGENT_VIDEO_MODEL,
+  normalizeAgentVideoModelId,
+  setPreferredAgentVideoModel,
+} from '@/features/agent/videoModel'
 
 /** 配音页「翻译」默认使用的文本模型。 */
 export const DEFAULT_TRANSLATION_MODEL = 'DeepSeek-V4.1-Flash-1017'
@@ -67,11 +72,13 @@ export const useSettingsStore = defineStore('settings', () => {
   const promptPolishSystemPrompt = ref('')
   const textSystemPrompt = ref('')
   const translationModel = ref(DEFAULT_TRANSLATION_MODEL)
+  // 对话模式 AIGC 视频模型默认值：默认 HappyWan，可在设置页切换。
+  const agentVideoModel = ref(AGENT_VIDEO_MODEL)
 
   function loadFromStorage() {
     const saved = localStorage.getItem('settings')
-    if (saved) {
-      const settings = JSON.parse(saved)
+    const settings = saved ? JSON.parse(saved) : null
+    if (settings) {
       mediaType.value = settings.mediaType || 'image'
       // 旧版本会把已下线的图片模型写死在这里，必须迁移到当前默认模型。
       selectedModel.value = isRetiredImageModel(settings.selectedModel)
@@ -95,6 +102,13 @@ export const useSettingsStore = defineStore('settings', () => {
       textSystemPrompt.value = settings.textSystemPrompt || ''
       translationModel.value = settings.translationModel || DEFAULT_TRANSLATION_MODEL
     }
+    // 即使没有旧设置或字段缺失，也要恢复默认偏好模型，避免会话间残留。
+    const resolvedAgentVideoModel = normalizeAgentVideoModelId(
+      settings?.agentVideoModel,
+      AGENT_VIDEO_MODEL,
+    )
+    agentVideoModel.value = resolvedAgentVideoModel
+    setPreferredAgentVideoModel(resolvedAgentVideoModel)
   }
 
   function saveToStorage() {
@@ -113,8 +127,25 @@ export const useSettingsStore = defineStore('settings', () => {
         promptPolishSystemPrompt: promptPolishSystemPrompt.value,
         textSystemPrompt: textSystemPrompt.value,
         translationModel: translationModel.value,
+        agentVideoModel: agentVideoModel.value,
       })
     )
+  }
+
+  /** 设置页切换对话默认视频模型：立即生效、持久化，并同步给本机 CLI / 外部 Agent。 */
+  function setAgentVideoModel(nextModel: string) {
+    agentVideoModel.value = setPreferredAgentVideoModel(nextModel)
+    saveToStorage()
+    void syncAgentVideoModelToServer(agentVideoModel.value)
+  }
+
+  function syncAgentVideoModelToServer(model = agentVideoModel.value) {
+    if (typeof fetch !== 'function') return Promise.resolve()
+    return fetch('/local/agent-settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentVideoModel: model }),
+    }).catch(() => undefined)
   }
 
   function setMediaType(nextType: MediaType) {
@@ -150,8 +181,11 @@ export const useSettingsStore = defineStore('settings', () => {
     promptPolishSystemPrompt,
     textSystemPrompt,
     translationModel,
+    agentVideoModel,
     loadFromStorage,
     saveToStorage,
+    setAgentVideoModel,
+    syncAgentVideoModelToServer,
     setMediaType,
     resetSeedanceVideoModelForNewSession,
   }

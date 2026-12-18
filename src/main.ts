@@ -5,6 +5,7 @@ import router from './router'
 import { enforceApiSessionGuard } from './utils/sessionGuard'
 import { publishMotionTemplateCatalog } from './api/motion'
 import { usePipelineStore } from './stores/pipelineStore'
+import { useSettingsStore } from './stores/settingsStore'
 import '@fontsource-variable/inter'
 import '@fontsource/instrument-serif/latin-400.css'
 import '@fontsource/instrument-serif/latin-400-italic.css'
@@ -23,6 +24,10 @@ app.use(router)
 const pipelineStore = usePipelineStore(pinia)
 pipelineStore.loadFromStorage()
 void pipelineStore.syncToServer()
+// 对话默认视频模型：先恢复本机设置，再同步给本机 CLI / 外部 Agent 入口。
+const settingsStore = useSettingsStore(pinia)
+settingsStore.loadFromStorage()
+void settingsStore.syncAgentVideoModelToServer()
 enforceApiSessionGuard()
 app.mount('#app')
 

@@ -12,6 +12,11 @@ import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { creationFlowPrompt, normalizeCreationFlowStages, readCreationFlow } from './creationFlow.mjs'
+import {
+  AGENT_VIDEO_MODEL_IDS,
+  agentVideoModelCapability,
+  describeAgentVideoModel,
+} from './agentSettings.mjs'
 import { aestheticBrief } from '../../pipeline/core/aesthetic.mjs'
 import { ANIMATION_PIPELINE_SOP, MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_SHOT_BRIEF_REQUIREMENTS, MOTION_STANDARD_ID } from '../../pipeline/core/motion-standard.mjs'
 
@@ -350,9 +355,13 @@ export function buildRunPrompt({
   skills = '',
   pipelineStages = null,
   creationFlow = null,
+  agentVideoModel = null,
   knowledge = null,
 }) {
   const activeSkills = typeof skills === 'string' ? skills.trim().slice(0, 20000) : ''
+  const videoModelCapability = agentVideoModelCapability(agentVideoModel)
+  const videoModelPromptLine = `视频模型：默认 ${describeAgentVideoModel(videoModelCapability.model)}（来自设置页「视频模型」，ONESTEP_VIDEO_MODEL 已同步为 ${videoModelCapability.model}）。用户明确指定其他模型时用 --model 覆盖（可选 ${AGENT_VIDEO_MODEL_IDS.filter((id) => id !== videoModelCapability.model).join(' / ')}）；未指定模型时不要主动切换。`
+  const videoModelCliLine = `- 生成视频（默认 ${videoModelCapability.model}）：node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --resolution ${videoModelCapability.defaultResolution} --duration ${videoModelCapability.defaultDuration}${videoModelCapability.provider === 'happywan' ? '；HappyWan 系列可选 --model HappyWan-Prime、--ratio adaptive / 4:3 / 3:4 / 21:9、--resolution 1080P / 720P / 480P、--duration 2-45（或 -1 跟随原视频）、--audio true|false，参考素材用 --first_frame / --last_frame（与参考素材互斥）或 --reference_image / --reference_video / --reference_audio，视频编辑用 --reference_task_type edit（固定 adaptive、-1），视频延长用 --reference_task_type extend + --reference_video（仅视频素材）' : '；可用 --model HappyWan / HappyWan-Prime 切换（1080P / 720P / 480P，2–45 秒，支持编辑与延长）'}。`
   // 本机 CLI Agent 与内置 Agent / 外部 Agent 共用设置页创作流程：始终注入完整 9 环，
   // 不能因为使用外部 CLI 就把它降级成普通「已启用 Skill」。
   let resolvedFlow = creationFlow && Array.isArray(creationFlow.stages) ? creationFlow : null
@@ -512,7 +521,9 @@ export function buildRunPrompt({
         '动画能力：使用本机 动效工程与 CLI；旁白语音合成可用。',
         '默认不要把 Logo 复刻或代码动画改写成 Seedream/MiniMax 生成；只有用户本轮明确要求 AIGC 出图/生成视频时（包括选中动效片段后明确说「用 AIGC 模式生成」），才运行下面的生成脚本并在回复里说明这是按用户要求生成的 AIGC 成片；生成后按原时间点原位替换该片段，不能只改动画工程。',
         '旁白已获用户同意时：node scripts/onestep-generate.mjs voice --text "旁白全文" --tone narration（可选 commercial / gentle / bright / news），输出里的 Audio Path 作为 run_animation_pipeline 的 audio；逐镜旁白用 shotNarration 传入，流水线按真实句读重排镜头。',
-        '- 用户明确要求 AIGC 素材时可直接运行：node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9 或 node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --resolution 768P --duration 5（用户指定 HappyWan / HappyWan-Prime 时加 --model HappyWan|HappyWan-Prime，可用 --reference_image / --reference_video / --reference_task_type edit|extend）；生成的 /generated 链接会进入时间轴。',
+        '- 用户明确要求 AIGC 素材时可直接运行：node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9，生成的 /generated 链接会进入时间轴。',
+        videoModelCliLine,
+        '- 视频参考素材可用 --reference_image / --reference_video / --reference_task_type edit|extend（按所选模型能力）；生成的 /generated 链接会进入时间轴。',
         '动效工程走本地服务；上传资产必须复制进工程 assets/ 后再引用：',
         ...motionRuntimeLines,
       ]
@@ -521,10 +532,9 @@ export function buildRunPrompt({
         '生成能力（已注入 STEPFRAME_API_KEY 与 STEPFRAME_BASE_URL 环境变量，直接运行即可）：',
         '默认用图片/视频生成完成任务；用户本轮明确要求动效工程、模板复刻或代码动画时，直接用本机 /local/motion/* 服务创建、读取、写入与渲染 动效模板库 / 可编辑动效工程 工程，不要声称只能切换动画模式。只点名某个镜号用动画时，只把该镜交给动画链路，其余镜头保持 AIGC 生成。选中动效工程/代码动画片段且用户本轮明确要求 AIGC（包括写在片段修改意见里）时，直接运行视频生成脚本重新生成并原位替换，不得只改动画工程源码或回复没有视频生成通道。',
         '- 生成图片：node scripts/onestep-generate.mjs image --prompt "画面描述" --ratio 16:9',
-        '- 生成视频（默认 MiniMax-H3）：node scripts/onestep-generate.mjs video --prompt "镜头描述" --ratio 16:9 --resolution 768P --duration 5',
-        '- 生成 HappyWan / HappyWan-Prime 视频：node scripts/onestep-generate.mjs video --model HappyWan --prompt "镜头描述" --ratio 16:9 --resolution 1080P --duration 5；可选 --model HappyWan-Prime、--ratio adaptive / 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9、--resolution 1080P / 720P / 480P、--duration 2-45（或 -1 跟随原视频）、--audio true|false；参考素材用 --first_frame / --last_frame（与参考素材互斥）或 --reference_image / --reference_video / --reference_audio；视频编辑用 --reference_task_type edit（固定 adaptive、-1，可配 --reference_video + --reference_image），视频延长用 --reference_task_type extend + --reference_video（仅视频素材）。',
+        videoModelCliLine,
         '图片可选比例：21:9 / 16:9 / 3:2 / 4:3 / 1:1 / 3:4 / 2:3 / 9:16，默认 16:9。',
-        '视频模型：默认 MiniMax-H3（768P / 2K，4–15 秒，默认 768P / 5 秒）；用户明确指定时可切到 HappyWan / HappyWan-Prime（1080P / 720P / 480P，2–45 秒或 -1，默认 1080P / 5 秒，支持编辑与延长视频）。未指定模型时不要主动切换。',
+        videoModelPromptLine,
         '脚本会把结果保存到 generated/，并输出 /generated/... 链接；请在最终回复里用 Markdown 图片或视频链接展示结果。',
         '账号最多同时运行4个生成任务。多镜头完整成片必须保留所有镜号，最多4路并发逐镜执行；失败镜头要重试，全部完成前不得声称整片完成。',
         '本机 CLI 没有 generate_storyboard 工具；按完整分镜逐镜运行上述脚本，并在回复中记录每镜成功/失败与剩余镜号。',
@@ -613,7 +623,7 @@ export function buildRunPrompt({
     mode === 'chat'
       ? '普通对话仅用于澄清并交付文字，不执行协议末的生成工具。'
       : creativeEngine === 'animation'
-        ? '动画模式同样先按 grill-me 问清会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案与产品信息），一次只问一个，默认模式最多 2 问；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻按推荐值执行。配色、缓动、镜头数、音色这类能自己决定的不问。协议正文里的单镜生成、不支持多镜头、模型固定 MiniMax、768P 等参数属于 AIGC 分镜，动画模式不适用——动画可以多镜，以 动效模板库 / 可编辑动效工程 工程与六阶段流水线为准，只复用提问方法。'
+        ? '动画模式同样先按 grill-me 问清会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案与产品信息），一次只问一个，默认模式最多 2 问；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻按推荐值执行。配色、缓动、镜头数、音色这类能自己决定的不问。协议正文里的单镜生成、不支持多镜头、默认视频模型与分辨率等参数属于 AIGC 分镜，动画模式不适用——动画可以多镜，以 动效模板库 / 可编辑动效工程 工程与六阶段流水线为准，只复用提问方法。'
         : '创作模式确认完整拍摄单和生成范围后再执行。',
     readVideoInterviewProtocol(rootDir) || '（协议文件缺失，按上面的工作原则执行。）',
     ...(mode === 'create' && creativeEngine === 'animation'
@@ -862,6 +872,7 @@ export function runAgent({
   rootDir,
   baseUrl,
   model,
+  agentVideoModel,
   apiKey,
   apiBaseUrl,
   allowGeneration = true,
@@ -877,6 +888,7 @@ export function runAgent({
     ONESTEP_ROOT: rootDir,
     ONESTEP_BASE_URL: baseUrl,
     ONESTEP_ALLOW_GENERATION: allowGeneration ? '1' : '0',
+    ONESTEP_VIDEO_MODEL: agentVideoModelCapability(agentVideoModel).model,
   }
   // DSH 聊天仍需要模型凭据，但普通模式不暴露生成脚本约定的 STEPFRAME_API_KEY。
   if (apiKey) env.ONESTEP_CHAT_API_KEY = apiKey

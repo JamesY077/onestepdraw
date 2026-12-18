@@ -6,6 +6,11 @@ import grillMeVideoSkill from '../../../skills/grill-me/SKILL.md?raw'
 import videoScriptSkill from '../../../skills/video-script/SKILL.md?raw'
 import { ANIMATION_PIPELINE_SOP, MOTION_CRAFT_CONTRACT, MOTION_CRAFT_SELF_CHECK, MOTION_SHOT_BRIEF_REQUIREMENTS } from './motionCraft'
 import type { ConversationMode, AutomationMode, CreativeEngineMode } from '@/stores/chatModeStore'
+import {
+  AGENT_VIDEO_MODEL_IDS,
+  describeAgentVideoModelCapability,
+  resolveAgentVideoModel,
+} from './videoModel'
 
 /** Skill 文件带 YAML frontmatter，注入提示词时只取正文。 */
 function stripSkillFrontmatter(text: string): string {
@@ -226,6 +231,8 @@ ${body}`
 }
 
 function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngineMode): string {
+  const preferredVideoModel = resolveAgentVideoModel(undefined)
+  const otherVideoModels = AGENT_VIDEO_MODEL_IDS.filter((id) => id !== preferredVideoModel.model)
   if (mode === 'chat') {
     return `## 普通对话的原生工具
 - update_plan：仅复杂的多阶段文字任务使用；简单聊天、文案或建议不要制造计划。
@@ -263,7 +270,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
   return `## 原生工具与多步执行
 当前请求提供 Function Calling 工具时，直接调用工具，不要再用 Markdown 模拟调用：
 - generate_image：图片生成；prompt 必须是经过需求分析后整理的完整画面提示词。修改选中片段时传 target_clip_id（选中视频时只生成中间参考图、不替换原片段）。
-- generate_video：修改选中视频/动效片段时传 target_clip_id，宿主等待完成后原位替换并保留原时长；如果用户要求先生成图片再生成视频，先调用 generate_image，再在下一步调用 generate_video 并传 reference_generation_id=上一步返回的 generationId；直接重做视频则不要传 reference_generation_id。新视频任务（无 target_clip_id）仍须先 prepare_storyboard，不要直接 generate_video。model 缺省为 MiniMax-H3，用户指定 HappyWan / HappyWan-Prime 时传 model：MiniMax-H3 支持 768P | 1080P | 2K、4-15 秒；HappyWan / HappyWan-Prime 支持 1080P | 720P | 480P、2-45 秒，画幅支持 16:9 | 9:16 | 1:1 | 4:3 | 3:4 | 21:9 | adaptive（默认 16:9）。
+- generate_video：修改选中视频/动效片段时传 target_clip_id，宿主等待完成后原位替换并保留原时长；如果用户要求先生成图片再生成视频，先调用 generate_image，再在下一步调用 generate_video 并传 reference_generation_id=上一步返回的 generationId；直接重做视频则不要传 reference_generation_id。新视频任务（无 target_clip_id）仍须先 prepare_storyboard，不要直接 generate_video。model 缺省为 ${preferredVideoModel.model}（设置页当前默认；${describeAgentVideoModelCapability(preferredVideoModel)}），用户明确指定时可传 ${otherVideoModels.join(' / ')}。
 - prepare_storyboard：所有新视频任务（包括单镜）先制作完整分镜脚本，一次提交全部镜号、完整 brief、continuity 和逐镜 prompt。宿主会优先复用用户图片/视频，否则用图片模型逐镜生成参考图；用户可逐卡编辑和单镜 AI 重做，只有总确认后才启动正式视频（完全模式由宿主自动确认）。
 - generate_storyboard：旧协议兼容入口，同样只制作分镜草案，不会直接启动生成。
 - read_project：读取最新项目与时间轴，项目状态可能已变化时先读再改。
@@ -276,7 +283,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 当前是 AIGC 模式，默认用图片/视频生成完成任务。用户本轮明确要求动效工程、模板复刻或代码动画时，直接调用 list_motion_templates / read_motion_template / create_motion_project 等 动效模板 / 可编辑工程 工具，不要要求用户先切换动画模式；没有明确要求时不要主动新建工程。用户只点名某个镜号用动画（如「S06 用动画模式生成」）时，只把该镜交给动画链路，其余镜头保持 AIGC 生成；不能用 generate_video 替代被点名的动画镜头。
 - 选中时间轴片段时必须遵守模式边界：AIGC 模式只能修改图片、视频、音频等 AIGC 片段，不能混选或修改动效工程/代码动画片段；如果在 AIGC 模式下选中了动效工程/代码动画但没有明确要求用 AIGC 重新生成，提醒用户切换到「动画模式」修改源码。若用户在当前 AIGC 模式下明确要求把选中的动画片段改用 AIGC 视频模型重新生成，走 AIGC 视频模型并原位替换该片段、断开旧工程绑定；同一轮仍禁止混选两类片段。
 
-默认模型：图片使用 MiniMax H3 Image；视频默认使用 MiniMax H3，用户明确指定时可用 HappyWan 或 HappyWan-Prime（更高画质/更长镜头，支持视频编辑与延长；启动后不要主动切换）。Seedream 5.0 Lite 在当前账号已下线，不要主动切回去。用户指定其他模型时，说明当前只支持图片 MiniMax H3 Image 与视频 MiniMax H3 / HappyWan / HappyWan-Prime。
+默认模型：图片使用 MiniMax H3 Image；视频默认使用 ${preferredVideoModel.model}（来自设置页「视频模型」，${describeAgentVideoModelCapability(preferredVideoModel)}），用户明确指定时可用 ${otherVideoModels.join(' / ')}（启动后不要主动切换）。Seedream 5.0 Lite 在当前账号已下线，不要主动切回去。用户指定其他模型时，说明当前只支持图片 MiniMax H3 Image 与视频 ${AGENT_VIDEO_MODEL_IDS.join(' / ')}。
 图片/视频工具是异步任务：返回 started 只表示本地后台任务已启动，不代表上游已受理或素材已生成；最终结果由卡片展示。但带 target_clip_id 的选中片段修改会等待生成完成并直接返回 succeeded / imageUrl / videoUrl / replacementStatus，必须等图片成功拿到 generationId 后再发起下一步视频生成。收到工具结果后继续完成剩余必要步骤，最后简短说明已启动或已修改什么，不要编造媒体 URL、进度或完成状态。
 - 用户明确指定某镜用动画工程时不要调用 generate_video 替代；可用 prepare_storyboard 让宿主按该镜动画引擎准备代码参考图并逐镜执行。
 - 批量生成 2 个以上素材时，按故事发展顺序逐个调用，并在「scene_id」写入 S01、S02…；生成完成后宿主会按镜号自动排好入轨，并把「入轨顺序」写进执行计划与制作单，不要按完成先后或工具返回顺序描述成片顺序。
@@ -295,7 +302,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 \`\`\`
 视频示例：
 \`\`\`onestep-tool
-{"tool":"generate_video","args":{"prompt":"……","aspect_ratio":"16:9","resolution":"768P","duration":5}}
+{"tool":"generate_video","args":{"prompt":"……","aspect_ratio":"${preferredVideoModel.defaultAspect}","resolution":"${preferredVideoModel.defaultResolution}","duration":${preferredVideoModel.defaultDuration}}}
 \`\`\``
 }
 
@@ -383,7 +390,7 @@ ${storyboard}
 ${mode === 'create' && creativeEngine === 'animation' ? '## 动画工程交付\n保留 动效模板库 参数、源码、字幕、关键帧与版本能力；只有物化导出快照，原工程始终保持可编辑。\n\n' : ''}## grill-me 创作澄清协议（普通与创作模式都可使用）
 ${mode === 'create'
   ? creativeEngine === 'animation'
-    ? '动画模式同样先按 grill-me 澄清会改变整支片方向的前提：用途/受众、成片时长与画幅、风格或模板取向、必须出现的文案与产品信息。一次只问一个，每问 3 个具体选项并标推荐项；默认模式最多 2 问，问完必须直接出完整分镜；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻停止追问并按推荐值执行。配色、缓动、镜头数、音色这类能自己决定的不要问。\n注意：协议正文里的平台参数（单镜生成、不支持多镜头、模型固定 MiniMax、768P 等）属于 AIGC 分镜，动画模式不适用——动画可以多镜，走 动效模板 / 可编辑工程 工程与六阶段流水线；只复用「问什么、怎么问、什么时候停」这套方法。'
+    ? '动画模式同样先按 grill-me 澄清会改变整支片方向的前提：用途/受众、成片时长与画幅、风格或模板取向、必须出现的文案与产品信息。一次只问一个，每问 3 个具体选项并标推荐项；默认模式最多 2 问，问完必须直接出完整分镜；用户说「直接做 / 按推荐 / 你决定 / 别问了」就立刻停止追问并按推荐值执行。配色、缓动、镜头数、音色这类能自己决定的不要问。\n注意：协议正文里的平台参数（单镜生成、不支持多镜头、默认视频模型与分辨率等）属于 AIGC 分镜，动画模式不适用——动画可以多镜，走 动效模板 / 可编辑工程 工程与六阶段流水线；只复用「问什么、怎么问、什么时候停」这套方法。'
     : '用户常常只有一句话的想法。先用少量、精准的提问把它变成可执行的整片方案，再按确认的生成范围执行。创作模式要比普通模式更重视叙事因果、角色/产品一致性、镜头承接和最终交付。'
   : '普通对话也可以用一次一个问题帮用户理清创意、脚本、文案和提示词；只交付文字拍摄单，不输出任何生成工具。实际生成仍需 suggest_create_mode 由用户确认切换。'}
 协议如下：

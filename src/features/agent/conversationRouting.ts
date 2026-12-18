@@ -11,9 +11,13 @@ import type { UploadedFile } from '@/types/chat'
 import {
   AGENT_IMAGE_MODEL,
   AGENT_IMAGE_MODEL_LABEL,
-  AGENT_VIDEO_MODEL,
-  AGENT_VIDEO_MODEL_LABEL,
 } from '@/features/agent/tools'
+import {
+  agentVideoDurationForClip,
+  normalizeAgentVideoAspectRatio,
+  projectResolutionForAgentVideoModel,
+  resolveAgentVideoModel,
+} from '@/features/agent/videoModel'
 import { mediaReferenceForClip, routeSelectedClips, type SelectedClipRoute } from '@/features/agent/clipRevision'
 
 /** 所有对话入口共用的首轮判断；选中片段优先于上传附件。 */
@@ -64,17 +68,18 @@ export function createAttachmentMediaGeneration(
     throw new Error('只有可读取的图片和视频附件可以直接进入多模态素材编辑。')
   }
   const image = attachment.kind === 'image'
+  const videoModel = resolveAgentVideoModel(undefined)
   return {
     id: `gen_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     kind: attachment.kind,
     intent: 'edit',
     status: 'running',
     prompt,
-    model: image ? AGENT_IMAGE_MODEL : AGENT_VIDEO_MODEL,
-    modelLabel: image ? AGENT_IMAGE_MODEL_LABEL : AGENT_VIDEO_MODEL_LABEL,
-    aspectRatio: target.aspectRatio,
-    resolution: image ? undefined : target.resolution === '4K' ? '2K' : target.resolution,
-    duration: image ? undefined : Math.min(15, Math.max(4, Math.round(attachment.duration || 5))),
+    model: image ? AGENT_IMAGE_MODEL : videoModel.model,
+    modelLabel: image ? AGENT_IMAGE_MODEL_LABEL : videoModel.label,
+    aspectRatio: image ? target.aspectRatio : normalizeAgentVideoAspectRatio(target.aspectRatio, videoModel),
+    resolution: image ? undefined : projectResolutionForAgentVideoModel(target.resolution, videoModel),
+    duration: image ? undefined : agentVideoDurationForClip(attachment.duration, videoModel),
     targetClipName: attachment.name,
     targetSourceUrl: attachment.url,
     createdAt: Date.now(),

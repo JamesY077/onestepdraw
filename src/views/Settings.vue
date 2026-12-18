@@ -283,6 +283,63 @@
             </ul>
           </section>
 
+          <!-- 对话视频模型 -->
+          <section id="video-model" class="panel">
+            <div class="panel-head">
+              <h2>视频模型</h2>
+              <p>
+                选择对话模式 AIGC 视频生成默认使用的模型。内置 Agent、本机 CLI Agent 与外部网关 / CLI / MCP
+                缺省都会遵循这里的选择；单次生成仍可显式指定其他模型。
+              </p>
+            </div>
+
+            <div class="video-model-options" role="radiogroup" aria-label="对话默认视频模型">
+              <button
+                v-for="option in agentVideoModelOptions"
+                :key="option.model"
+                type="button"
+                role="radio"
+                :aria-checked="settingsStore.agentVideoModel === option.model"
+                :class="['video-model-option', { active: settingsStore.agentVideoModel === option.model }]"
+                @click="selectAgentVideoModel(option.model)"
+              >
+                <span class="video-model-option__radio" aria-hidden="true" />
+                <span class="video-model-option__copy">
+                  <strong>{{ option.label }}</strong>
+                  <small>
+                    {{ option.resolutions.join(' / ') }} · {{ option.minDuration }}–{{ option.maxDuration }} 秒 ·
+                    {{ option.aspectRatios.join(' / ') }}
+                  </small>
+                </span>
+                <span v-if="settingsStore.agentVideoModel === option.model" class="video-model-option__tag">默认</span>
+              </button>
+            </div>
+
+            <div class="detail-list">
+              <div class="detail-row">
+                <span class="detail-label">当前默认</span>
+                <span class="detail-value mono">{{ currentAgentVideoModelCapability.label }}</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">默认画质 / 时长</span>
+                <span class="detail-value">
+                  {{ currentAgentVideoModelCapability.defaultResolution }} ·
+                  {{ currentAgentVideoModelCapability.defaultDuration }} 秒
+                </span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">脚本环境变量</span>
+                <span class="detail-value mono">ONESTEP_VIDEO_MODEL={{ currentAgentVideoModelCapability.model }}</span>
+              </div>
+            </div>
+
+            <p class="field-hint">
+              切换后立即生效并保存到本机，同时同步给本机 CLI Agent、外部网关与 CLI / MCP。单次生成可用
+              <code>--model</code> 显式指定其他模型覆盖默认值。
+            </p>
+            <p v-if="videoModelStatus" class="notice success">{{ videoModelStatus }}</p>
+          </section>
+
           <!-- 创作流程 -->
           <section id="pipeline" class="panel pipeline-panel">
             <div class="panel-head">
@@ -626,6 +683,10 @@ import { testConnectionWithDetail } from '@/api/stepframe'
 import { getErrorEntriesByCategory } from '@/features/errors/codes'
 import { normalizeApiKeyInput } from '@/features/auth/access'
 import BetaBadge from '@/components/common/BetaBadge.vue'
+import {
+  AGENT_VIDEO_MODEL_CAPABILITIES,
+  AGENT_VIDEO_MODEL_OPTIONS,
+} from '@/features/agent/videoModel'
 
 const router = useRouter()
 const apiStore = useApiStore()
@@ -636,6 +697,25 @@ const pipelineStore = usePipelineStore()
 const localAgentStore = useLocalAgentStore()
 const defaultQualitySkills = DEFAULT_QUALITY_SKILLS
 const pipelineStages = PIPELINE_STAGES
+
+const agentVideoModelOptions = AGENT_VIDEO_MODEL_OPTIONS
+  .map((id) => AGENT_VIDEO_MODEL_CAPABILITIES[id])
+  .filter(Boolean)
+const videoModelStatus = ref('')
+let videoModelStatusTimer: ReturnType<typeof setTimeout> | null = null
+const currentAgentVideoModelCapability = computed(
+  () => AGENT_VIDEO_MODEL_CAPABILITIES[settingsStore.agentVideoModel] ||
+    AGENT_VIDEO_MODEL_CAPABILITIES.HappyWan,
+)
+
+function selectAgentVideoModel(model: string) {
+  settingsStore.setAgentVideoModel(model)
+  videoModelStatus.value = `已切换为 ${currentAgentVideoModelCapability.value.label}，后续对话生成默认使用该模型。`
+  if (videoModelStatusTimer) clearTimeout(videoModelStatusTimer)
+  videoModelStatusTimer = setTimeout(() => {
+    videoModelStatus.value = ''
+  }, 2600)
+}
 
 /** 下拉框按来源分组：平台官方 / Skill 专区 / 已启用 Skill。 */
 function pipelineGroups(stageId: string) {
@@ -772,6 +852,7 @@ const navGroups = [
   {
     label: '图像视频创作',
     items: [
+      { id: 'video-model', label: '视频模型' },
       { id: 'pipeline', label: '创作流程' },
       { id: 'creation', label: '创作偏好' },
       { id: 'skills', label: '默认 Skill' },
@@ -836,12 +917,16 @@ onMounted(() => {
   if (window.location.hash === '#agents') {
     window.setTimeout(() => scrollToSection('agents'), 120)
   }
+  if (window.location.hash === '#video-model') {
+    window.setTimeout(() => scrollToSection('video-model'), 120)
+  }
 })
 
 onUnmounted(() => {
   observer?.disconnect()
   observer = null
   if (pipelineRefreshTimer) clearTimeout(pipelineRefreshTimer)
+  if (videoModelStatusTimer) clearTimeout(videoModelStatusTimer)
 })
 
 /* ---------------------------------- 账号操作 ---------------------------------- */
@@ -1148,6 +1233,72 @@ function resetTranslationModel() {
 }
 
 /* ---------------------------------- 面板 ---------------------------------- */
+
+.video-model-options {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0 16px;
+}
+
+.video-model-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 14px;
+  border: 1px solid var(--line, rgba(148, 163, 184, 0.25));
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.video-model-option:hover {
+  border-color: rgba(148, 163, 184, 0.5);
+}
+
+.video-model-option.active {
+  border-color: var(--accent, #ff6b35);
+  background: rgba(255, 107, 53, 0.08);
+}
+
+.video-model-option__radio {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 1.5px solid rgba(148, 163, 184, 0.7);
+  border-radius: 50%;
+}
+
+.video-model-option.active .video-model-option__radio {
+  border-color: var(--accent, #ff6b35);
+  box-shadow: inset 0 0 0 4px var(--accent, #ff6b35);
+}
+
+.video-model-option__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.video-model-option__copy small {
+  opacity: 0.68;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.video-model-option__tag {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 107, 53, 0.14);
+  color: var(--accent, #ff6b35);
+  font-size: 11px;
+  white-space: nowrap;
+}
 
 .panel {
   scroll-margin-top: 92px;

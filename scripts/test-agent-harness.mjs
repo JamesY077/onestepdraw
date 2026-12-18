@@ -885,12 +885,20 @@ try {
       return {}
     }
   }
+  const videoRequestText = (body = {}) => {
+    if (typeof body.input?.prompt === 'string') return body.input.prompt
+    return (body.content || [])
+      .filter((part) => part?.type === 'text')
+      .map((part) => part.text || '')
+      .join('\n') || String(body.prompt || '')
+  }
   axios.defaults.adapter = async (config) => {
     const url = String(config.url || '')
     generationRequests.push({ url: config.url, body: config.data })
 
     // 视频状态查询：S03 先于 S02 完成，用于验证“预留位置、完成即入轨”。
-    if (url.includes('/query/video_generation')) {
+    const happywanQuery = url.includes('/happywan/videos/tasks/')
+    if (happywanQuery || url.includes('/query/video_generation')) {
       const taskId = url.split('/').pop()
       const shot = videoTaskShots.get(taskId) || 'S00'
       const meta = videoTaskMeta.get(taskId) || {}
@@ -909,12 +917,22 @@ try {
       if (meta.explicitFail && explicitFailRemaining > 0) {
         explicitFailRemaining -= 1
         return {
-          data: {
-            task_id: taskId,
-            status: 'failed',
-            error: 'mock 上游明确失败',
-            model: 'MiniMax-H3',
-          },
+          data: happywanQuery
+            ? {
+                request_id: `mock_req_${taskId}`,
+                output: {
+                  task_id: taskId,
+                  task_status: 'FAILED',
+                  code: 'MockUpstreamError',
+                  message: 'mock 上游明确失败',
+                },
+              }
+            : {
+                task_id: taskId,
+                status: 'failed',
+                error: 'mock 上游明确失败',
+                model: 'MiniMax-H3',
+              },
           status: 200,
           statusText: 'OK',
           headers: {},
@@ -924,12 +942,21 @@ try {
       // S02 由测试门闩放行，确保 S03 已先完成时不会占用 S02 的位置。
       if (shot === 'S02') await s02QueryGate
       return {
-        data: {
-          task_id: taskId,
-          status: 'completed',
-          model: 'MiniMax-H3',
-          content: { url: `https://mock.local/generated/${taskId}.mp4` },
-        },
+        data: happywanQuery
+          ? {
+              request_id: `mock_req_${taskId}`,
+              output: {
+                task_id: taskId,
+                task_status: 'SUCCEEDED',
+                video_url: `https://mock.local/generated/${taskId}.mp4`,
+              },
+            }
+          : {
+              task_id: taskId,
+              status: 'completed',
+              model: 'MiniMax-H3',
+              content: { url: `https://mock.local/generated/${taskId}.mp4` },
+            },
         status: 200,
         statusText: 'OK',
         headers: {},
@@ -938,13 +965,14 @@ try {
     }
 
     // 视频建单：让 4 个任务短暂重叠以验证并发峰值；S05 首次故意失败后自动重试。
-    if (url.includes('/video_generation')) {
+    if (url.includes('/video-synthesis') || url.includes('/video_generation')) {
+      const happywan = url.includes('/happywan/videos/video-synthesis')
       const body = parseRequestData(config.data)
-      const text = JSON.stringify(body.content || body.prompt || '')
+      const text = JSON.stringify(happywan ? body.input || {} : body.content || body.prompt || '')
       const shot = (text.match(/S0[1-6]/) || ['S00'])[0]
       const attempt = (videoCreateAttempts.get(shot) || 0) + 1
       videoCreateAttempts.set(shot, attempt)
-      videoCreateRequests.push({ shot, attempt, body })
+      videoCreateRequests.push({ shot, attempt, body, provider: happywan ? 'happywan' : 'minimax-h3' })
       activeVideoCreates += 1
       maxActiveVideoCreates = Math.max(maxActiveVideoCreates, activeVideoCreates)
       try {
@@ -967,7 +995,12 @@ try {
           explicitFail: text.includes('EXPLICIT-FAIL'),
         })
         return {
-          data: { task_id: taskId, status: 'pending', model: 'MiniMax-H3' },
+          data: happywan
+            ? {
+                request_id: `mock_req_${taskId}`,
+                output: { task_id: taskId, task_status: 'PENDING' },
+              }
+            : { task_id: taskId, status: 'pending', model: 'MiniMax-H3' },
           status: 200,
           statusText: 'OK',
           headers: {},
@@ -1587,7 +1620,8 @@ try {
   assert.ok(maxActiveVideoCreates >= 2)
   assert.equal(videoCreateRequests.length, 7, JSON.stringify(videoCreateRequests))
   assert.equal(videoCreateAttempts.get('S05'), 2)
-  assert.ok(videoCreateRequests.every((request) => request.body.content?.some((part) => part.role === 'first_frame')), '正式视频必须使用对应分镜参考图作为首帧')
+  assert.ok(videoCreateRequests.every((request) => request.body.input?.media?.some((part) => part.type === 'first_frame') || request.body.content?.some((part) => part.role === 'first_frame')), '正式视频必须使用对应分镜参考图作为首帧')
+  assert.ok(videoCreateRequests.every((request) => request.body.model === 'HappyWan'), '默认视频模型应为 HappyWan')
   assert.ok([...videoCreateAttempts.entries()].filter(([shot]) => shot !== 'S05').every(([, count]) => count === 1))
   const videoStarts = recordedClipStarts().sort((a, b) => a - b)
   assert.deepEqual(videoStarts, [
@@ -2549,11 +2583,11 @@ try {
   assert.match(selectedRequestText, /后厨蒸汽与锅气升腾/, '模型上下文必须带出原镜头画面描述')
   assert.match(selectedRequestText, /明确要求把选中的动效工程改用 AIGC/, '模型必须收到显式改走 AIGC 的执行协议')
   assert.equal(motionCreateRequests.length, selectedMotionCreatesBefore, '点名的 AIGC 片段不得新建或改写动画工程')
-  assert.equal(videoCreateRequests.length, selectedVideoBefore + 1, '必须走 MiniMax H3 视频生成链路')
+  assert.equal(videoCreateRequests.length, selectedVideoBefore + 1, '必须走默认 HappyWan 视频生成链路')
   const selectedVideoCreate = videoCreateRequests.at(-1)
   assert.equal(selectedVideoCreate.shot, 'S06')
-  assert.equal(selectedVideoCreate.body.model, 'MiniMax-H3')
-  const selectedVideoBody = JSON.stringify(selectedVideoCreate.body.content || selectedVideoCreate.body.prompt || '')
+  assert.equal(selectedVideoCreate.body.model, 'HappyWan')
+  const selectedVideoBody = JSON.stringify(selectedVideoCreate.body.input || selectedVideoCreate.body.content || selectedVideoCreate.body.prompt || '')
   assert.match(selectedVideoBody, /S06 镜头：暖色灯光下的后厨电影感视频/, '视频提示词应使用模型分析改写后的提示词')
   assert.doesNotMatch(selectedVideoBody, /是这段直接使用AIGC模式生成/, '不得把用户原话未经分析直接交给视频模型')
   assert.ok(replacedSelectedClip, '目标片段不能丢失')
@@ -2571,7 +2605,7 @@ try {
   assert.equal(selectedGeneration?.replacementStatus, 'replaced')
   assert.equal(selectedGeneration?.targetSourceKind, 'motion')
   assert.equal(
-    selectedVideoCreate.body.content?.find((item) => item.type === 'text')?.text,
+    selectedVideoCreate.body.input?.prompt || selectedVideoCreate.body.content?.find((item) => item.type === 'text')?.text,
     'S06 镜头：暖色灯光下的后厨电影感视频，蒸汽与锅气升腾，镜头缓慢推进。',
   )
 
@@ -2720,12 +2754,12 @@ try {
   assert.doesNotMatch(imageBodyText, /AIGC：请你重新先生成图片/, '图片模型不得直接收到未经分析的用户原话')
   assert.equal(videoCreateRequests.length, selectedVideoCreatesBefore + 1, '中间图片生成后必须再生成一次视频')
   const chainedVideoCreate = videoCreateRequests.at(-1)
-  const chainedContent = chainedVideoCreate.body.content || []
-  assert.equal(chainedVideoCreate.body.duration, 9, '视频生成必须保留选中片段原时长')
-  assert.equal(chainedContent.find((item) => item.type === 'text')?.text, analyzedVideoPrompt)
-  const firstFrame = chainedContent.find((item) => item.type === 'image_url')
-  assert.equal(firstFrame?.role, 'first_frame')
-  assert.equal(firstFrame?.image_url?.url, 'https://mock.local/generated/cup.png', '视频首帧必须使用上一步生成的图片')
+  const chainedContent = chainedVideoCreate.body.input?.media || chainedVideoCreate.body.content || []
+  assert.equal(chainedVideoCreate.body.parameters?.duration ?? chainedVideoCreate.body.duration, 9, '视频生成必须保留选中片段原时长')
+  assert.equal(chainedVideoCreate.body.input?.prompt || chainedContent.find((item) => item.type === 'text')?.text, analyzedVideoPrompt)
+  const firstFrame = chainedContent.find((item) => item.type === 'first_frame' || item.type === 'image_url')
+  assert.equal(firstFrame?.type, 'first_frame')
+  assert.equal(firstFrame?.url ?? firstFrame?.image_url?.url, 'https://mock.local/generated/cup.png', '视频首帧必须使用上一步生成的图片')
   assert.doesNotMatch(JSON.stringify(chainedContent), /AIGC：请你重新先生成图片/, '视频模型不得直接收到未经分析的用户原话')
   const replacedSelectedVideo = projects.getProject(selectedVideoProjectId)?.tracks
     .flatMap((track) => track.clips)
@@ -2816,14 +2850,21 @@ try {
   )
   assert.equal(videoCreateRequests.length, directRedoVideosBefore + 1)
   const directVideoCreate = videoCreateRequests.at(-1)
-  assert.equal(directVideoCreate.body.content?.find((item) => item.type === 'video_url')?.role, 'reference_video')
-  assert.equal(
-    directVideoCreate.body.content?.find((item) => item.type === 'video_url')?.video_url?.url,
-    directRedoSourceUrl,
-    '直接重做视频必须使用原视频作参考',
-  )
-  assert.equal(directVideoCreate.body.content?.find((item) => item.type === 'text')?.text, directVideoPrompt)
-  assert.doesNotMatch(JSON.stringify(directVideoCreate.body.content), /把这段视频重做一下/, '不得把用户原话直接当视频提示词')
+  const directReferenceVideo = directVideoCreate.body.input?.media?.find((item) => item.type === 'reference_video')
+  if (directReferenceVideo) {
+    assert.equal(directReferenceVideo.url, directRedoSourceUrl, '直接重做视频必须使用原视频作参考')
+    assert.equal(directVideoCreate.body.parameters?.reference_task_type, 'edit')
+    assert.equal(directVideoCreate.body.parameters?.duration, -1)
+  } else {
+    assert.equal(directVideoCreate.body.content?.find((item) => item.type === 'video_url')?.role, 'reference_video')
+    assert.equal(
+      directVideoCreate.body.content?.find((item) => item.type === 'video_url')?.video_url?.url,
+      directRedoSourceUrl,
+      '直接重做视频必须使用原视频作参考',
+    )
+  }
+  assert.equal(directVideoCreate.body.input?.prompt || directVideoCreate.body.content?.find((item) => item.type === 'text')?.text, directVideoPrompt)
+  assert.doesNotMatch(JSON.stringify(directVideoCreate.body.input || directVideoCreate.body.content), /把这段视频重做一下/, '不得把用户原话直接当视频提示词')
   const replacedDirectRedo = projects.getProject(directRedoProjectId)?.tracks
     .flatMap((track) => track.clips)
     .find((clip) => clip.id === directRedoClip.id)

@@ -97,7 +97,6 @@ import {
 } from '@/features/agent/motionTools'
 import { pollVideoStatus, resolveVideoPollTimeoutMs, VideoTaskFailedError } from '@/features/generate/video'
 import {
-  AGENT_VIDEO_MODEL,
   normalizeAgentVideoResolution,
   resolveAgentVideoModel,
 } from '@/features/agent/videoModel'
@@ -109,6 +108,7 @@ import { useApiStore } from '@/stores/apiStore'
 import { useModelStore } from '@/stores/modelStore'
 import { useSkillStore } from '@/stores/skillStore'
 import { usePipelineStore } from '@/stores/pipelineStore'
+import { useSettingsStore } from '@/stores/settingsStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { createFlowSystemPrompt } from '@/features/agent/createSkill'
 import { useEditProjectStore, motionEntryUrl } from '@/stores/editProjectStore'
@@ -1916,7 +1916,7 @@ export const useAgentStore = defineStore('agent', () => {
           name: 'generate_video',
           args: {
             prompt: shot.prompt,
-            model: production.videoModel || AGENT_VIDEO_MODEL,
+            model: resolveAgentVideoModel(production.videoModel).model,
             aspect_ratio: production.aspectRatio,
             resolution: production.resolution,
             duration: shot.duration,
@@ -1955,7 +1955,7 @@ export const useAgentStore = defineStore('agent', () => {
             name: 'generate_video',
             args: {
               prompt: shot.prompt,
-              model: production.videoModel || AGENT_VIDEO_MODEL,
+              model: resolveAgentVideoModel(production.videoModel).model,
               aspect_ratio: production.aspectRatio,
               resolution: production.resolution,
               duration: shot.duration,
@@ -2684,7 +2684,7 @@ export const useAgentStore = defineStore('agent', () => {
       name: 'generate_video',
       args: {
         prompt: shot.prompt,
-        model: production.videoModel || AGENT_VIDEO_MODEL,
+        model: resolveAgentVideoModel(production.videoModel).model,
         aspect_ratio: production.aspectRatio,
         resolution: production.resolution,
         duration: shot.duration,
@@ -2928,7 +2928,7 @@ export const useAgentStore = defineStore('agent', () => {
             storyboard_text: plan.storyboardText,
             aspect_ratio: plan.aspectRatio,
             resolution: plan.resolution,
-            model: plan.videoModel || AGENT_VIDEO_MODEL,
+            model: resolveAgentVideoModel(plan.videoModel).model,
             delivery: plan.delivery,
             shots: plan.shots,
           },
@@ -4056,6 +4056,7 @@ export const useAgentStore = defineStore('agent', () => {
           ].filter(Boolean).join('\n\n'),
           skills: skillsText,
           pipelineSkills,
+          agentVideoModel: useSettingsStore().agentVideoModel,
           custom:
             engine.id === CUSTOM_ENGINE_ID
               ? { name: localAgentStore.custom.name, command: localAgentStore.custom.command }
@@ -4199,6 +4200,7 @@ export const useAgentStore = defineStore('agent', () => {
                     projectSummary: baseSummary,
                     skills: skillsText,
                     pipelineSkills,
+                    agentVideoModel: useSettingsStore().agentVideoModel,
                     custom:
                       engine.id === CUSTOM_ENGINE_ID
                         ? { name: localAgentStore.custom.name, command: localAgentStore.custom.command }

@@ -34,7 +34,7 @@ export interface StoryboardToolInput {
   aspectRatio: string
   resolution: string
   delivery: AgentStoryboardDelivery
-  /** 整片 AIGC 视频模型；缺省为 MiniMax-H3，可选 HappyWan / HappyWan-Prime。 */
+  /** 整片 AIGC 视频模型；缺省跟随设置页「视频模型」（初始 HappyWan），可选 MiniMax-H3 / HappyWan-Prime。 */
   videoModel: string
   shots: Array<Pick<AgentStoryboardShot, 'id' | 'prompt' | 'duration' | 'engine'> & { referenceSvg?: string }>
 }
@@ -85,8 +85,10 @@ export function normalizeStoryboardToolInput(value: unknown): StoryboardToolInpu
     : 'full'
   const aspectRatio = videoModel.aspectRatios.includes(raw.aspect_ratio)
     ? raw.aspect_ratio
-    : '16:9'
-  const resolution = [...videoModel.resolutions, '768P', '2K', '4K'].includes(raw.resolution) ? raw.resolution : '2K'
+    : videoModel.defaultAspect
+  const resolution = [...videoModel.resolutions, '768P', '2K', '4K'].includes(raw.resolution)
+    ? raw.resolution
+    : videoModel.defaultResolution
   return {
     title: requiredText(raw.title, '片名', 80),
     brief: requiredText(raw.brief, '完整创作需求', 12000),

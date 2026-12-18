@@ -133,6 +133,12 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
+    name: 'stepframe_settings',
+    description:
+      '读取「设置 · 视频模型」当前对话 AIGC 默认视频模型与可选模型能力（初始 HappyWan）。外部 Agent 缺省遵循该模型；单次生成显式指定模型时以用户为准。不改变 9 环创作流程门禁。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'stepframe_validate',
     description:
       '只校验 brief，不出片不花钱。返回 violations（含 code/field/fix）与 warnings；按 fix 改完再继续。',
@@ -276,6 +282,10 @@ async function callTool(name, args) {
     const { status, data } = await api('/local/v1/creation-flow')
     return textResult(data, status >= 400)
   }
+  if (name === 'stepframe_settings' || name === 'stepframe_agent_settings') {
+    const { status, data } = await api('/local/v1/agent-settings')
+    return textResult(data, status >= 400)
+  }
   if (name === 'stepframe_validate') {
     const { status, data } = await api('/local/v1/validate', { method: 'POST', body: args.brief || {} })
     return textResult({ ok: status === 200, ...data })
@@ -375,7 +385,7 @@ async function handleMessage(message) {
       capabilities: { tools: { listChanged: false } },
       serverInfo: SERVER_INFO,
       instructions:
-        '步帧负责把逐镜文案与素材做成成片。必须先调 stepframe_guide / stepframe_flow 读取「设置 · 创作流程」当前 9 环 Skill 与顺序；按 1→9 执行第 1–5 环并在 brief.flow.stages 按顺序提交每环产出，再 stepframe_validate → stepframe_plan → stepframe_render。缺少、乱序、跳过阶段或传 skipCreationFlow 等绕过参数都会被网关拒绝；任何校验失败都按 violations[].fix 修改，不要绕过。',
+        '步帧负责把逐镜文案与素材做成成片。必须先调 stepframe_guide / stepframe_flow 读取「设置 · 创作流程」当前 9 环 Skill 与顺序，对话视频默认模型遵循 stepframe_settings；按 1→9 执行第 1–5 环并在 brief.flow.stages 按顺序提交每环产出，再 stepframe_validate → stepframe_plan → stepframe_render。缺少、乱序、跳过阶段或传 skipCreationFlow 等绕过参数都会被网关拒绝；任何校验失败都按 violations[].fix 修改，不要绕过。',
     })
     return
   }

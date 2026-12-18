@@ -4,14 +4,15 @@
  *
  * 用法：
  *   node scripts/onestep-generate.mjs image --prompt "画面描述" [--ratio 16:9]
- *   node scripts/onestep-generate.mjs video --prompt "镜头描述" [--ratio 16:9] [--resolution 768P] [--duration 5]
+ *   node scripts/onestep-generate.mjs video --prompt "镜头描述" [--ratio adaptive|16:9] [--resolution 1080P] [--duration 5]
  *   node scripts/onestep-generate.mjs video --model HappyWan --prompt "镜头描述" [--ratio 16:9|adaptive] [--resolution 1080P] [--duration 5] [--audio true] [--reference_task_type auto|reference|edit|extend] [--first_frame 图] [--last_frame 图] [--reference_image 图] [--reference_video 视频] [--reference_audio 音频]
  *   node scripts/onestep-generate.mjs video --model HappyWan-Prime ...（参数与 HappyWan 相同）
+ *   node scripts/onestep-generate.mjs video --model MiniMax-H3 --prompt "镜头描述" [--ratio 16:9] [--resolution 768P|2K] [--duration 5]
  *
  * 依赖环境变量：
  *   STEPFRAME_API_KEY    必填（仅创作模式由本地服务注入）
  *   STEPFRAME_BASE_URL   可选，默认 https://aiping.cn/api/v1
- *   ONESTEP_VIDEO_MODEL  可选，默认 MiniMax-H3；也可用 --model 指定 HappyWan / HappyWan-Prime
+ *   ONESTEP_VIDEO_MODEL  可选，默认 HappyWan（由设置页「视频模型」同步）；也可用 --model 指定 HappyWan-Prime / MiniMax-H3
  *   ONESTEP_ALLOW_GENERATION=0 时直接退出，供普通对话 fail-closed
  *
  * 生成结果保存到项目根目录的 generated/，并在 stdout 打印 Markdown 可用的
@@ -30,7 +31,7 @@ const API_BASE = (process.env.STEPFRAME_BASE_URL || 'https://aiping.cn/api/v1').
 const API_KEY = process.env.STEPFRAME_API_KEY || process.env.STEPFRAME_KEY || ''
 
 const IMAGE_MODEL = process.env.ONESTEP_IMAGE_MODEL || 'MiniMax-H3-Image'
-const DEFAULT_VIDEO_MODEL = process.env.ONESTEP_VIDEO_MODEL || 'MiniMax-H3'
+const DEFAULT_VIDEO_MODEL = process.env.ONESTEP_VIDEO_MODEL || 'HappyWan'
 // 旁白模型与音色表跟外部 Agent 网关共用一份，避免两套提示词选出不同声音。
 const { SPEECH_MODEL, NARRATION_VOICES } = await import('../server/local/speech.mjs')
 
@@ -109,7 +110,7 @@ export function parseBoolOption(value, fallback) {
 
 export function canonicalVideoModel(value) {
   const raw = String(value || '').trim().toLowerCase().replace(/[\s_]+/g, '-')
-  if (!raw) return 'MiniMax-H3'
+  if (!raw) return 'HappyWan'
   if (raw === 'happywan') return 'HappyWan'
   if (raw === 'happywan-prime' || raw === 'happywanprime' || raw === 'happywan-pro') return 'HappyWan-Prime'
   if (raw === 'minimax-h3' || raw === 'minimaxh3' || raw === 'h3' || raw === 'minimax') return 'MiniMax-H3'
@@ -584,7 +585,7 @@ async function main() {
 
   console.log('用法：')
   console.log('  node scripts/onestep-generate.mjs image --prompt "画面描述" [--ratio 16:9]')
-  console.log('  node scripts/onestep-generate.mjs video --prompt "镜头描述" [--ratio 16:9] [--resolution 768P] [--duration 5]')
+  console.log('  node scripts/onestep-generate.mjs video --prompt "镜头描述" [--ratio adaptive] [--resolution 1080P] [--duration 5]')
   console.log('  node scripts/onestep-generate.mjs video --model HappyWan|HappyWan-Prime --prompt "镜头描述" [--ratio 16:9|adaptive] [--resolution 1080P|720P|480P] [--duration 2-45] [--audio true|false] [--reference_task_type auto|reference|edit|extend] [--first_frame 图] [--last_frame 图] [--reference_image 图] [--reference_video 视频] [--reference_audio 音频]')
   console.log('  node scripts/onestep-generate.mjs voice --text "旁白全文" [--tone narration|commercial|gentle|bright|news] [--voice 音色ID] [--speed 1]')
   if (kind) process.exit(1)

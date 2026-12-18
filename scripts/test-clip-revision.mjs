@@ -64,11 +64,13 @@ try {
   const {
     AGENT_VIDEO_MODEL_CAPABILITIES,
     agentVideoDurationForClip,
+    getPreferredAgentVideoModelId,
     normalizeAgentVideoAspectRatio,
     normalizeAgentVideoDuration,
     normalizeAgentVideoResolution,
     projectResolutionForAgentVideoModel,
     resolveAgentVideoModel,
+    setPreferredAgentVideoModel,
   } = await server.ssrLoadModule('/src/features/agent/videoModel.ts')
   const { buildAgentGeneration } = await server.ssrLoadModule('/src/features/agent/tools.ts')
   const { normalizeStoryboardToolInput } = await server.ssrLoadModule('/src/features/agent/production.ts')
@@ -811,27 +813,34 @@ try {
   assert.equal(resolveVideoPollTimeoutMs({ provider: 'happywan', duration: -1, hasReferenceMedia: true }), 15 * 60_000)
   assert.equal(resolveVideoPollTimeoutMs({ provider: 'happywan', duration: 100 }), 45 * 60_000)
 
-  // Agent 视频模型能力：默认 MiniMax-H3 不变，HappyWan / HappyWan-Prime 独立归一化。
-  assert.equal(resolveAgentVideoModel().model, 'MiniMax-H3')
+  // Agent 视频模型能力：默认 HappyWan；HappyWan-Prime / MiniMax-H3 仍可显式指定并各自归一化。
+  assert.equal(resolveAgentVideoModel().model, 'HappyWan')
   assert.equal(resolveAgentVideoModel('happywan-prime').model, 'HappyWan-Prime')
   assert.equal(resolveAgentVideoModel('HappyWan').provider, 'happywan')
   assert.equal(resolveAgentVideoModel('HappyWan').requestMode, 'happywan')
+  assert.equal(resolveAgentVideoModel('MiniMax-H3').provider, 'minimax-h3')
   assert.equal(AGENT_VIDEO_MODEL_CAPABILITIES['HappyWan-Prime'].defaultResolution, '1080P')
   assert.equal(normalizeAgentVideoResolution('4K', resolveAgentVideoModel('HappyWan')), '1080P')
-  assert.equal(normalizeAgentVideoResolution('4K', resolveAgentVideoModel()), '2K')
+  assert.equal(normalizeAgentVideoResolution('4K', resolveAgentVideoModel()), '1080P')
+  assert.equal(normalizeAgentVideoResolution('4K', resolveAgentVideoModel('MiniMax-H3')), '2K')
   assert.equal(normalizeAgentVideoResolution('480', resolveAgentVideoModel('HappyWan')), '480P')
-  assert.equal(normalizeAgentVideoResolution('720P', resolveAgentVideoModel()), '768P')
+  assert.equal(normalizeAgentVideoResolution('720P', resolveAgentVideoModel()), '720P')
+  assert.equal(normalizeAgentVideoResolution('720P', resolveAgentVideoModel('MiniMax-H3')), '768P')
   assert.equal(normalizeAgentVideoDuration(45, resolveAgentVideoModel('HappyWan')), 45)
   assert.equal(normalizeAgentVideoDuration(1, resolveAgentVideoModel('HappyWan')), 2)
-  assert.equal(normalizeAgentVideoDuration(45, resolveAgentVideoModel()), 15)
+  assert.equal(normalizeAgentVideoDuration(45, resolveAgentVideoModel()), 45)
+  assert.equal(normalizeAgentVideoDuration(45, resolveAgentVideoModel('MiniMax-H3')), 15)
   assert.equal(normalizeAgentVideoAspectRatio('4:3', resolveAgentVideoModel('HappyWan')), '4:3')
   assert.equal(normalizeAgentVideoAspectRatio('adaptive', resolveAgentVideoModel('HappyWan-Prime')), 'adaptive')
-  assert.equal(normalizeAgentVideoAspectRatio('4:3', resolveAgentVideoModel()), '16:9')
+  assert.equal(normalizeAgentVideoAspectRatio('4:3', resolveAgentVideoModel()), '4:3')
+  assert.equal(normalizeAgentVideoAspectRatio('4:3', resolveAgentVideoModel('MiniMax-H3')), '16:9')
   assert.equal(projectResolutionForAgentVideoModel('4K', resolveAgentVideoModel('HappyWan')), '1080P')
   assert.equal(projectResolutionForAgentVideoModel('720P', resolveAgentVideoModel('HappyWan')), '720P')
-  assert.equal(projectResolutionForAgentVideoModel('4K', resolveAgentVideoModel()), '2K')
+  assert.equal(projectResolutionForAgentVideoModel('4K', resolveAgentVideoModel()), '1080P')
+  assert.equal(projectResolutionForAgentVideoModel('4K', resolveAgentVideoModel('MiniMax-H3')), '2K')
   assert.equal(agentVideoDurationForClip(20, resolveAgentVideoModel('HappyWan')), 20)
-  assert.equal(agentVideoDurationForClip(20, resolveAgentVideoModel()), 15)
+  assert.equal(agentVideoDurationForClip(20, resolveAgentVideoModel()), 20)
+  assert.equal(agentVideoDurationForClip(20, resolveAgentVideoModel('MiniMax-H3')), 15)
 
   const hwAgentGeneration = buildAgentGeneration({
     name: 'generate_video',
@@ -850,11 +859,18 @@ try {
   assert.equal(hwAgentGeneration?.aspectRatio, '4:3')
   const defaultAgentGeneration = buildAgentGeneration({
     name: 'generate_video',
-    args: { prompt: '默认模型走 MiniMax-H3', duration: 5, aspect_ratio: '16:9' },
+    args: { prompt: '默认模型走 HappyWan', duration: 5, aspect_ratio: '16:9' },
   })
-  assert.equal(defaultAgentGeneration?.model, 'MiniMax-H3')
-  assert.equal(defaultAgentGeneration?.resolution, '768P')
+  assert.equal(defaultAgentGeneration?.model, 'HappyWan')
+  assert.equal(defaultAgentGeneration?.resolution, '1080P')
   assert.equal(defaultAgentGeneration?.duration, 5)
+  const miniMaxAgentGeneration = buildAgentGeneration({
+    name: 'generate_video',
+    args: { prompt: '显式指定 MiniMax-H3', model: 'MiniMax-H3', duration: 5, aspect_ratio: '16:9' },
+  })
+  assert.equal(miniMaxAgentGeneration?.model, 'MiniMax-H3')
+  assert.equal(miniMaxAgentGeneration?.resolution, '768P')
+  assert.equal(miniMaxAgentGeneration?.duration, 5)
 
   const hwStoryboardInput = normalizeStoryboardToolInput({
     title: 'HappyWan 分镜',
@@ -878,7 +894,19 @@ try {
     delivery: 'full',
     shots: [{ id: 'S01', prompt: '首镜', duration: 4 }],
   })
-  assert.equal(defaultStoryboardInput.videoModel, 'MiniMax-H3')
+  assert.equal(defaultStoryboardInput.videoModel, 'HappyWan')
+  const explicitMiniMaxStoryboardInput = normalizeStoryboardToolInput({
+    title: '显式 MiniMax 分镜',
+    brief: '显式 MiniMax-H3',
+    continuity: '同一角色与场景',
+    aspect_ratio: '16:9',
+    resolution: '2K',
+    model: 'MiniMax-H3',
+    delivery: 'full',
+    shots: [{ id: 'S01', prompt: '首镜', duration: 4 }],
+  })
+  assert.equal(explicitMiniMaxStoryboardInput.videoModel, 'MiniMax-H3')
+  assert.equal(explicitMiniMaxStoryboardInput.shots[0].duration, 4)
 
   const hwRevisionGeneration = revision.createMediaRevisionGeneration({
     id: 'clip_hw',
@@ -898,9 +926,19 @@ try {
     url: 'https://vid.local/mm.mp4',
     duration: 20,
   }, '把画面改成夜景', { aspectRatio: '16:9', resolution: '4K' })
-  assert.equal(defaultRevisionGeneration.model, 'MiniMax-H3')
-  assert.equal(defaultRevisionGeneration.resolution, '2K')
-  assert.equal(defaultRevisionGeneration.duration, 15)
+  assert.equal(defaultRevisionGeneration.model, 'HappyWan')
+  assert.equal(defaultRevisionGeneration.resolution, '1080P')
+  assert.equal(defaultRevisionGeneration.duration, 20)
+  const miniMaxRevisionGeneration = revision.createMediaRevisionGeneration({
+    id: 'clip_mm',
+    kind: 'video',
+    name: '镜头',
+    url: 'https://vid.local/mm.mp4',
+    duration: 20,
+  }, '把画面改成夜景', { aspectRatio: '16:9', resolution: '4K' }, undefined, { model: 'MiniMax-H3' })
+  assert.equal(miniMaxRevisionGeneration.model, 'MiniMax-H3')
+  assert.equal(miniMaxRevisionGeneration.resolution, '2K')
+  assert.equal(miniMaxRevisionGeneration.duration, 15)
 
   // 本机 CLI 脚本：直接导入纯函数验证 HappyWan 请求体、状态解析与参数冲突拦截。
   const generateCli = await import('./onestep-generate.mjs')
@@ -917,6 +955,8 @@ try {
   assert.equal(generateCli.optionValue(parsedCliArgs.options, 'audio'), 'false')
   assert.equal(generateCli.optionValue(parsedCliArgs.options, 'prompt'), '镜头描述')
   assert.equal(generateCli.canonicalVideoModel('happywan-prime'), 'HappyWan-Prime')
+  assert.equal(generateCli.canonicalVideoModel(''), 'HappyWan')
+  assert.equal(generateCli.canonicalVideoModel('MiniMax-H3'), 'MiniMax-H3')
   assert.equal(generateCli.isHappyWanModel('HappyWan'), true)
   assert.equal(generateCli.isHappyWanModel('MiniMax-H3'), false)
 
@@ -1044,6 +1084,75 @@ try {
   const cliEmptyPrompt = runCliFailure(['video', '--model', 'HappyWan'])
   assert.equal(cliEmptyPrompt.status, 1)
   assert.match(cliEmptyPrompt.stderr, /至少需要提示词/)
+
+  // 设置页切换对话默认视频模型后，所有缺省解析立即跟随，并同步到本机服务与 localStorage。
+  values.clear()
+  setPreferredAgentVideoModel('HappyWan')
+  assert.equal(getPreferredAgentVideoModelId(), 'HappyWan')
+  const { useSettingsStore } = await server.ssrLoadModule('/src/stores/settingsStore.ts')
+  const fetchCalls = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    fetchCalls.push({ url: String(url), init })
+    return { ok: true, json: async () => ({ ok: true }) }
+  }
+  try {
+    setActivePinia(createPinia())
+    const settingsStore = useSettingsStore()
+    settingsStore.loadFromStorage()
+    assert.equal(settingsStore.agentVideoModel, 'HappyWan')
+    assert.equal(resolveAgentVideoModel().model, 'HappyWan')
+
+    settingsStore.setAgentVideoModel('MiniMax-H3')
+    assert.equal(settingsStore.agentVideoModel, 'MiniMax-H3')
+    assert.equal(getPreferredAgentVideoModelId(), 'MiniMax-H3')
+    assert.equal(resolveAgentVideoModel().model, 'MiniMax-H3')
+    assert.equal(JSON.parse(storage.getItem('settings')).agentVideoModel, 'MiniMax-H3')
+    assert.equal(fetchCalls.at(-1)?.url, '/local/agent-settings')
+    assert.deepEqual(JSON.parse(fetchCalls.at(-1)?.init?.body), { agentVideoModel: 'MiniMax-H3' })
+
+    const switchedGeneration = buildAgentGeneration({
+      name: 'generate_video',
+      args: { prompt: '跟随设置默认', duration: 5 },
+    })
+    assert.equal(switchedGeneration?.model, 'MiniMax-H3')
+    assert.equal(switchedGeneration?.resolution, '768P')
+    assert.equal(switchedGeneration?.aspectRatio, '16:9')
+    const switchedStoryboard = normalizeStoryboardToolInput({
+      title: '切换默认模型分镜',
+      brief: '缺省模型跟随设置',
+      continuity: '同一角色与场景',
+      aspect_ratio: '16:9',
+      resolution: '1080P',
+      delivery: 'full',
+      shots: [{ id: 'S01', prompt: '首镜', duration: 5 }],
+    })
+    assert.equal(switchedStoryboard.videoModel, 'MiniMax-H3')
+
+    // 重新打开页面（新 store）时恢复已保存的默认模型。
+    setPreferredAgentVideoModel('HappyWan')
+    setActivePinia(createPinia())
+    const reloadedSettings = useSettingsStore()
+    reloadedSettings.loadFromStorage()
+    assert.equal(reloadedSettings.agentVideoModel, 'MiniMax-H3')
+    assert.equal(getPreferredAgentVideoModelId(), 'MiniMax-H3')
+
+    // 损坏/未知的设置值回落到 HappyWan，不能把非法模型带给生成入口。
+    storage.setItem('settings', JSON.stringify({ agentVideoModel: 'gpt-video' }))
+    reloadedSettings.loadFromStorage()
+    assert.equal(reloadedSettings.agentVideoModel, 'HappyWan')
+    assert.equal(resolveAgentVideoModel().model, 'HappyWan')
+
+    // 没有本地设置时也要把运行时偏好重置回 HappyWan，避免跨会话残留。
+    storage.removeItem('settings')
+    setPreferredAgentVideoModel('MiniMax-H3')
+    reloadedSettings.loadFromStorage()
+    assert.equal(reloadedSettings.agentVideoModel, 'HappyWan')
+    assert.equal(getPreferredAgentVideoModelId(), 'HappyWan')
+  } finally {
+    globalThis.fetch = originalFetch
+    values.clear()
+  }
 
   const nextHtml = '<html><body><h1>new</h1></body></html>'
   const patch = `\`\`\`onestep-animation\n${JSON.stringify({ edits: [{ clipId: animation.id, sourceType: 'html', code: nextHtml }] })}\n\`\`\``

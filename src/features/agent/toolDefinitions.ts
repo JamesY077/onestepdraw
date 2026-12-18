@@ -1,6 +1,11 @@
 import type { AgentToolDefinition } from '@/types/agent'
 import type { ConversationMode, CreativeEngineMode } from '@/stores/chatModeStore'
 import type { AgentToolCall } from './tools'
+import {
+  AGENT_VIDEO_MODEL_IDS,
+  describeAgentVideoModelCapability,
+  resolveAgentVideoModel,
+} from './videoModel'
 
 const KNOWLEDGE_SEARCH_TOOL: AgentToolDefinition = {
   type: 'function',
@@ -141,7 +146,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'generate_video',
-      description: '生成一段视频。修改选中视频/动效片段时必须传 target_clip_id，宿主会等待完成后原位替换目标片段并保留原时间点与时长。若用户要求先生成图片再生成视频：先调用 generate_image，成功后在下一步调用本工具并传 reference_generation_id=上一步返回的 generationId；直接重做视频时不传 reference_generation_id，宿主使用原视频作参考。未传 target_clip_id 时是后台任务。model 可选 MiniMax-H3（默认，768P/1080P/2K，4-15 秒，16:9/9:16/1:1）、HappyWan、HappyWan-Prime（1080P/720P/480P，2-45 秒，16:9/9:16/1:1/4:3/3:4/21:9/adaptive）。',
+      description: '生成一段视频。修改选中视频/动效片段时必须传 target_clip_id，宿主会等待完成后原位替换目标片段并保留原时间点与时长。若用户要求先生成图片再生成视频：先调用 generate_image，成功后在下一步调用本工具并传 reference_generation_id=上一步返回的 generationId；直接重做视频时不传 reference_generation_id，宿主使用原视频作参考。未传 target_clip_id 时是后台任务。model 可选 HappyWan（默认，1080P/720P/480P，2-45 秒，16:9/9:16/1:1/4:3/3:4/21:9/adaptive，支持视频编辑与延长）、MiniMax-H3（768P/1080P/2K，4-15 秒，16:9/9:16/1:1）、HappyWan-Prime（同 HappyWan，更高画质）。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -151,7 +156,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
           model: {
             type: 'string',
             enum: ['MiniMax-H3', 'HappyWan', 'HappyWan-Prime'],
-            description: '视频模型。缺省 MiniMax-H3；用户指定 HappyWan / HappyWan-Prime 时必须传入。',
+            description: '视频模型。缺省使用设置页当前默认（初始 HappyWan）；用户明确指定其他模型时必须传入。',
           },
           aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', 'adaptive'] },
           resolution: { type: 'string', enum: ['480P', '720P', '768P', '1080P', '2K'], description: 'MiniMax-H3 支持 768P/1080P/2K；HappyWan 支持 480P/720P/1080P。' },
@@ -191,7 +196,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
           model: {
             type: 'string',
             enum: ['MiniMax-H3', 'HappyWan', 'HappyWan-Prime'],
-            description: '整片 AIGC 视频模型，缺省 MiniMax-H3；用户指定 HappyWan / HappyWan-Prime 时传入，分辨率/时长会按模型能力归一化。',
+            description: '整片 AIGC 视频模型，缺省使用设置页当前默认（初始 HappyWan）；用户明确指定其他模型时传入，分辨率/时长会按模型能力归一化。',
           },
           delivery: { type: 'string', enum: ['full', 'preview', 'batch'], description: '用户确认后希望的执行范围。' },
           shots: {
@@ -234,7 +239,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
           model: {
             type: 'string',
             enum: ['MiniMax-H3', 'HappyWan', 'HappyWan-Prime'],
-            description: '整片 AIGC 视频模型，缺省 MiniMax-H3。',
+            description: '整片 AIGC 视频模型，缺省使用设置页当前默认（初始 HappyWan）。',
           },
           delivery: {
             type: 'string',
@@ -588,6 +593,53 @@ const AIGC_TOOL_NAMES = new Set(['generate_image', 'generate_video', 'generate_s
  * 用户本轮明确点名另一条路径时（例如动画模式里要求 AIGC 出图），宿主不再拦截。
  * 这里只调整顺序，让本模式的原生工具排在前面，降低误用概率。
  */
+function withCurrentVideoModelTool(tool: AgentToolDefinition): AgentToolDefinition {
+  const name = tool.function.name
+  if (name !== 'generate_video' && name !== 'prepare_storyboard' && name !== 'generate_storyboard') {
+    return tool
+  }
+  const capability = resolveAgentVideoModel(undefined)
+  const otherModels = AGENT_VIDEO_MODEL_IDS.filter((id) => id !== capability.model)
+  const params = tool.function.parameters as Record<string, any>
+  const properties = params?.properties && typeof params.properties === 'object' ? params.properties : null
+  if (!properties) return tool
+  const modelSchema = properties.model || properties.video_model
+  const nextTool: AgentToolDefinition = {
+    ...tool,
+    function: {
+      ...tool.function,
+      ...(name === 'generate_video'
+        ? {
+            description: `生成一段视频。修改选中视频/动效片段时必须传 target_clip_id，宿主会等待完成后原位替换目标片段并保留原时间点与时长。若用户要求先生成图片再生成视频：先调用 generate_image，成功后在下一步调用本工具并传 reference_generation_id=上一步返回的 generationId；直接重做视频时不传 reference_generation_id，宿主使用原视频作参考。未传 target_clip_id 时是后台任务。model 缺省为 ${capability.model}（设置页当前默认，${describeAgentVideoModelCapability(capability)}）；用户明确指定时可传 ${otherModels.join(' / ')}。`,
+          }
+        : {}),
+      parameters: {
+        ...params,
+        properties: {
+          ...properties,
+          ...(modelSchema
+            ? {
+                [properties.model ? 'model' : 'video_model']: {
+                  ...modelSchema,
+                  description: `视频模型。缺省使用设置页当前默认 ${capability.model}；用户明确指定 ${otherModels.join(' / ')} 时必须传入。`,
+                },
+              }
+            : {}),
+          ...(properties.resolution
+            ? {
+                resolution: {
+                  ...properties.resolution,
+                  description: `${describeAgentVideoModelCapability(capability)}。更高项目分辨率会按当前默认模型的上限生成。`,
+                },
+              }
+            : {}),
+        },
+      },
+    },
+  }
+  return nextTool
+}
+
 export function agentToolsForMode(
   mode: ConversationMode,
   creativeEngine: CreativeEngineMode = 'aigc',
@@ -598,11 +650,13 @@ export function agentToolsForMode(
   const preferred = effectiveEngine === 'animation'
     ? (name: string) => !AIGC_TOOL_NAMES.has(name) && name !== 'open_3d'
     : (name: string) => !MOTION_TOOL_NAMES.has(name)
-  return [...AGENT_NATIVE_TOOLS].sort((a, b) => {
-    const left = preferred(a.function.name) ? 0 : 1
-    const right = preferred(b.function.name) ? 0 : 1
-    return left - right
-  })
+  return [...AGENT_NATIVE_TOOLS]
+    .sort((a, b) => {
+      const left = preferred(a.function.name) ? 0 : 1
+      const right = preferred(b.function.name) ? 0 : 1
+      return left - right
+    })
+    .map(withCurrentVideoModelTool)
 }
 
 /**

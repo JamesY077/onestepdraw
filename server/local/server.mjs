@@ -26,6 +26,13 @@ import {
   readCreationFlow,
   writeCreationFlow,
 } from './creationFlow.mjs'
+import {
+  agentSettingsMeta,
+  canonicalAgentVideoModelId,
+  normalizeAgentVideoModelId,
+  readAgentSettings,
+  writeAgentSettings,
+} from './agentSettings.mjs'
 import { createKnowledgeService, describeKnowledge } from './knowledge.mjs'
 import { createMotionService } from './motion.mjs'
 import { createPipelineService, transcribeAudioFile } from './pipeline.mjs'
@@ -390,6 +397,47 @@ async function handleCreationFlowRoute(req, res) {
   }
 }
 
+/** 设置页「视频模型」同步：读写应用自己的 agent-settings.json，供所有 Agent 入口读取。 */
+async function handleAgentSettingsRoute(req, res) {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
+  if (origin) {
+    try {
+      const hostname = new URL(origin).hostname
+      if (!['127.0.0.1', 'localhost', '::1'].includes(hostname)) {
+        sendJson(res, 403, { ok: false, error: { message: '拒绝来自其他站点的视频模型配置写入。' } })
+        return
+      }
+    } catch {
+      sendJson(res, 403, { ok: false, error: { message: 'Origin 不合法。' } })
+      return
+    }
+  }
+  if (req.method === 'GET') {
+    sendJson(res, 200, { ok: true, ...agentSettingsMeta({ dataDir }) })
+    return
+  }
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { ok: false, error: { message: '只支持 GET / POST。' } })
+    return
+  }
+  let body
+  try {
+    body = await readJsonBody(req, 20_000)
+  } catch (error) {
+    sendJson(res, 400, { ok: false, error: { message: error?.message || '请求解析失败。' } })
+    return
+  }
+  try {
+    writeAgentSettings({ dataDir, payload: body })
+    sendJson(res, 200, { ok: true, agentSettings: agentSettingsMeta({ dataDir }) })
+  } catch (error) {
+    sendJson(res, 400, {
+      ok: false,
+      error: { code: error?.code || 'E_AGENT_SETTINGS_INVALID', message: String(error?.message || error) },
+    })
+  }
+}
+
 async function handleAgentRun(req, res) {
   const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
   if (origin) {
@@ -444,6 +492,10 @@ async function handleAgentRun(req, res) {
       .filter((id) => knownStageIds.has(id)),
   )
   const pipelineStages = requestedIds.size === knownStageIds.size ? requestedStages : serverFlow.stages
+  // 视频模型以设置页同步到本地服务的配置为权威；前端请求可带同一份选择，非法值不覆盖服务端配置。
+  const storedAgentSettings = readAgentSettings({ dataDir })
+  const requestedVideoModel = canonicalAgentVideoModelId(body?.agentVideoModel)
+  const agentVideoModel = requestedVideoModel || normalizeAgentVideoModelId(storedAgentSettings.agentVideoModel)
 
   if (!agentId) {
     sendJson(res, 400, { error: { message: '缺少 agentId。' } })
@@ -483,6 +535,7 @@ async function handleAgentRun(req, res) {
     projectSummary,
     skills,
     pipelineStages,
+    agentVideoModel,
     knowledge: describeKnowledge({ dataDir }),
   })
 
@@ -512,6 +565,7 @@ async function handleAgentRun(req, res) {
     rootDir,
     baseUrl,
     model,
+    agentVideoModel,
     apiKey: apiKey.length >= 8 && !/\s/.test(apiKey) ? apiKey : '',
     apiBaseUrl,
     // 模式只决定默认路径：用户明确点名另一条路径时（动画模式要 AIGC 素材、AIGC 模式要代码动画）
@@ -631,6 +685,13 @@ const gatewayService = createGatewayService({
 const server = http.createServer((req, res) => {
   if ((req.url || '') === '/local/creation-flow' || (req.url || '').startsWith('/local/creation-flow?')) {
     void handleCreationFlowRoute(req, res).catch((error) => {
+      sendJson(res, 500, { ok: false, error: { message: String(error?.message || error) } })
+    })
+    return
+  }
+
+  if ((req.url || '') === '/local/agent-settings' || (req.url || '').startsWith('/local/agent-settings?')) {
+    void handleAgentSettingsRoute(req, res).catch((error) => {
       sendJson(res, 500, { ok: false, error: { message: String(error?.message || error) } })
     })
     return

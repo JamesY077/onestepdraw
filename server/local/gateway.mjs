@@ -27,6 +27,7 @@ import {
   toPipelineBody,
 } from './gatewayPolicy.mjs'
 import { synthesizeSpeech, SpeechError } from './speech.mjs'
+import { agentSettingsMeta } from './agentSettings.mjs'
 import {
   CREATION_FLOW_PREPRODUCTION_IDS,
   creationFlowMeta,
@@ -628,12 +629,14 @@ export function createGatewayService({
 
   function manifest(baseUrl) {
     const flow = currentCreationFlow()
+    const agentSettings = agentSettingsMeta({ dataDir })
     const stageSummary = flow.stages
       .map((stage) => `${stage.order}. ${stage.name}（${stage.skillName}${stage.isDefault ? '' : '，用户替换'}）`)
       .join('；')
     const agentPrompt = [
       '你在调用步帧出片。必须遵循「设置 · 创作流程」的 9 环流程，所有入口（内置 Agent / 本机 CLI Agent / 外部网关 / CLI / MCP）一致，不能绕过：',
       `0) 先 GET /local/v1/creation-flow（CLI flow / MCP stepframe_flow）读取当前逐环 Skill；当前配置：${stageSummary}。`,
+      `0.1) 对话 AIGC 视频默认模型遵循设置页「视频模型」：当前默认 ${agentSettings.agentVideoModel}（${agentSettings.capability.resolutions.join(' / ')}，${agentSettings.capability.minDuration}–${agentSettings.capability.maxDuration} 秒，画幅 ${agentSettings.capability.aspectRatios.join(' / ')}）；单次生成显式指定其他模型时以用户为准。可用 GET /local/v1/agent-settings（CLI settings / MCP stepframe_settings）读取当前配置；此项不改变上面的 9 环门禁。`,
       '1) 必须按 1→9 顺序执行第 1–5 环（需求澄清 → 导演构思 → 剧本与分镜 → 视觉设定 → 关键帧预演），并在 brief.flow.stages 按相同顺序提交 [{ id, status:"done", output:"该环产物" }]；缺环、乱序、skipped 或 skipCreationFlow / bypassFlow 等绕过参数会被 E_CREATION_FLOW_INCOMPLETE / E_STAGE_SKIP 直接拒绝。',
       '2) 第 6–9 环（视频生成 → 声音与旁白 → 剪辑与字幕 → 成片审查）由步帧渲染执行并写入任务阶段与 verdict，外部不得跳过、关闭或替换。',
       '3) 先 POST /local/v1/validate，按 violations[].fix 改完再继续；不要自己猜参数。',
@@ -680,6 +683,7 @@ export function createGatewayService({
       },
       flow: [
         { id: 'creation-flow', endpoint: 'GET /local/v1/creation-flow', output: '设置页 9 环 Skill、顺序与门禁要求' },
+        { id: 'agent-settings', endpoint: 'GET /local/v1/agent-settings', output: '设置页「视频模型」当前默认模型与能力' },
         { id: 'validate', endpoint: 'POST /local/v1/validate', output: 'violations / warnings / plan（含创作流程进度校验）' },
         { id: 'plan', endpoint: 'POST /local/v1/plans', output: 'storyboard.json / edl.json / subtitles.srt' },
         { id: 'voice', endpoint: 'POST /local/v1/voice', output: 'voiceover.mp3（voice.mode=auto 时自动内嵌）' },
@@ -706,7 +710,14 @@ export function createGatewayService({
           }
         : { enabled: false, fix: '在 ima 客户端获取 Client ID / API Key 后配置，详见 docs/knowledge.md。' },
       rules: FILM_RULES,
-      defaults: { resolution: DEFAULT_RESOLUTION, fps: DEFAULT_FPS, aspectRatio: '16:9', captions: true },
+      defaults: {
+        resolution: DEFAULT_RESOLUTION,
+        fps: DEFAULT_FPS,
+        aspectRatio: '16:9',
+        captions: true,
+        agentVideoModel: agentSettings.agentVideoModel,
+      },
+      agentVideoModel: agentSettings,
       limits: {
         maxShots: MAX_SHOTS,
         maxTotalSeconds: MAX_TOTAL_SECONDS,
@@ -1001,6 +1012,11 @@ export function createGatewayService({
 
     if (pathname === '/local/v1/manifest' && req.method === 'GET') {
       sendJson(res, 200, manifest(baseUrl || `http://127.0.0.1`))
+      return
+    }
+
+    if (pathname === '/local/v1/agent-settings' && req.method === 'GET') {
+      sendJson(res, 200, { ok: true, agentSettings: agentSettingsMeta({ dataDir }) })
       return
     }
 

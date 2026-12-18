@@ -75,6 +75,8 @@ export interface LocalAgentStreamOptions {
   skills?: string
   /** 设置页创作流程 9 环 Skill；本机 CLI Agent 也必须按 1→9 顺序执行。 */
   pipelineSkills?: LocalAgentPipelineStage[]
+  /** 设置页「视频模型」：对话 AIGC 默认视频模型。 */
+  agentVideoModel?: string
   custom?: CustomAgentConfig
   signal?: AbortSignal
   onStart?: (agent: { id: string; name: string; vendor: string }) => void
@@ -143,6 +145,7 @@ export async function streamLocalAgent(options: LocalAgentStreamOptions): Promis
       projectSummary: options.projectSummary || '',
       skills: options.skills || '',
       pipelineSkills: options.pipelineSkills || [],
+      agentVideoModel: options.agentVideoModel || '',
       custom: options.custom || null,
     }),
     signal: options.signal,

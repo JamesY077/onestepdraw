@@ -106,6 +106,10 @@ try {
   assert.ok(manifest.data.flow.some((step) => step.id === 'validate'))
   assert.equal(manifest.data.defaults.resolution, '2K')
   assert.equal(manifest.data.defaults.fps, 60)
+  assert.equal(manifest.data.defaults.agentVideoModel, 'HappyWan')
+  assert.equal(manifest.data.agentVideoModel.agentVideoModel, 'HappyWan')
+  assert.ok(manifest.data.flow.some((step) => step.id === 'agent-settings'))
+  assert.match(manifest.data.agentPrompt.join('\n'), /视频默认模型/)
   assert.equal(manifest.data.limits.maxShots, 60)
   assert.ok(manifest.data.entrypoints.mcp.includes('stepframe'))
   assert.ok(manifest.data.agentPrompt.length >= 5)
@@ -125,6 +129,37 @@ try {
   assert.match(manifest.data.motionStandard.contract, /成片契约/)
   assert.match(manifest.data.motionStandard.selfCheck, /写回前自查/)
   assert.match(manifest.data.agentPrompt.join('\n'), /stepframe-motion\/v1/)
+
+  const initialAgentSettings = await request('/local/v1/agent-settings')
+  assert.equal(initialAgentSettings.status, 200)
+  assert.equal(initialAgentSettings.data.agentSettings.agentVideoModel, 'HappyWan')
+  assert.ok(initialAgentSettings.data.agentSettings.options.some((item) => item.model === 'HappyWan-Prime'))
+  assert.ok(initialAgentSettings.data.agentSettings.options.some((item) => item.model === 'MiniMax-H3'))
+
+  // 设置页切换默认视频模型后，外部网关与 CLI / MCP 立即读到同一份配置，9 环门禁不变。
+  const badAgentSettings = await request('/local/agent-settings', {
+    method: 'POST',
+    body: { agentVideoModel: 'gpt-video' },
+  })
+  assert.equal(badAgentSettings.status, 400)
+  assert.equal(badAgentSettings.data.error.code, 'E_AGENT_SETTINGS_INVALID')
+  const saveAgentSettings = await request('/local/agent-settings', {
+    method: 'POST',
+    body: { agentVideoModel: 'MiniMax-H3' },
+  })
+  assert.equal(saveAgentSettings.status, 200)
+  assert.equal(saveAgentSettings.data.agentSettings.agentVideoModel, 'MiniMax-H3')
+  const switchedAgentSettings = await request('/local/v1/agent-settings')
+  assert.equal(switchedAgentSettings.data.agentSettings.agentVideoModel, 'MiniMax-H3')
+  const switchedManifest = await request('/local/v1/manifest')
+  assert.equal(switchedManifest.data.defaults.agentVideoModel, 'MiniMax-H3')
+  assert.equal(switchedManifest.data.creationFlow.stages.length, 9)
+  const resetAgentSettings = await request('/local/agent-settings', {
+    method: 'POST',
+    body: { agentVideoModel: 'HappyWan' },
+  })
+  assert.equal(resetAgentSettings.status, 200)
+  assert.equal(resetAgentSettings.data.agentSettings.agentVideoModel, 'HappyWan')
 
   const currentFlow = await request('/local/v1/creation-flow')
   assert.equal(currentFlow.status, 200)
@@ -401,6 +436,11 @@ try {
   assert.equal(cliJson.creationFlow.stages.length, 9)
   assert.match(cliJson.agentPrompt.join('\n'), /flow\.stages/)
 
+  const cliSettings = await runNode(['scripts/stepframe.mjs', 'settings', '--base-url', base, '--token', token])
+  assert.equal(cliSettings.code, 0, cliSettings.stderr)
+  const cliSettingsJson = JSON.parse(cliSettings.stdout)
+  assert.equal(cliSettingsJson.agentSettings.agentVideoModel, 'HappyWan')
+
   const cliFlow = await runNode(['scripts/stepframe.mjs', 'flow', '--base-url', base, '--token', token])
   assert.equal(cliFlow.code, 0, cliFlow.stderr)
   const cliFlowJson = JSON.parse(cliFlow.stdout)
@@ -443,11 +483,12 @@ try {
     { jsonrpc: '2.0', id: 2, method: 'tools/list' },
     { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'stepframe_guide', arguments: {} } },
     { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'stepframe_flow', arguments: {} } },
+    { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'stepframe_settings', arguments: {} } },
   ])
   const byId = new Map(mcp.messages.filter((item) => item.id).map((item) => [item.id, item]))
   assert.equal(byId.get(1).result.serverInfo.name, 'stepframe')
   const toolNames = byId.get(2).result.tools.map((tool) => tool.name)
-  for (const name of ['stepframe_guide', 'stepframe_flow', 'stepframe_validate', 'stepframe_plan', 'stepframe_render', 'stepframe_status', 'stepframe_cancel', 'stepframe_templates', 'stepframe_motions']) {
+  for (const name of ['stepframe_guide', 'stepframe_flow', 'stepframe_settings', 'stepframe_validate', 'stepframe_plan', 'stepframe_render', 'stepframe_status', 'stepframe_cancel', 'stepframe_templates', 'stepframe_motions']) {
     assert.ok(toolNames.includes(name), `MCP 缺少工具 ${name}`)
   }
   assert.match(byId.get(1).result.instructions, /stepframe_flow/)
@@ -458,6 +499,8 @@ try {
   const mcpFlow = JSON.parse(byId.get(4).result.content[0].text)
   assert.equal(mcpFlow.stages.length, 9)
   assert.equal(mcpFlow.stages.find((stage) => stage.stageId === 'director').skillName, 'Stepframe-自定义导演')
+  const mcpSettings = JSON.parse(byId.get(5).result.content[0].text)
+  assert.equal(mcpSettings.agentSettings.agentVideoModel, 'HappyWan')
 
   console.log('✓ 外部 Agent 网关：鉴权/Origin、manifest、规范拦截（模型覆盖/跳阶段/分辨率/帧率/缺旁白/缺素材/重复镜号/未知模板/未知动效）、应用内素材地址、预演产物、幂等、dryRun、取消语义、CLI 与 MCP 全部通过（不发起付费渲染）')
 } finally {
