@@ -86,9 +86,10 @@
           v-for="(skill, index) in skillStore.activeSkills"
           :key="`composer-skill-${skill.name}-${index}`"
           class="applied-skill"
-          :title="skill.description"
+          :title="skill.thirdParty ? `第三方来源 · ${skill.description}` : skill.description"
         >
           <span class="applied-skill-name">{{ skill.name }}</span>
+          <span v-if="skill.thirdParty" class="applied-skill-third" title="第三方来源 Skill">第三方</span>
           <button
             type="button"
             class="applied-skill-remove"
@@ -688,7 +689,7 @@ const mentionGroups = computed<MentionGroup[]>(() => {
       key: `skill-${index}-${skill.name}`,
       kind: 'skill' as const,
       label: skill.name,
-      hint: skill.description,
+      hint: skill.thirdParty ? `第三方来源 · ${skill.description}` : skill.description,
       glyph: '技',
       tag: `@Skill${index + 1}`,
       token: `@Skill${index + 1}`,
@@ -1588,6 +1589,18 @@ defineExpose({ focus })
   font-weight: 550;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.applied-skill-third {
+  flex: none;
+  padding: 1px 4px;
+  border: 1px solid #e9dcc5;
+  border-radius: 999px;
+  background: #f8f1e4;
+  color: #84612c;
+  font-size: 7.5px;
+  font-weight: 650;
+  line-height: 1.2;
 }
 
 .applied-skill-remove {

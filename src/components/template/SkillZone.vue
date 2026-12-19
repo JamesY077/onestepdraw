@@ -134,8 +134,18 @@
           <header class="sz-card-head">
             <span class="sz-source">{{ SKILL_SOURCE_LABELS[skill.sourceType] }}</span>
             <span class="sz-source-title">{{ skill.sourceTitle }}</span>
-            <span v-if="skill.kind === 'user'" class="sz-user-tag">{{ skill.sourceTitle === '我的上传' ? '我上传的' : '我的蒸馏' }}</span>
-            <span v-else-if="libraryStore.isActive(skill)" class="sz-active-tag">已启用</span>
+            <span
+              v-if="skill.thirdParty || skill.kind === 'user' || libraryStore.isActive(skill)"
+              class="sz-card-badges"
+            >
+              <span
+                v-if="skill.thirdParty"
+                class="sz-third-party-tag"
+                title="第三方来源：来自外部开源项目或工具，非步帧官方原创"
+              >第三方</span>
+              <span v-if="skill.kind === 'user'" class="sz-user-tag">{{ skill.sourceTitle === '我的上传' ? '我上传的' : '我的蒸馏' }}</span>
+              <span v-else-if="libraryStore.isActive(skill)" class="sz-active-tag">已启用</span>
+            </span>
           </header>
 
           <h3>{{ skill.name }}</h3>
@@ -173,8 +183,8 @@
       </div>
 
       <p class="sz-credit">
-        内置 Skill 都按步帧的平台事实重写：单镜 4–15 秒、多镜多次生成、先确认再付费生成、速度来自真实运动。
-        外部素材与字体按各自许可使用，不自动调用未安装的依赖。
+        标有「第三方」的 Skill 源自外部开源项目或工具，按各自许可使用，不自动调用未安装的依赖；
+        其余内置 Skill 按步帧的平台事实重写：单镜 4–15 秒、多镜多次生成、先确认再付费生成、速度来自真实运动。
       </p>
     </template>
   </div>
@@ -223,7 +233,7 @@ const filteredSkills = computed(() => {
   return libraryStore.allSkills.filter((skill) => {
     if (channel.value !== 'all' && !skill.channels.includes(channel.value)) return false
     if (!keyword) return true
-    return [skill.name, skill.summary, skill.sourceTitle, ...skill.domains]
+    return [skill.name, skill.summary, skill.sourceTitle, ...skill.domains, skill.thirdParty ? '第三方' : '']
       .join(' ')
       .toLowerCase()
       .includes(keyword)
@@ -715,6 +725,8 @@ function removeSkill(skill: DistilledSkill) {
 }
 
 .sz-source-title {
+  min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
   color: var(--sf-ink-4);
   font-size: 9px;
@@ -722,14 +734,29 @@ function removeSkill(skill: DistilledSkill) {
   white-space: nowrap;
 }
 
-.sz-user-tag,
-.sz-active-tag {
+.sz-card-badges {
+  display: flex;
   flex: none;
+  align-items: center;
+  gap: 4px;
   margin-left: auto;
+}
+
+.sz-user-tag,
+.sz-active-tag,
+.sz-third-party-tag {
+  flex: none;
   padding: 1px 5px;
   border-radius: 999px;
   font-size: 8px;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.sz-third-party-tag {
+  border: 1px solid #e9dcc5;
+  background: #f8f1e4;
+  color: #84612c;
 }
 
 .sz-user-tag {

@@ -232,8 +232,10 @@ export function createHistory(root, getOrigin, { localFiles = false } = {}) {
 }
 
 /** 已落盘的 CLI 和成片产物从调用方指定的文件读取，桌面 IPC 无法传入本机路径。 */
-export async function archiveLocalOutputs(input) {
-  const root = process.env.STEPFRAME_HISTORY_DIR
+export async function archiveLocalOutputs(input, options = {}) {
+  const root = typeof options?.root === 'string' && options.root.trim()
+    ? path.resolve(options.root)
+    : process.env.STEPFRAME_HISTORY_DIR
   if (!root) return
   const history = createHistory(root, undefined, { localFiles: true })
   try {

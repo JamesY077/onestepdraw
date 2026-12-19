@@ -1,4 +1,5 @@
 import { archiveWork, desktopHistory } from '@/features/history/works'
+import router from '@/router'
 import { computed, reactive, ref } from 'vue'
 import { defineStore } from 'pinia'
 import {
@@ -38,7 +39,6 @@ import {
   collectAttachmentImages,
   describeAttachments,
   describeTemplates,
-  persistableAttachment,
   readAttachment,
   resolveTemplatePackage,
   templateAssets,
@@ -47,7 +47,6 @@ import {
 import {
   collectClipImages,
   describeClipContext,
-  persistableClip,
 } from '@/features/agent/clipContext'
 import {
   animationEditsForSelection,
@@ -119,7 +118,8 @@ import { useChatModeStore, type AutomationMode, type ConversationMode, type Crea
 import type { EditProject } from '@/types/edit'
 import type { UploadedFile } from '@/types/chat'
 import { contextBudgetCharsFor, runAgentHarness, stopsWithContinueQuestion } from '@/features/agent/harness'
-import { recoverInterruptedMessage } from '@/features/agent/recovery'
+import { messageGenerations } from '@/features/agent/recovery'
+import { conversationForStorage, loadConversations, saveConversations } from '@/features/agent/conversationStorage'
 import {
   createAnimationStoryboardImage,
   storyboardReferencesReady,
@@ -143,9 +143,6 @@ import {
   presentAgentToolCall,
 } from '@/features/agent/toolDefinitions'
 
-const STORAGE_KEY = 'onestep_agent_conversations_v1'
-const MAX_CONVERSATIONS = 50
-const MAX_MESSAGES_PER_CONVERSATION = 200
 // 消息窗口与字符预算配合：这里只防无限增长，真正的裁剪由 harness 按模型上下文做。
 const MAX_CONTEXT_MESSAGES = 200
 const EMPTY_CONVERSATION_TITLE = '新对话'
@@ -222,11 +219,6 @@ function makeTitle(content: string): string {
   return title.length > 30 ? `${title.slice(0, 30)}…` : title
 }
 
-function messageGenerations(message: AgentMessage): AgentGeneration[] {
-  if (message.generations?.length) return message.generations
-  return message.generation ? [message.generation] : []
-}
-
 /** 现有时间轴真正结束的位置；新制作的镜头从这之后预留位置。 */
 function projectTimelineEnd(project: EditProject | null): number {
   if (!project) return 0
@@ -237,69 +229,6 @@ function projectTimelineEnd(project: EditProject | null): number {
     ),
     0,
   )
-}
-
-function isConversation(value: any): value is AgentConversation {
-  return (
-    value &&
-    typeof value.id === 'string' &&
-    typeof value.title === 'string' &&
-    Array.isArray(value.messages) &&
-    typeof value.createdAt === 'number' &&
-    typeof value.updatedAt === 'number'
-  )
-}
-
-function loadConversations(): AgentConversation[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed
-      .filter(isConversation)
-      .map((conversation) => {
-        const recovered: AgentConversation = {
-          ...conversation,
-          messages: conversation.messages
-          .filter(
-            (message: any) =>
-              message && typeof message.content === 'string' && typeof message.role === 'string',
-          )
-          .map((message: any) => {
-            // 旧版本一条消息只存一个模板，迁移成引用列表。
-            const templates = Array.isArray(message.templates)
-              ? message.templates
-              : message.template
-                ? [message.template]
-                : undefined
-            const { template: _legacyTemplate, ...rest } = message
-            return recoverInterruptedMessage({ ...rest, templates })
-          }),
-        }
-        if (recovered.production) {
-          const productionShots = Array.isArray(recovered.production.shots)
-            ? recovered.production.shots
-            : []
-          recovered.production.shots = productionShots.map((shot) => {
-            if (shot.status !== 'running') return shot
-            const generation = recovered.messages
-              .flatMap((message) => messageGenerations(message))
-              .find((item) => item.id === shot.generationId)
-            return {
-              ...shot,
-              status: generation?.status === 'succeeded' ? 'succeeded' : 'failed',
-              error: generation?.error || '页面刷新中断了本地等待，请继续生成。',
-            }
-          })
-          if (recovered.production.status === 'running') recovered.production.status = 'paused'
-        }
-        return recovered
-      })
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-  } catch {
-    return []
-  }
 }
 
 export interface AgentSendOptions {
@@ -500,37 +429,13 @@ export const useAgentStore = defineStore('agent', () => {
     }
   }
 
-  /** 落盘/回收站归档前的对话快照：截断消息并把附件与片段引用转成可持久化形式，避免占满 localStorage。 */
-  function conversationForStorage(conversation: AgentConversation): AgentConversation {
-    return {
-      ...conversation,
-      messages: conversation.messages.slice(-MAX_MESSAGES_PER_CONVERSATION).map((message) => ({
-        ...message,
-        attachments: message.attachments?.map(persistableAttachment),
-        templates: message.templates?.length
-          ? message.templates.map((template) => ({
-              ...template,
-              assets: template.assets?.map(persistableAttachment),
-            }))
-          : undefined,
-        clips: message.clips?.length
-          ? message.clips.map(persistableClip)
-          : undefined,
-      })),
-    }
-  }
-
   function persistNow() {
     if (saveTimer !== null) {
       window.clearTimeout(saveTimer)
       saveTimer = null
     }
     try {
-      const payload = conversations.value
-        .filter((conversation) => conversation.messages.length > 0 || !!conversation.projectId)
-        .slice(0, MAX_CONVERSATIONS)
-        .map(conversationForStorage)
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
+      saveConversations(sortedConversations.value)
     } catch (error) {
       // 存储失败不应打断对话，但保留诊断信息，避免桌面端静默丢失记录。
       console.warn('[stepframe] 对话记录保存失败', error)
@@ -4666,7 +4571,7 @@ export const useAgentStore = defineStore('agent', () => {
       call.name === 'open_voice'
         ? { path: '/voice', query: text ? { text } : {} }
         : { path: '/model3d', query: prompt ? { prompt } : {} }
-    void import('@/router').then(({ default: router }) => router.push(target))
+    void router.push(target)
     return true
   }
 

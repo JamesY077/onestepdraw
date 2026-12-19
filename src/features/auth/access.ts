@@ -1,3 +1,4 @@
+import router from '@/router'
 import { hasActiveApiSession } from '@/api/config'
 import { findErrorCode } from '@/features/errors/codes'
 import { isDirectMediaEditRequest } from '@/features/agent/conversationRouting'
@@ -88,9 +89,7 @@ export function openLoginPage(reason: AuthGateReason, redirect?: string): void {
   if (redirect && redirect.startsWith('/') && !redirect.startsWith('/login')) {
     query.redirect = redirect
   }
-  void import('@/router').then(({ default: router }) => {
-    void router.push({ path: '/login', query })
-  })
+  void router.push({ path: '/login', query })
 }
 
 /** 未登录时尝试图片/视频生成：展示报错码，并允许一键去登录。 */

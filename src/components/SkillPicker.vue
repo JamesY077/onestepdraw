@@ -56,10 +56,13 @@
         v-for="(skill, index) in skillStore.activeSkills"
         :key="`uploaded-${skill.name}-${index}`"
         class="skill-chip skill-chip-uploaded"
-        :title="skill.description || skill.name"
+        :title="skill.thirdParty ? `第三方来源 · ${skill.description || skill.name}` : skill.description || skill.name"
       >
-        <span class="skill-chip-thumb skill-chip-placeholder" aria-hidden="true">
-          {{ skillInitial(skill.name) }}
+        <span class="skill-chip-thumb-wrap">
+          <span class="skill-chip-thumb skill-chip-placeholder" aria-hidden="true">
+            {{ skillInitial(skill.name) }}
+          </span>
+          <span v-if="skill.thirdParty" class="skill-chip-third" title="第三方来源 Skill">第三方</span>
         </span>
         <span class="skill-chip-check skill-chip-check--active" aria-hidden="true">✓</span>
         <button
@@ -80,19 +83,22 @@
         class="skill-chip"
         :class="{ active: skillStore.selectedStyleSkillIds.includes(skill.id) }"
         type="button"
-        :title="skill.description"
+        :title="skill.thirdParty ? `第三方来源 · ${skill.description}` : skill.description"
         :aria-pressed="skillStore.selectedStyleSkillIds.includes(skill.id)"
         @click="skillStore.toggleStyleSkill(skill.id)"
       >
-        <img
-          v-if="skill.thumbnail"
-          class="skill-chip-thumb"
-          :src="getPreviewSrc(skill)"
-          alt=""
-          loading="lazy"
-          decoding="async"
-          @error="handlePreviewError(skill, $event)"
-        />
+        <span class="skill-chip-thumb-wrap">
+          <img
+            v-if="skill.thumbnail"
+            class="skill-chip-thumb"
+            :src="getPreviewSrc(skill)"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            @error="handlePreviewError(skill, $event)"
+          />
+          <span v-if="skill.thirdParty" class="skill-chip-third" title="第三方来源 Skill">第三方</span>
+        </span>
         <span class="skill-chip-name">{{ skill.name }}</span>
         <span class="skill-chip-check" aria-hidden="true">✓</span>
       </button>
@@ -105,8 +111,10 @@
           v-for="skill in skillStore.enabledDefaultQualitySkills"
           :key="skill.id"
           class="skill-default-tag"
+          :title="skill.thirdParty ? '第三方来源 Skill' : undefined"
         >
           {{ skill.name }}
+          <span v-if="skill.thirdParty" class="skill-default-third">第三方</span>
         </span>
         <span v-if="!skillStore.enabledDefaultQualitySkills.length" class="skill-defaults-off">
           已全部关闭
@@ -337,6 +345,28 @@ async function handleSkillFileChange(e: Event) {
   cursor: pointer;
 }
 
+.skill-chip-thumb-wrap {
+  position: relative;
+  display: block;
+}
+
+.skill-chip-third {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  z-index: 1;
+  padding: 2px 4px;
+  border: 1px solid #e5d7bf;
+  border-radius: 999px;
+  background: rgba(255, 252, 247, 0.94);
+  color: #84612c;
+  font-size: 8px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .skill-chip-thumb {
   display: block;
   width: 78px;
@@ -533,12 +563,25 @@ async function handleSkillFileChange(e: Event) {
 }
 
 .skill-default-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 2px 7px;
   border-radius: 999px;
   background: var(--sf-surface-3);
   color: var(--sf-ink-2);
   font-size: 9.5px;
   white-space: nowrap;
+}
+
+.skill-default-third {
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: #f8f1e4;
+  color: #84612c;
+  font-size: 8px;
+  font-weight: 650;
+  line-height: 1.2;
 }
 
 .skill-defaults-off {

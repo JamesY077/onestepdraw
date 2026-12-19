@@ -143,8 +143,10 @@ export function resolveVideoPollTimeoutMs(options: VideoPollOptions = {}): numbe
 export function resolveActualVideoDuration(
   status: Pick<VideoStatusResponse, 'seconds' | 'data'> | null | undefined,
 ): number | undefined {
-  const duration = Number(status?.seconds || status?.data?.[0]?.duration || 0)
-  return Number.isFinite(duration) && duration > 0 ? duration : undefined
+  // 智能时长任务的顶层 seconds 可能仍为 -1，成片时长在 data 中。
+  return [status?.seconds, status?.data?.[0]?.duration]
+    .map(Number)
+    .find((duration) => Number.isFinite(duration) && duration > 0)
 }
 
 /** 全局轮询时间片，所有任务共享。 */

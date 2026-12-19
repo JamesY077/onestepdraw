@@ -30,6 +30,8 @@ interface BuiltinMeta {
   sourceTitle: string
   origin?: string
   license?: string
+  /** 是否第三方来源；默认按存在外部 origin 判断，也可显式指定。 */
+  thirdParty?: boolean
   channels: SkillChannel[]
   domains: string[]
   /** 读取 skills/library 下的文件；省略时使用单独导入的正文。 */
@@ -287,6 +289,7 @@ export const BUILTIN_DISTILLED_SKILLS: DistilledSkill[] = BUILTIN_META.map((meta
   sourceTitle: meta.sourceTitle,
   origin: meta.origin,
   license: meta.license,
+  thirdParty: meta.thirdParty ?? Boolean(meta.origin),
   channels: meta.channels,
   domains: meta.domains,
   skillCount: 1,

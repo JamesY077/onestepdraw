@@ -4,7 +4,7 @@
  * - 本地语音模型（步帧语音模型 v1）：构建推理运行时 → .runtime/tools/asr/bin/stepframe-asr
  * - 权重：stepframe-asr-v1.bin（190MB，国内优先 ModelScope，其次 hf-mirror，支持断点续传）
  *   上游权重在构建期下载，落到本地后统一改名，App 里只出现步帧自己的名字。
- * - Remotion：在 pipeline/remotion 下 npm install
+ * - Remotion：在 pipeline/remotion 下按锁文件安装
  *
  * 只写 .runtime/ 与 pipeline/remotion/node_modules，不动系统目录。
  * 可重复执行：已装好的步骤会跳过。
@@ -13,6 +13,7 @@
  */
 
 import fs from 'node:fs'
+import { ensureRemotion } from './remotion-dependencies.mjs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -32,7 +33,6 @@ const MODEL_SIZES = {
 }
 const MODEL_BYTES = MODEL_SIZES[ASR_MODEL_SOURCE] || 0
 const modelFile = path.join(modelDir, ASR_MODEL_FILE)
-const remotionDir = path.join(root, 'pipeline', 'remotion')
 
 const log = (message) => console.log(`[pipeline] ${message}`)
 const fail = (message) => {
@@ -175,14 +175,6 @@ async function ensureModel() {
     }
   }
   fail(`权重下载失败；可手动放到 .runtime/asr/models/${ASR_MODEL_FILE}`)
-}
-
-function ensureRemotion() {
-  if (exists(path.join(remotionDir, 'node_modules', '@remotion', 'cli', 'remotion-cli.js'))) {
-    log('Remotion 已存在，跳过')
-    return
-  }
-  run('npm', ['install', '--no-audit', '--no-fund'], { cwd: remotionDir })
 }
 
 async function main() {

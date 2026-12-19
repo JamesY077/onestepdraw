@@ -66,9 +66,6 @@ import {
   ensureMinimaxH3ImageForModel,
 } from '@/features/generate/upload'
 
-
-
-
 const client = axios.create({
   timeout: 100000,
 })
@@ -189,34 +186,6 @@ function pushUniqueBody(bodies: Record<string, unknown>[], body: Record<string, 
   if (!bodies.some((candidate) => JSON.stringify(candidate) === signature)) {
     bodies.push(body)
   }
-}
-
-function maskSensitiveValue(value: unknown): unknown {
-  if (typeof value !== 'string') return value
-  if (value.startsWith('data:') || value.length > 120) return `[string:${value.length}]`
-  if (/^https?:\/\//.test(value)) return '[url]'
-  return value
-}
-
-function sanitizeDebugValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sanitizeDebugValue)
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, child]) => [key, sanitizeDebugValue(child)]))
-  }
-  return maskSensitiveValue(value)
-}
-
-function sanitizeDebugBody(body: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(body).map(([key, value]) => [key, sanitizeDebugValue(value)]))
-}
-
-function debugLog(message: string, payload?: unknown) {
-  if (!import.meta.env.DEV) return
-  if (payload === undefined) {
-    console.debug(message)
-    return
-  }
-  console.debug(message, payload)
 }
 
 client.interceptors.request.use((config) => {
@@ -393,9 +362,6 @@ async function postImageWithRetry(endpoint: string, body: Record<string, unknown
       if (!retryableStatuses.has(status) || attempt === maxRetries) throw error
 
       const wait = Math.min(15000, 2000 * 2 ** attempt) + Math.floor(Math.random() * 500)
-      debugLog(
-        `image create retry after ${status} attempt=${attempt + 1} wait=${wait}ms msg=${getUpstreamErrorMessage(error)}`
-      )
       await sleep(wait)
     }
   }
@@ -409,13 +375,10 @@ export async function generateImage(params: ImageGenerateRequest): Promise<Image
   const fullBody = provider.buildRequestBody(preparedParams)
   const endpoint = provider.getEndpoint?.(preparedParams) || provider.endpoint
 
-  debugLog(`generateImage provider=${provider.provider} endpoint=${endpoint} trying full body:`, sanitizeDebugBody(fullBody))
   try {
     const response = await postImageWithRetry(endpoint, fullBody)
     return response.data
   } catch (error: any) {
-    const detail = JSON.stringify(error.response?.data)
-    debugLog('generateImage 400 error detail:', detail)
     if (error.response?.status === 400) {
       const alternateBody: Record<string, unknown> = { ...fullBody }
 
@@ -426,7 +389,6 @@ export async function generateImage(params: ImageGenerateRequest): Promise<Image
           delete alternateBody.size
           alternateBody.width = size.width
           alternateBody.height = size.height
-          debugLog('generateImage retry with width/height:', sanitizeDebugBody(alternateBody))
           try {
             const response = await postImageWithRetry(endpoint, alternateBody)
             return response.data
@@ -442,7 +404,6 @@ export async function generateImage(params: ImageGenerateRequest): Promise<Image
         alternateBody.size = `${fullBody.width}x${fullBody.height}`
         delete alternateBody.width
         delete alternateBody.height
-        debugLog('generateImage retry with size:', sanitizeDebugBody(alternateBody))
         try {
           const response = await postImageWithRetry(endpoint, alternateBody)
           return response.data
@@ -500,9 +461,6 @@ async function postVideoCreateWithRetry(endpoint: string, body: Record<string, u
         ? Math.min(30000, 3000 * 2 ** Math.min(attempt, 3)) + Math.floor(Math.random() * 500)
         : Math.min(8000, 1000 * 2 ** Math.min(attempt, 3)) + Math.floor(Math.random() * 300)
 
-      debugLog(
-        `create retry after 429 endpoint=${endpoint} attempt=${attempt + 1} wait=${wait}ms msg=${message}`
-      )
       await sleep(wait)
     }
   }
@@ -643,14 +601,8 @@ async function prepareSeedanceReferenceUrls(urls: string[], assetType: SeedanceA
       preparedUrls.push(rawUrl)
     }
   }
-  debugLog('seedance reference prepared:', {
-    assetType,
-    count: preparedUrls.length,
-    samples: preparedUrls.map((url) => ({ head: url.slice(0, 40), length: url.length })),
-  })
   return preparedUrls
 }
-
 
 /**
  * Seedance 2.0 系列专用生成流程：
@@ -689,16 +641,11 @@ async function generateSeedanceVideo(params: VideoGenerateRequest, canonicalMode
 
   const body = buildBody(hasReferenceVideo ? 'adaptive' : requestedRatio)
 
-  debugLog('generateVideo provider=seedance body:', sanitizeDebugBody(body))
   try {
     // 429「当前模型并发已满」在 Seedance 上很常见，与其它 provider 共用退避重试。
     const response = await postVideoCreateWithRetry(SEEDANCE_TASKS_ENDPOINT, body)
     return normalizeSeedanceResponse(response.data)
   } catch (error: any) {
-    debugLog('generateSeedanceVideo error:', {
-      status: error.response?.status,
-      data: error.response?.data,
-    })
 
     // 兜底：上游仍要求 adaptive（例如任务被识别为视频续写）时，改用 adaptive 重试一次。
     if (body.ratio !== 'adaptive' && readUpstreamMessage(error).includes('must be `adaptive`')) {
@@ -769,15 +716,10 @@ async function generateMinimaxH3Video(params: VideoGenerateRequest, canonicalMod
   if (typeof params.watermark === 'boolean') body.aigc_watermark = params.watermark
   if (params.callback_url) body.callback_url = params.callback_url
 
-  debugLog('generateVideo provider=minimax-h3 body:', sanitizeDebugBody(body))
   try {
     const response = await postVideoCreateWithRetry(MINIMAX_H3_TASKS_ENDPOINT, body)
     return normalizeMinimaxH3Response(response.data)
   } catch (error: any) {
-    debugLog('generateMinimaxH3Video error:', {
-      status: error.response?.status,
-      data: error.response?.data,
-    })
     if (error?.response?.status === 503) {
       throw new AppError(
         'MiniMax-H3 服务暂时不可用（503）。如果当前上传了多张本地图片，请稍后重试，或先压缩图片、减少参考图数量、改用公网图片链接后再试。',
@@ -826,18 +768,10 @@ async function generateHappyWanVideo(params: VideoGenerateRequest, canonicalMode
     })
   }
 
-  debugLog('generateVideo provider=happywan body:', sanitizeDebugBody(body))
   try {
     const response = await postVideoCreateWithRetry(HAPPYWAN_TASKS_ENDPOINT, body)
     return normalizeHappyWanResponse(response.data, canonicalModel)
   } catch (error: any) {
-    debugLog('generateHappyWanVideo error:', {
-      status: error.response?.status,
-      data: error.response?.data,
-      message: error?.message,
-      code: error?.code,
-      cause: error?.cause?.message,
-    })
     const status = error?.response?.status
     const message = readUpstreamMessage(error)
     if (status === 400 || status === 422) {
@@ -869,16 +803,10 @@ async function generateKlingV4Video(params: VideoGenerateRequest, canonicalModel
   const endpoint = getKlingV4Endpoint(body, canonicalModel)
   const requestBody = stripKlingV4InternalFields(body)
 
-  debugLog(`generateVideo provider=kling-v4 endpoint=${endpoint} body:`, sanitizeDebugBody(requestBody))
   try {
     const response = await postVideoCreateWithRetry(endpoint, requestBody)
     return normalizeKlingV4VideoGenerateResponse(response.data, endpoint, String(body.model || canonicalModel))
   } catch (error: any) {
-    debugLog('generateKlingV4Video error:', {
-      endpoint,
-      status: error.response?.status,
-      data: error.response?.data,
-    })
 
     const status = error?.response?.status
     const message = readUpstreamMessage(error)
@@ -939,16 +867,10 @@ export async function generateVideo(params: VideoGenerateRequest): Promise<Video
   const normalizeResponse = provider.normalizeResponse
     || ((data: VideoGenerateResponse, _providerCreateEndpoint?: string) => data)
 
-
-  debugLog(`generateVideo provider=${provider.provider} trying full body:`, sanitizeDebugBody(fullBody))
   try {
     const response = await postVideoCreateWithRetry(videoEndpoint, fullBody)
     return normalizeResponse(response.data, videoEndpoint)
   } catch (error: any) {
-    debugLog('generateVideo error:', {
-      status: error.response?.status,
-      data: error.response?.data,
-    })
     if (error.response?.status === 400 || error.response?.status === 422) {
       const minimalBody: Record<string, unknown> = { model: fullBody.model, model_name: fullBody.model_name, prompt: fullBody.prompt }
       if (fullBody.image) minimalBody.image = fullBody.image
@@ -1001,7 +923,6 @@ export async function generateVideo(params: VideoGenerateRequest): Promise<Video
 
       let lastError = error
       for (const body of fallbackBodies) {
-        debugLog('generateVideo fallback body:', sanitizeDebugBody(body))
         try {
           const fallbackEndpoint = provider.getEndpoint(body)
           const response = await postVideoCreateWithRetry(fallbackEndpoint, body)
@@ -1176,14 +1097,9 @@ export async function getVideoStatusWithProvider(
   // Seedance 2.0 走独立的任务查询接口：/multimodal/sd/videos/contents/generations/tasks/{task_id}
   if (normalizedProvider === 'seedance') {
     try {
-      debugLog(`getVideoStatus provider=seedance endpoint=${SEEDANCE_TASKS_ENDPOINT}/${taskId}`)
       const response = await client.get(`${SEEDANCE_TASKS_ENDPOINT}/${taskId}`)
       return normalizeSeedanceStatus(response.data, taskId)
     } catch (error: any) {
-      debugLog('getVideoStatus seedance error:', {
-        status: error.response?.status,
-        data: error.response?.data,
-      })
       throw new AppError(getApiErrorMessage(error, `Seedance 视频状态查询失败 (task: ${taskId})`), {
         code: error?.response?.status ? `http_${error.response.status}` : 'network',
       })
@@ -1193,14 +1109,9 @@ export async function getVideoStatusWithProvider(
   // HappyWan 走独立任务查询接口：/multimodal/happywan/videos/tasks/{task_id}
   if (normalizedProvider === 'happywan') {
     try {
-      debugLog(`getVideoStatus provider=happywan endpoint=${HAPPYWAN_QUERY_TASKS_ENDPOINT}/${taskId}`)
       const response = await client.get(`${HAPPYWAN_QUERY_TASKS_ENDPOINT}/${encodeURIComponent(taskId)}`)
       return normalizeHappyWanStatus(response.data, taskId)
     } catch (error: any) {
-      debugLog('getVideoStatus happywan error:', {
-        status: error.response?.status,
-        data: error.response?.data,
-      })
       throw new AppError(getApiErrorMessage(error, `HappyWan 视频状态查询失败 (task: ${taskId})`), {
         code: error?.response?.status ? `http_${error.response.status}` : 'network',
       })
@@ -1210,16 +1121,11 @@ export async function getVideoStatusWithProvider(
   // 可灵 4.0 新版任务查询：/multimodal/kling/tasks?task_ids={taskId}
   if (normalizedProvider === 'kling-v4') {
     try {
-      debugLog(`getVideoStatus provider=kling-v4 endpoint=/multimodal/kling/tasks task=${taskId}`)
       const response = await client.get('/multimodal/kling/tasks', {
         params: { task_ids: taskId },
       })
       return normalizeKlingV4VideoStatus(response.data, taskId)
     } catch (error: any) {
-      debugLog('getVideoStatus kling-v4 error:', {
-        status: error.response?.status,
-        data: error.response?.data,
-      })
       throw new AppError(getApiErrorMessage(error, `Kling 4.0 视频状态查询失败 (task: ${taskId})`), {
         code: error?.response?.status ? `http_${error.response.status}` : 'network',
       })
@@ -1235,7 +1141,6 @@ export async function getVideoStatusWithProvider(
       ? [`${MINIMAX_H3_QUERY_TASKS_ENDPOINT}/${taskId}`]
     : [`/videos/${taskId}`]
 
-
   // Kling Omni / MiniMax-H3 对外展示仍归一为 kling / minimax，避免 UI 上出现内部路由标识。
   const displayProvider = normalizedProvider === 'kling-omni'
     ? 'kling'
@@ -1246,20 +1151,13 @@ export async function getVideoStatusWithProvider(
   let lastError: any
   for (const endpoint of endpoints) {
     try {
-      debugLog(`getVideoStatus provider=${provider || 'default'} endpoint=${endpoint}`)
       const response = await client.get(endpoint)
       return normalizedProvider === 'minimax-h3'
         ? normalizeMinimaxH3Status(response.data, taskId)
         : normalizeVideoStatus(response.data, taskId, displayProvider)
     } catch (error: any) {
 
-
       lastError = error
-      debugLog('getVideoStatus error:', {
-        endpoint,
-        status: error.response?.status,
-        data: error.response?.data,
-      })
 
       if (![404, 405, 500, 502, 503, 504].includes(error.response?.status)) {
         break
@@ -1333,11 +1231,6 @@ export async function testConnectionWithDetail(
     if (lastError) throw lastError
     return { ok: false, message: '没有可用于验证的模型，请稍后重试。' }
   } catch (error: any) {
-    debugLog('testConnection failed:', {
-      message: error?.message,
-      status: error?.response?.status,
-      data: error?.response?.data,
-    })
     return { ok: false, message: getConnectionErrorMessage(error) }
   }
 }

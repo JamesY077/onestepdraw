@@ -8,6 +8,10 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   GRADE_PRESETS,
+  concatSegments,
+  probeMedia,
+  solidClip,
+  run,
   cuesToSrt,
   formatSrtTime,
   gradeFilterFromStats,
@@ -30,7 +34,7 @@ import { fallbackCues, normalizeStoryboard, splitWordsWithTiming } from '../pipe
 import { reviewSourceBounds } from '../pipeline/core/bounds.mjs'
 import { findMidWordCuts, joinTokens, normalizeCjkPunctuation, parseAsrJson, splitLongCues } from '../pipeline/core/transcript.mjs'
 import { alignShotsToNarration, applyNarrationTiming, matchNarrationTimes, narrationTotalDuration } from '../pipeline/core/align.mjs'
-import { run } from '../pipeline/core/media.mjs'
+import { bundledBrowserPath, bundledToolPath } from '../server/local/motion.mjs'
 
 let checks = 0
 function check(name, fn) {
@@ -575,21 +579,41 @@ if (integration) {
       { id: 'S02', duration: 2, caption: '第二镜' },
     ],
   })
-  const clips = []
-  for (const shot of board.shots) {
-    const file = path.join(dir, `${shot.id}.mp4`)
-    await run('ffmpeg', [
-      '-y', '-hide_banner', '-loglevel', 'error',
-      '-f', 'lavfi', '-i', `color=c=0x${shot.id === 'S01' ? '1f3a4d' : '4d3323'}:s=640x360:r=30:d=${shot.duration}`,
-      '-f', 'lavfi', '-t', String(shot.duration), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000',
-      '-map', '0:v:0', '-map', '1:a:0', '-shortest',
-      '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
-      file,
-    ])
-    clips.push(file)
+  process.env.ONESTEP_DATA_DIR = dir
+  let server
+  try {
+    const { startServer } = await import('../server/local/server.mjs')
+    const { selectComposition, renderMedia } = await import('@remotion/renderer')
+    const browserExecutable = process.env.REMOTION_BROWSER_EXECUTABLE || bundledBrowserPath()
+    assert.ok(browserExecutable, '请先执行 npm run prepare:runtime 或指定 REMOTION_BROWSER_EXECUTABLE')
+    server = await startServer({ port: 0, open: false, quiet: true })
+    const clips = []
+    const size = { width: 640, height: 360, fps: 30 }
+    for (const shot of board.shots) {
+      clips.push(await solidClip(path.join(dir, shot.id + '.mp4'), {
+        ...size, ffmpeg, color: shot.id === 'S01' ? '#1f3a4d' : '#4d3323', duration: shot.duration,
+      }))
+    }
+    await concatSegments(clips, path.join(dir, 'generated', 'rough.mp4'), { ffmpeg })
+    const inputProps = buildFilmSpec({ ...board, ...size }, [], {
+      video: server.url + '/generated/rough.mp4',
+    })
+    const options = {
+      serveUrl: path.resolve('pipeline/remotion/bundle'), inputProps, browserExecutable, logLevel: 'error',
+    }
+    const composition = await selectComposition({ ...options, id: 'Film' })
+    const outputLocation = path.join(dir, 'final.mp4')
+    await renderMedia({ ...options, composition, outputLocation, codec: 'h264', concurrency: 2 })
+    const result = await probeMedia(outputLocation, { ffprobe: bundledToolPath('ffprobe') || 'ffprobe' })
+    assert.equal(result.width, size.width)
+    assert.equal(result.height, size.height)
+    assert.equal(result.fps, size.fps)
+    assert.ok(Math.abs(result.duration - board.duration) < 0.1)
+    console.log('✓ 集成：ffmpeg 拼接两镜，通过本地服务读取素材，Remotion 渲染并校验成片')
+  } finally {
+    await server?.close()
+    fs.rmSync(dir, { recursive: true, force: true })
   }
-  assert.equal(clips.length, 2)
-  console.log(`✓ 集成：ffmpeg 生成了 ${clips.length} 个测试片段（${dir}）`)
 }
 
 console.log(`\n动画流水线回归通过：${checks} 项`)

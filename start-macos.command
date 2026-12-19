@@ -8,7 +8,7 @@ set -e
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$PROJECT_DIR"
 
-NODE_VERSION="22.12.0"
+NODE_VERSION="24.18.0"
 RUNTIME_DIR="$PROJECT_DIR/.runtime"
 CACHE_DIR="$RUNTIME_DIR/cache"
 
@@ -34,11 +34,7 @@ node_version_ok() {
     return 1
   fi
 
-  if (( major == 20 && minor >= 19 )); then
-    return 0
-  fi
-
-  if (( major == 22 && minor >= 12 )); then
+  if (( major == 22 && minor >= 19 )); then
     return 0
   fi
 
@@ -145,67 +141,16 @@ ensure_node() {
   install_local_node
 
   if ! current_runtime_ok; then
-    echo "需要 Node.js v20.19+ 或 v22.12+（包含 npm）。"
+    echo "需要 Node.js v22.19+（包含 npm）。"
     exit 1
   fi
 
   echo "使用项目内置 Node.js $(node -v)。"
 }
 
-ensure_env_file() {
-  if [ -f ".env" ]; then
-    return
-  fi
-
-  if [ -f ".env.example" ]; then
-    cp ".env.example" ".env"
-  else
-    {
-      echo "VITE_APP_NAME=Stepframe"
-      echo "VITE_APP_VERSION=1.0.0"
-      echo "VITE_API_BASE_URL=/api/v1"
-      echo "VITE_API_DOCS_URL=https://aiping.cn/docs"
-    } > ".env"
-  fi
-
-  echo "已创建 .env。"
-}
-
-install_dependencies() {
-  if [ -d "node_modules" ] && [ -f "node_modules/.package-lock.json" ]; then
-    if [ ! "package.json" -nt "node_modules/.package-lock.json" ]; then
-      return
-    fi
-  fi
-
-  echo "正在安装依赖…"
-  if [ -f "package-lock.json" ]; then
-    npm ci || npm install
-  else
-    npm install
-  fi
-}
-
-build_if_needed() {
-  if [ ! -f "dist/index.html" ]; then
-    echo "正在构建步帧…"
-    npm run build
-    return
-  fi
-
-  local newer
-  newer="$(find src public index.html package.json vite.config.ts -newer dist/index.html -print -quit 2>/dev/null || true)"
-  if [ -n "$newer" ]; then
-    echo "检测到源码更新，正在重新构建…"
-    npm run build
-  fi
-}
-
 echo "正在启动步帧…"
 ensure_node
-ensure_env_file
-install_dependencies
-build_if_needed
+node scripts/prepare-local.mjs
 
 APP_PORT="${ONESTEP_PORT:-5500}"
 echo

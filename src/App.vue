@@ -23,22 +23,32 @@
         </router-view>
       </main>
     </ClickSpark>
-    <AddToProjectDialog />
+    <AddToProjectDialog v-if="inbox.isOpen" />
     <RouterLink v-if="failedWorks.length && $route.path !== '/history'" class="history-error" to="/history" role="status">
       {{ failedWorks.length }} 条作品保存失败，查看并重试
     </RouterLink>
     <AppDialog />
+    <UpdateNotice />
   </div>
 </template>
 
 <script setup lang="ts">
 import { failedWorks } from '@/features/history/works'
-import AddToProjectDialog from '@/components/common/AddToProjectDialog.vue'
+import { defineAsyncComponent, onMounted, onUnmounted } from 'vue'
+import { useAssetInboxStore } from '@/stores/assetInboxStore'
 import AppDialog from '@/components/common/AppDialog.vue'
+import UpdateNotice from '@/components/common/UpdateNotice.vue'
 import ClickSpark from '@/components/bits/ClickSpark.vue'
 import { useReducedMotion } from '@/composables/useReducedMotion'
+import { useUpdateStore } from '@/stores/updateStore'
 
+const AddToProjectDialog = defineAsyncComponent(() => import('@/components/common/AddToProjectDialog.vue'))
+const inbox = useAssetInboxStore()
 const reduced = useReducedMotion()
+const updateStore = useUpdateStore()
+
+onMounted(() => void updateStore.start())
+onUnmounted(() => updateStore.stop())
 </script>
 
 <style>

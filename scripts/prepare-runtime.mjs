@@ -116,7 +116,9 @@ function copyBrowser() {
   console.log(`[prepare-runtime] 浏览器完成：${version}（${size || '?'} MB）`)
 }
 
-if (!force && fs.existsSync(path.join(targetDir, binaryName))) {
+if (fs.existsSync(targetDir) && fs.realpathSync(sourceDir) === fs.realpathSync(targetDir)) {
+  console.log('[prepare-runtime] 复用指定的本地浏览器')
+} else if (!force && fs.existsSync(path.join(targetDir, binaryName))) {
   const marker = fs.existsSync(markerFile) ? fs.readFileSync(markerFile, 'utf8').trim() : ''
   if (marker === sourceDir) console.log(`[prepare-runtime] 浏览器已就绪：${targetDir}`)
   else copyBrowser()

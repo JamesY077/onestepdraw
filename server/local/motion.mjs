@@ -8,6 +8,8 @@
  * 只允许白名单 CDN，避免把本地服务变成任意代理。
  */
 import fs from 'node:fs'
+import { archiveLocalOutputs } from './workHistory.mjs'
+import { createStorageLayout, generatedFileUrl } from './storage.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -691,10 +693,29 @@ export function frameDiff(a, b) {
   return sum / a.length / 255
 }
 
-export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
-  const projectRoot = path.join(dataDir, 'motion-projects')
-  const cacheRoot = path.join(dataDir, 'motion-cache')
-  const exportRoot = path.join(dataDir, 'generated')
+export function createMotionService({
+  dataDir,
+  rootDir,
+  sendJson,
+  sendFile,
+  projectRoot,
+  cacheRoot,
+  generatedRoot,
+  exportRoot,
+  uploadsRoot,
+  historyRoot,
+}) {
+  const storage = createStorageLayout(dataDir)
+  projectRoot = path.resolve(projectRoot || storage.motionProjects)
+  cacheRoot = path.resolve(cacheRoot || storage.motionCache)
+  generatedRoot = path.resolve(generatedRoot || storage.generated)
+  // 动效渲染成片属于视频产物，统一落到 generated/videos；旧版平铺在 generated/ 的产物仍可检索。
+  exportRoot = path.resolve(exportRoot || storage.videos)
+  uploadsRoot = path.resolve(uploadsRoot || storage.uploads)
+  historyRoot = path.resolve(historyRoot || storage.history)
+  const legacyExportRoot = exportRoot === generatedRoot ? '' : generatedRoot
+  const outputRoots = [exportRoot, legacyExportRoot].filter(Boolean)
+  const outputUrl = (file) => generatedFileUrl(generatedRoot, file)
   const jobs = new Map()
   // 模板目录由前端启动时登记；本机 CLI Agent 通过 HTTP 检索，不依赖宿主工具。
   const catalogFile = path.join(cacheRoot, 'template-catalog.json')
@@ -703,6 +724,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
   fs.mkdirSync(projectRoot, { recursive: true })
   fs.mkdirSync(cacheRoot, { recursive: true })
   fs.mkdirSync(exportRoot, { recursive: true })
+  fs.mkdirSync(uploadsRoot, { recursive: true })
 
   const projectDir = (id) => path.join(projectRoot, safeId(id))
   const metaFile = (id) => path.join(projectDir(id), 'project.json')
@@ -1142,14 +1164,16 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
   }
 
   function removeGeneratedFor(id) {
-    try {
-      for (const name of fs.readdirSync(exportRoot)) {
-        if (name.startsWith(`${id}-`) && name.endsWith('.mp4')) {
-          fs.rmSync(path.join(exportRoot, name), { force: true })
+    for (const root of outputRoots) {
+      try {
+        for (const name of fs.readdirSync(root)) {
+          if (name.startsWith(`${id}-`) && name.endsWith('.mp4')) {
+            fs.rmSync(path.join(root, name), { force: true })
+          }
         }
+      } catch {
+        // 产物目录不存在或清理失败不影响主流程。
       }
-    } catch {
-      // 产物目录不存在或清理失败不影响主流程。
     }
   }
 
@@ -1163,9 +1187,11 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
         fs.rmSync(projectDir(entry.name), { recursive: true, force: true })
         removeGeneratedFor(entry.name)
       }
-      for (const name of fs.readdirSync(exportRoot)) {
-        if (name.startsWith('anim_') && name.endsWith('.mp4')) {
-          fs.rmSync(path.join(exportRoot, name), { force: true })
+      for (const root of outputRoots) {
+        for (const name of fs.readdirSync(root)) {
+          if (name.startsWith('anim_') && name.endsWith('.mp4')) {
+            fs.rmSync(path.join(root, name), { force: true })
+          }
         }
       }
     } catch {
@@ -1189,7 +1215,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     if (!localHosts.has(parsed.hostname) || !parsed.pathname.startsWith('/generated/uploads/')) {
       throw new Error('只允许导入本机 generated/uploads 里的上传素材')
     }
-    const uploadRoot = path.join(dataDir, 'generated', 'uploads')
+    const uploadRoot = uploadsRoot
     let relative
     try {
       relative = decodeURIComponent(parsed.pathname.slice('/generated/uploads/'.length))
@@ -1545,7 +1571,14 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
       activeRenders.add(next)
       next.status = 'running'
       next.startedRenderingAt = Date.now()
-      void runRender(next).finally(() => {
+      void runRender(next).then(async () => {
+        if (next.status !== 'succeeded' || next.trimmed) return
+        await archiveLocalOutputs({
+          source: 'video', key: next.id, createdAt: next.createdAt, projectId: next.projectId,
+          project: next.projectName, model: 'HyperFrames', duration: next.duration,
+          assets: [{ file: next.output, kind: 'video', ext: 'mp4' }],
+        }, { root: historyRoot })
+      }).finally(() => {
         activeRenders.delete(next)
         pumpRenderQueue()
       })
@@ -1585,7 +1618,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
         if (!probe.ok) {
           job.probeError = probe.error
           job.status = 'succeeded'
-          job.url = `/generated/${path.basename(job.output)}`
+          job.url = outputUrl(job.output)
           resolve()
           return
         }
@@ -1612,7 +1645,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
           total: probe.frames,
         }
         job.status = 'succeeded'
-        job.url = `/generated/${path.basename(job.output)}`
+        job.url = outputUrl(job.output)
         resolve()
       })
     })
@@ -1697,6 +1730,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     const job = {
       id: `render_${crypto.randomUUID().slice(0, 8)}`,
       projectId: id,
+      projectName: meta.name,
       dir,
       output,
       args,
@@ -1724,18 +1758,25 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     if (!readMeta(id)) throw new Error('动效工程不存在')
     const prefix = `${id}-`
     const requestedEnd = Math.max(0, Number(end) || 0)
-    const renders = fs.readdirSync(exportRoot)
-      .filter((name) => name.startsWith(prefix) && name.endsWith('.mp4'))
-      .map((name) => {
-        const file = path.join(exportRoot, name)
-        const stat = fs.statSync(file)
-        const match = name.match(/-e(\d+)\.mp4$/)
-        return {
-          name,
-          file,
-          mtime: stat.mtimeMs,
-          // 没有后缀的是完整渲染（旧版本也没有 --end），任何区间都能复用。
-          end: match ? Number(match[1]) / 1000 : 0,
+    const renders = outputRoots
+      .flatMap((root) => {
+        try {
+          return fs.readdirSync(root)
+            .filter((name) => name.startsWith(prefix) && name.endsWith('.mp4'))
+            .map((name) => {
+              const file = path.join(root, name)
+              const stat = fs.statSync(file)
+              const match = name.match(/-e(\d+)\.mp4$/)
+              return {
+                name,
+                file,
+                mtime: stat.mtimeMs,
+                // 没有后缀的是完整渲染（旧版本也没有 --end），任何区间都能复用。
+                end: match ? Number(match[1]) / 1000 : 0,
+              }
+            })
+        } catch {
+          return []
         }
       })
       .filter((item) => (requestedEnd ? item.end === 0 || item.end >= requestedEnd - 0.001 : item.end === 0))
@@ -1746,7 +1787,7 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
     const sourceMtime = entry && fs.existsSync(entry) ? fs.statSync(entry).mtimeMs : 0
     return {
       ok: true,
-      url: `/generated/${newest.name}`,
+      url: outputUrl(newest.file),
       updatedAt: newest.mtime,
       sourceUpdatedAt: sourceMtime,
       // 源码在最近一次渲染后又被改过：保留片段但不自动换成过期产物。
@@ -1755,6 +1796,9 @@ export function createMotionService({ dataDir, rootDir, sendJson, sendFile }) {
   }
 
   return {
+    projectRoot,
+    exportRoot,
+    historyRoot,
     async handle(req, res) {
       const url = new URL(req.url || '/', 'http://127.0.0.1')
       const pathname = url.pathname

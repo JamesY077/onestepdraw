@@ -14,12 +14,8 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
-import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js'
-import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js'
-import { PLYExporter } from 'three/examples/jsm/exporters/PLYExporter.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark'
+import type { SparkRenderer, SplatMesh } from '@sparkjsdev/spark'
 import { AssetError, fetchAssetBytes, detectModelFormat } from './assets'
 
 const CYAN = 0x38bdf8
@@ -184,7 +180,8 @@ export class HologramViewer {
   private resizeObserver: ResizeObserver | null = null
   private disposed = false
 
-  private spark: SparkRenderer
+  private spark?: SparkRenderer
+  private loadController?: AbortController
   private glowTexture = makeGlowTexture()
   private gridTexture = makeGridTexture()
   private state: ViewerState = 'idle'
@@ -257,14 +254,6 @@ export class HologramViewer {
       this.viewTween = null
     })
 
-    // Spark 负责所有高斯点云的排序与泼溅渲染，跟随普通 three 场景一起绘制。
-    // 略微扩大高斯覆盖范围，减轻放大查看时点与点之间的颗粒感。
-    this.spark = new SparkRenderer({
-      renderer: this.renderer,
-      maxStdDev: Math.sqrt(9),
-      preBlurAmount: 0.25,
-    })
-    this.scene.add(this.spark)
     this.scene.add(new THREE.HemisphereLight(0xbfe9ff, 0x0a111c, 1.15))
     this.addDirectionalLight(0xffffff, 2.1, [3.4, 5.2, 4.2])
     this.addDirectionalLight(CYAN_SOFT, 2.4, [-4.2, 2.4, -3.4])
@@ -495,7 +484,7 @@ export class HologramViewer {
     this.resizeObserver = null
     this.controls.dispose()
     this.clearModel()
-    this.spark.dispose()
+    this.spark?.dispose()
     this.scene.traverse((object) => {
       const mesh = object as THREE.Mesh
       mesh.geometry?.dispose?.()
@@ -511,7 +500,25 @@ export class HologramViewer {
     this.renderer.domElement.remove()
   }
 
+  private disposeMeshes(root: THREE.Object3D) {
+    const textures = new Set<THREE.Texture>()
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh
+      mesh.geometry?.dispose()
+      if (!mesh.material) return
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        for (const value of Object.values(material)) {
+          if (value instanceof THREE.Texture && value !== this.envTexture) textures.add(value)
+        }
+        material.dispose()
+      }
+    })
+    textures.forEach((texture) => texture.dispose())
+  }
+
   private clearModel() {
+    this.loadController?.abort()
+    this.loadController = undefined
     if (this.splat) {
       this.modelGroup.remove(this.splat)
       this.splat.dispose()
@@ -525,13 +532,7 @@ export class HologramViewer {
     this.overrideMaterials = []
     this.meshEntries = []
     // GLB / GLTF 分支自己创建材质，换模型时一并释放显存。
-    this.modelGroup.traverse((object) => {
-      const mesh = object as THREE.Mesh
-      mesh.geometry?.dispose?.()
-      const material = mesh.material as THREE.Material | THREE.Material[] | undefined
-      if (Array.isArray(material)) material.forEach((item) => item.dispose())
-      else material?.dispose?.()
-    })
+    this.disposeMeshes(this.modelGroup)
     this.modelGroup.clear()
     this.modelGroup.scale.setScalar(1)
   }
@@ -556,12 +557,15 @@ export class HologramViewer {
     this.scanRing.visible = false
     this.revealActive = false
 
-    const buffer = await fetchAssetBytes(rawUrl, (loaded, total) => this.onProgress?.(loaded, total))
+    this.loadController = new AbortController()
+    const { signal } = this.loadController
+    const buffer = await fetchAssetBytes(rawUrl, (loaded, total) => this.onProgress?.(loaded, total), signal)
+    signal.throwIfAborted()
     const format = detectModelFormat(buffer, rawUrl)
 
     let stats: ViewerStats
-    if (format === 'ply') stats = await this.addSplat(buffer)
-    else if (format === 'glb' || format === 'gltf') stats = await this.addGltf(buffer, format)
+    if (format === 'ply') stats = await this.addSplat(buffer, signal)
+    else if (format === 'glb' || format === 'gltf') stats = await this.addGltf(buffer, format, signal)
     else throw new AssetError('无法识别的 3D 文件格式', 'format')
 
     this.placeholder.visible = false
@@ -589,12 +593,32 @@ export class HologramViewer {
    * 摆正后的包围盒是一个轴置换（x'=z, y'=-y, z'=x），直接换算成新的 AABB，
    * 再按最长边归一化，避免长条 / 扁平模型被裁到画外。
    */
-  private async addSplat(buffer: ArrayBuffer): Promise<ViewerStats> {
+  private async addSplat(buffer: ArrayBuffer, signal: AbortSignal): Promise<ViewerStats> {
+    // 仅预览高斯点云时下载 Spark 并分配渲染资源。
+    const { SparkRenderer, SplatMesh } = await import('@sparkjsdev/spark')
+    signal.throwIfAborted()
+    if (!this.spark) {
+      this.spark = new SparkRenderer({
+        renderer: this.renderer,
+        maxStdDev: 3,
+        preBlurAmount: 0.25,
+      })
+      this.scene.add(this.spark)
+    }
     const mesh = new SplatMesh({ fileBytes: buffer })
-    await mesh.initialized
+    try {
+      await mesh.initialized
+      signal.throwIfAborted()
+    } catch (error) {
+      mesh.dispose()
+      throw error
+    }
 
     const box = mesh.getBoundingBox()
-    if (box.isEmpty()) throw new AssetError('点云数据为空', 'format')
+    if (box.isEmpty()) {
+      mesh.dispose()
+      throw new AssetError('点云数据为空', 'format')
+    }
     const rotated = new THREE.Box3(
       new THREE.Vector3(box.min.z, -box.max.y, box.min.x),
       new THREE.Vector3(box.max.z, -box.min.y, box.max.x),
@@ -612,7 +636,7 @@ export class HologramViewer {
     return { kind: 'splat', count: mesh.packedSplats?.numSplats ?? 0, bytes: buffer.byteLength }
   }
 
-  private async addGltf(buffer: ArrayBuffer, format: 'glb' | 'gltf'): Promise<ViewerStats> {
+  private async addGltf(buffer: ArrayBuffer, format: 'glb' | 'gltf', signal: AbortSignal): Promise<ViewerStats> {
     const loader = new GLTFLoader()
     const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
       loader.parse(
@@ -624,6 +648,10 @@ export class HologramViewer {
     })
 
     const root = gltf.scene
+    if (signal.aborted) {
+      this.disposeMeshes(root)
+      signal.throwIfAborted()
+    }
     let triangles = 0
     this.meshEntries = []
     root.traverse((child) => {
@@ -862,6 +890,7 @@ export class HologramViewer {
     switch (format) {
       case 'glb':
       case 'gltf': {
+        const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js')
         const exporter = new GLTFExporter()
         const result = await exporter.parseAsync(this.modelGroup, {
           binary: format === 'glb',
@@ -871,14 +900,17 @@ export class HologramViewer {
         return new Blob([JSON.stringify(result, null, 2)], { type: 'model/gltf+json' })
       }
       case 'obj': {
+        const { OBJExporter } = await import('three/examples/jsm/exporters/OBJExporter.js')
         const text = new OBJExporter().parse(this.modelGroup)
         return new Blob([text], { type: 'text/plain' })
       }
       case 'stl': {
+        const { STLExporter } = await import('three/examples/jsm/exporters/STLExporter.js')
         const data = new STLExporter().parse(this.modelGroup, { binary: true }) as BlobPart
         return new Blob([data], { type: 'model/stl' })
       }
       default: {
+        const { PLYExporter } = await import('three/examples/jsm/exporters/PLYExporter.js')
         // PLYExporter 是回调式 API，binary 模式返回 DataView。
         const data = await new Promise<BlobPart | null>((resolve) => {
           new PLYExporter().parse(this.modelGroup, (result) => resolve(result as unknown as BlobPart), {

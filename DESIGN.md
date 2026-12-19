@@ -37,7 +37,7 @@
 
 - 时长：140 / 220 / 380 / 560ms，缓动 `--sf-ease-out`。
 - 只在三处使用：页面进入一次、消息出现、交互反馈（悬停/展开/弹层）。
-- 循环动画（DotGrid、RotatingText）在页面隐藏或系统开启"减少动态"时停止。
+- 循环动画在页面隐藏或系统开启"减少动态"时停止。
 - 所有动效必须有 `prefers-reduced-motion` 静态降级；装饰不能影响内容可见性。
 
 ## 5. vue-bits 组件来源
@@ -50,8 +50,7 @@ npx jsrepo init https://raw.githubusercontent.com/DavidHDev/vue-bits/main/public
 npx jsrepo add FadeContent --registry https://raw.githubusercontent.com/DavidHDev/vue-bits/main/public/r --yes
 ```
 
-当前使用：SplitText、BlurText、RotatingText、ShinyText、CountUp、Magnet、FadeContent、
-ClickSpark、Aurora、StarBorder、GlareHover、DotGrid、SpotlightCard。
+当前使用 SplitText、ShinyText、FadeContent、ClickSpark、GradientASCII、GlassSurface、SpotlightCard。
 重型背景类组件默认不引入，避免拖慢首屏。
 
 > **许可注意（Commons Clause）**：这些组件可以随应用一起商用，但**不能**把组件本身

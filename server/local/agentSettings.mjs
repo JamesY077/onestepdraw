@@ -11,88 +11,18 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import {
+  AGENT_VIDEO_MODEL_DEFINITIONS,
+  AGENT_VIDEO_MODEL_IDS,
+  DEFAULT_AGENT_VIDEO_MODEL,
+  agentVideoModelCapability,
+  canonicalAgentVideoModelId,
+} from '../shared/videoModels.mjs'
+
+export * from '../shared/videoModels.mjs'
 
 export const AGENT_SETTINGS_VERSION = 'stepframe-agent-settings/v1'
 export const AGENT_SETTINGS_STORAGE_FILE = path.join('generated', 'agent-settings.json')
-export const DEFAULT_AGENT_VIDEO_MODEL = 'HappyWan'
-
-export const AGENT_VIDEO_MODEL_DEFINITIONS = {
-  HappyWan: {
-    model: 'HappyWan',
-    label: 'HappyWan',
-    provider: 'happywan',
-    requestMode: 'happywan',
-    aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', 'adaptive'],
-    defaultAspect: 'adaptive',
-    resolutions: ['1080P', '720P', '480P'],
-    defaultResolution: '1080P',
-    minDuration: 2,
-    maxDuration: 45,
-    defaultDuration: 5,
-    supportsSmartVideoDuration: true,
-    supportsEdit: true,
-    supportsExtend: true,
-  },
-  'HappyWan-Prime': {
-    model: 'HappyWan-Prime',
-    label: 'HappyWan Prime',
-    provider: 'happywan',
-    requestMode: 'happywan',
-    aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', 'adaptive'],
-    defaultAspect: 'adaptive',
-    resolutions: ['1080P', '720P', '480P'],
-    defaultResolution: '1080P',
-    minDuration: 2,
-    maxDuration: 45,
-    defaultDuration: 5,
-    supportsSmartVideoDuration: true,
-    supportsEdit: true,
-    supportsExtend: true,
-  },
-  'MiniMax-H3': {
-    model: 'MiniMax-H3',
-    label: 'MiniMax H3',
-    provider: 'minimax-h3',
-    requestMode: 'minimax-h3',
-    aspectRatios: ['16:9', '9:16', '1:1'],
-    defaultAspect: '16:9',
-    resolutions: ['768P', '1080P', '2K'],
-    defaultResolution: '768P',
-    minDuration: 4,
-    maxDuration: 15,
-    defaultDuration: 5,
-    supportsSmartVideoDuration: false,
-    supportsEdit: false,
-    supportsExtend: false,
-  },
-}
-
-export const AGENT_VIDEO_MODEL_IDS = Object.keys(AGENT_VIDEO_MODEL_DEFINITIONS)
-
-/** 返回规范模型 ID；无法识别时返回空字符串（用于校验请求体，不静默回落）。 */
-export function canonicalAgentVideoModelId(value) {
-  const raw = String(value ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-')
-  if (!raw) return ''
-  if (raw === 'happywan') return 'HappyWan'
-  if (raw === 'happywan-prime' || raw === 'happywanprime' || raw === 'happywan-pro') return 'HappyWan-Prime'
-  if (raw === 'minimax-h3' || raw === 'minimaxh3' || raw === 'h3' || raw === 'minimax') return 'MiniMax-H3'
-  return ''
-}
-
-/** 合法模型 ID 归一化；缺失或非法时回落到 fallback（默认 HappyWan）。 */
-export function normalizeAgentVideoModelId(value, fallback = DEFAULT_AGENT_VIDEO_MODEL) {
-  const canonical = canonicalAgentVideoModelId(value)
-  if (canonical) return canonical
-  const safeFallback = AGENT_VIDEO_MODEL_DEFINITIONS[fallback]
-    ? fallback
-    : DEFAULT_AGENT_VIDEO_MODEL
-  return safeFallback
-}
-
-export function agentVideoModelCapability(value) {
-  const id = normalizeAgentVideoModelId(value)
-  return AGENT_VIDEO_MODEL_DEFINITIONS[id] || AGENT_VIDEO_MODEL_DEFINITIONS[DEFAULT_AGENT_VIDEO_MODEL]
-}
 
 function settingsFile(dataDir) {
   return path.join(dataDir, AGENT_SETTINGS_STORAGE_FILE)

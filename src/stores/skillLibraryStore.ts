@@ -141,7 +141,7 @@ export const useSkillLibraryStore = defineStore('skillLibrary', () => {
     const skillStore = useSkillStore()
     if (skillStore.activeSkills.some((item) => item.name === skill.name)) return 'duplicate'
     if (skillStore.activeSkills.length >= MAX_ACTIVE_SKILLS) return 'full'
-    const added = skillStore.addActiveSkillFromContent(skill.content, `${skill.name}.md`)
+    const added = skillStore.addActiveSkillFromContent(skill.content, `${skill.name}.md`, Boolean(skill.thirdParty))
     return added ? 'added' : 'duplicate'
   }
 

@@ -10,34 +10,22 @@
  * 用户装完 App 就能直接跑完整流水线，不需要再下载语音模型 / 浏览器 / ffmpeg。
  *
  *   npm run prepare:pipeline
- *   npm run prepare:pipeline -- --force   # 强制重新编译 bundle
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { createRequire } from 'node:module'
+import { ensureRemotion, remotionDir } from './remotion-dependencies.mjs'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const asrBin = path.join(root, '.runtime', 'tools', 'asr', 'bin', 'stepframe-asr')
 const asrModel = path.join(root, '.runtime', 'asr', 'models', 'stepframe-asr-v1.bin')
 const ASR_MODEL_BYTES = 190085487
-const remotionDir = path.join(root, 'pipeline', 'remotion')
-const remotionCli = path.join(remotionDir, 'node_modules', '@remotion', 'cli', 'remotion-cli.js')
-const bundleDir = path.join(remotionDir, 'bundle')
-const force = process.argv.includes('--force')
-const require = createRequire(import.meta.url)
-
-function fail(message) {
-  console.error(`[prepare-pipeline] ${message}`)
-  process.exit(1)
-}
-
 function run(command, args, options = {}) {
   console.log(`[prepare-pipeline] $ ${command} ${args.join(' ')}`)
   const result = spawnSync(command, args, { stdio: 'inherit', cwd: options.cwd || root, env: { ...process.env, ...options.env } })
-  if (result.status !== 0) fail(`${command} 退出码 ${result.status}`)
+  if (result.status !== 0) throw new Error(`${command} 退出码 ${result.status}`)
 }
 
 function asrReady() {
@@ -51,21 +39,12 @@ function asrReady() {
   return fs.statSync(asrModel).size >= ASR_MODEL_BYTES * 0.95
 }
 
-function ensureRenderer() {
-  try {
-    require.resolve('@remotion/renderer')
-  } catch {
-    fail('缺少 @remotion/renderer：先在仓库根目录执行 npm install')
-  }
-}
-
 /**
  * sourcemap 只用于调试，不进安装包（124 个文件约 30MB）。
  * 删文件还不够：webpack 会在 js 末尾留 sourceMappingURL 注释，渲染时 Chromium
  * 仍会去请求不存在的 map，Remotion 的静态服务直接 ENOENT。注释也一起清掉。
  */
-function stripSourceMaps() {
-  if (!fs.existsSync(bundleDir)) return
+function stripSourceMaps(bundleDir) {
   let removed = 0
   for (const file of fs.readdirSync(bundleDir)) {
     const target = path.join(bundleDir, file)
@@ -88,9 +67,8 @@ function stripSourceMaps() {
  * Remotion 打包时会把构建机的绝对路径和 git 远端写进 index.html。
  * 安装包要发给用户，这些信息不该跟出去，统一清成中性值。
  */
-function scrubBundleMetadata() {
+function scrubBundleMetadata(bundleDir) {
   const indexPath = path.join(bundleDir, 'index.html')
-  if (!fs.existsSync(indexPath)) return
   const source = fs.readFileSync(indexPath, 'utf8')
   const next = source
     .replace(/window\.remotion_cwd = "[^"]*";/g, 'window.remotion_cwd = "/";')
@@ -101,39 +79,39 @@ function scrubBundleMetadata() {
 }
 
 function bundleFilm() {
-  if (!force && fs.existsSync(path.join(bundleDir, 'index.html'))) {
-    console.log('[prepare-pipeline] Remotion bundle 已存在，跳过编译（--force 可重建）')
-    stripSourceMaps()
-    scrubBundleMetadata()
-    return
+  const cli = ensureRemotion()
+  const bundle = path.join(remotionDir, 'bundle')
+  const staging = fs.mkdtempSync(path.join(remotionDir, '.bundle-'))
+  const next = path.join(staging, 'next')
+  const previous = path.join(staging, 'previous')
+  try {
+    const publicDir = path.join(staging, 'public')
+    fs.mkdirSync(publicDir)
+    run(process.execPath, [cli, 'bundle', 'src/index.ts', `--public-dir=${publicDir}`, `--out-dir=${path.relative(remotionDir, next)}`, '--log=error'], { cwd: remotionDir })
+    stripSourceMaps(next)
+    scrubBundleMetadata(next)
+    if (fs.existsSync(bundle)) fs.renameSync(bundle, previous)
+    try {
+      fs.renameSync(next, bundle)
+    } catch (error) {
+      if (fs.existsSync(previous)) fs.renameSync(previous, bundle)
+      throw error
+    }
+    console.log('[prepare-pipeline] Remotion bundle 已生成')
+  } finally {
+    if (fs.existsSync(bundle) || !fs.existsSync(previous)) fs.rmSync(staging, { recursive: true, force: true })
   }
-  if (!fs.existsSync(remotionCli)) {
-    console.log('[prepare-pipeline] 安装 Remotion 编译依赖')
-    run('npm', ['install', '--no-audit', '--no-fund'], { cwd: remotionDir })
-  }
-  fs.rmSync(bundleDir, { recursive: true, force: true })
-  run('node', [
-    remotionCli,
-    'bundle',
-    'src/index.ts',
-    `--out-dir=${path.relative(remotionDir, bundleDir)}`,
-    '--log=error',
-  ], { cwd: remotionDir })
-  if (!fs.existsSync(path.join(bundleDir, 'index.html'))) fail('bundle 生成后找不到 index.html')
-  stripSourceMaps()
-  scrubBundleMetadata()
-  console.log('[prepare-pipeline] Remotion bundle 已生成')
 }
 
 function main() {
   if (!asrReady()) {
     console.log('[prepare-pipeline] 语音模型运行时不完整，先执行 setup:pipeline')
-    run('node', [path.join(root, 'scripts', 'setup-animation-pipeline.mjs')])
+    run(process.execPath, [path.join(root, 'scripts', 'setup-animation-pipeline.mjs')])
   }
-  if (!asrReady()) fail('语音模型 / stepframe-asr-v1.bin 仍未就绪，无法打包')
-  ensureRenderer()
+  if (!asrReady()) throw new Error('语音模型 / stepframe-asr-v1.bin 仍未就绪，无法打包')
   bundleFilm()
   console.log('[prepare-pipeline] 完成：语音模型、Remotion bundle 都已就绪')
 }
 
-main()
+if (process.argv.includes('--film-only')) bundleFilm()
+else main()

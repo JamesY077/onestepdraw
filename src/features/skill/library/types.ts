@@ -18,6 +18,8 @@ export interface DistilledSkill {
   /** 原始仓库或方法出处。 */
   origin?: string
   license?: string
+  /** 是否为第三方来源（外部开源项目或工具文档），非步帧官方原创。 */
+  thirdParty?: boolean
   /** 适用场景标签。 */
   channels: SkillChannel[]
   /** 领域标签，用于搜索与展示。 */

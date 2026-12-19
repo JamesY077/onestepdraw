@@ -1022,6 +1022,31 @@ try {
     }
   }
   const { useAgentStore } = await server.ssrLoadModule('/src/stores/agentStore.ts')
+  {
+    const { loadConversations, saveConversations } = await server.ssrLoadModule('/src/features/agent/conversationStorage.ts')
+    const key = 'onestep_agent_conversations_v1'
+    const message = { role: 'assistant', content: '旧对话', template: { id: 'old' } }
+    const base = { title: '历史', createdAt: 1, updatedAt: 2, messages: [message] }
+    localStorage.setItem(key, JSON.stringify([
+      null, { id: 'invalid' }, { ...base, id: 'normal' },
+      {
+        ...base, id: 'legacy', updatedAt: 3,
+        messages: [null, { ...message, run: { status: 'running' }, generations: [null, { id: 'g', status: 'succeeded' }] }],
+        production: { status: 'running', shots: [null, { status: 'running', generationId: 'g' }, { status: 'running' }] },
+      },
+    ]))
+    const conversations = loadConversations()
+    assert.deepEqual(conversations.map((item) => item.id), ['legacy', 'normal'])
+    const [legacy] = conversations
+    assert.equal(legacy.messages[0].templates[0].id, 'old')
+    assert.deepEqual(legacy.messages[0].run.activities, [])
+    assert.equal(legacy.production.status, 'paused')
+    assert.deepEqual(legacy.production.shots.map((item) => item.status), ['succeeded', 'failed'])
+    assert.equal(legacy.production.shots[0].error, undefined)
+    saveConversations(conversations)
+    assert.equal(loadConversations().length, 2)
+    localStorage.removeItem(key)
+  }
   const store = useAgentStore()
   const queuedResponses = []
   const localAgentRequests = []

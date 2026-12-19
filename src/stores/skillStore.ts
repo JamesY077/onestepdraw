@@ -183,8 +183,10 @@ export const useSkillStore = defineStore('skill', () => {
   }
 
   /** 直接用一段 skill markdown 文本新增一份上传 Skill。 */
-  function addActiveSkillFromContent(content: string, fileName = 'skill.md') {
-    return addActiveSkill(parseSkillContent(content, fileName))
+  function addActiveSkillFromContent(content: string, fileName = 'skill.md', thirdParty = false) {
+    const skill = parseSkillContent(content, fileName)
+    if (thirdParty) skill.thirdParty = true
+    return addActiveSkill(skill)
   }
 
   /** 移除指定位置的上传 Skill。 */

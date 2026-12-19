@@ -10,7 +10,7 @@ export interface AgentConversationBridge {
   restoreArchivedConversation(conversation: AgentConversation, projectId: string): AgentConversation
 }
 
-const CONVERSATIONS_STORAGE_KEY = 'onestep_agent_conversations_v1'
+export const CONVERSATIONS_STORAGE_KEY = 'onestep_agent_conversations_v1'
 
 let bridge: AgentConversationBridge | null = null
 
@@ -22,7 +22,7 @@ function readStoredConversations(): AgentConversation[] {
   try {
     const raw = localStorage.getItem(CONVERSATIONS_STORAGE_KEY)
     const parsed = raw ? JSON.parse(raw) : []
-    return Array.isArray(parsed) ? parsed : []
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item?.id === 'string') : []
   } catch {
     return []
   }

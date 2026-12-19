@@ -11,16 +11,29 @@ import type { VideoProviderAdapter } from './types'
  * - edit 模式必须 ratio=adaptive、duration=-1；extend 模式只支持 reference_video。
  */
 
-// 任务创建接口（相对 /api/v1，与 axios baseURL 拼接）。
-export const HAPPYWAN_TASKS_ENDPOINT = '/multimodal/happywan/videos/video-synthesis'
-// 单个任务查询接口前缀，完整路径为 `${HAPPYWAN_QUERY_TASKS_ENDPOINT}/{task_id}`。
-export const HAPPYWAN_QUERY_TASKS_ENDPOINT = '/multimodal/happywan/videos/tasks'
+import {
+  HAPPYWAN_TASKS_ENDPOINT,
+  HAPPYWAN_QUERY_TASKS_ENDPOINT,
+  HAPPYWAN_MODEL_IDS,
+  HAPPYWAN_RESOLUTIONS,
+  HAPPYWAN_RATIOS,
+  HAPPYWAN_TASK_TYPES,
+  HAPPYWAN_OUTPUT_FORMATS,
+  normalizeHappyWanResolution,
+  normalizeHappyWanStatusValue,
+} from '../../../../server/shared/happyWan.mjs'
 
-export const HAPPYWAN_MODEL_IDS = ['HappyWan', 'HappyWan-Prime'] as const
-export const HAPPYWAN_RESOLUTIONS = ['1080P', '720P', '480P'] as const
-export const HAPPYWAN_RATIOS = ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'] as const
-export const HAPPYWAN_TASK_TYPES = ['auto', 'reference', 'edit', 'extend'] as const
-export const HAPPYWAN_OUTPUT_FORMATS = ['mp4', 'mov'] as const
+export {
+  HAPPYWAN_TASKS_ENDPOINT,
+  HAPPYWAN_QUERY_TASKS_ENDPOINT,
+  HAPPYWAN_MODEL_IDS,
+  HAPPYWAN_RESOLUTIONS,
+  HAPPYWAN_RATIOS,
+  HAPPYWAN_TASK_TYPES,
+  HAPPYWAN_OUTPUT_FORMATS,
+  normalizeHappyWanResolution,
+  normalizeHappyWanStatusValue,
+}
 
 export type HappyWanMediaType =
   | 'first_frame'
@@ -35,41 +48,6 @@ export type HappyWanRatio = (typeof HAPPYWAN_RATIOS)[number]
 export interface HappyWanMediaItem {
   type: HappyWanMediaType
   url: string
-}
-
-export function normalizeHappyWanStatusValue(value: unknown): string {
-  const raw = String(value || '').trim().toUpperCase()
-  switch (raw) {
-    case 'PENDING':
-    case 'QUEUED':
-    case 'CREATED':
-      return 'pending'
-    case 'RUNNING':
-    case 'PROCESSING':
-      return 'running'
-    case 'SUCCEEDED':
-    case 'SUCCESS':
-    case 'COMPLETED':
-      return 'succeeded'
-    case 'FAILED':
-    case 'ERROR':
-      return 'failed'
-    case 'CANCELED':
-    case 'CANCELLED':
-      return 'cancelled'
-    case 'UNKNOWN':
-      return 'unknown'
-    default:
-      return raw ? raw.toLowerCase() : 'pending'
-  }
-}
-
-export function normalizeHappyWanResolution(value: unknown): HappyWanResolution {
-  const raw = String(value || '').trim().toUpperCase()
-  if (raw === '480P' || raw === '480') return '480P'
-  if (raw === '720P' || raw === '720') return '720P'
-  if (raw === '1080P' || raw === '1080') return '1080P'
-  return '1080P'
 }
 
 export function normalizeHappyWanRatio(value: unknown): HappyWanRatio {

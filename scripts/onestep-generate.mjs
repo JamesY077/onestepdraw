@@ -15,23 +15,46 @@
  *   ONESTEP_VIDEO_MODEL  可选，默认 HappyWan（由设置页「视频模型」同步）；也可用 --model 指定 HappyWan-Prime / MiniMax-H3
  *   ONESTEP_ALLOW_GENERATION=0 时直接退出，供普通对话 fail-closed
  *
- * 生成结果保存到项目根目录的 generated/，并在 stdout 打印 Markdown 可用的
- * /generated/... 链接（本地服务会托管这个目录）。
+ * 生成结果统一保存到数据目录的 generated/ 下并按类型分类：图片 images/、视频 videos/、音频 audio/，
+ * 并在 stdout 打印 Markdown 可用的 /generated/... 链接（本地服务会托管这个目录）。
  */
 
 import fs from 'node:fs/promises'
+import {
+  HAPPYWAN_TASKS_ENDPOINT as HAPPYWAN_CREATE_ENDPOINT,
+  HAPPYWAN_QUERY_TASKS_ENDPOINT as HAPPYWAN_QUERY_ENDPOINT,
+  HAPPYWAN_TASK_TYPES,
+  HAPPYWAN_OUTPUT_FORMATS,
+  HAPPYWAN_RATIOS,
+  HAPPYWAN_RESOLUTIONS,
+  normalizeHappyWanStatusValue as normalizeHappyWanStatus,
+  normalizeHappyWanResolution,
+} from '../server/shared/happyWan.mjs'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { archiveLocalOutputs } from '../server/local/workHistory.mjs'
+import { createStorageLayout, generatedFileUrl } from '../server/local/storage.mjs'
 import { fileURLToPath } from 'node:url'
+import {
+  AGENT_VIDEO_MODEL_DEFINITIONS,
+  DEFAULT_AGENT_VIDEO_MODEL,
+  canonicalAgentVideoModelId,
+} from '../server/shared/videoModels.mjs'
+
+export { normalizeHappyWanResolution, normalizeHappyWanStatus }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
-const outputDir = path.join(projectRoot, 'generated')
+const storage = createStorageLayout(process.env.ONESTEP_DATA_DIR || projectRoot)
+const outputDir = storage.generated
+const historyRoot = storage.history
+const archiveOptions = { root: historyRoot }
 
 const API_BASE = (process.env.STEPFRAME_BASE_URL || 'https://aiping.cn/api/v1').replace(/\/+$/, '')
 const API_KEY = process.env.STEPFRAME_API_KEY || process.env.STEPFRAME_KEY || ''
 
 const IMAGE_MODEL = process.env.ONESTEP_IMAGE_MODEL || 'MiniMax-H3-Image'
-const DEFAULT_VIDEO_MODEL = process.env.ONESTEP_VIDEO_MODEL || 'HappyWan'
+const DEFAULT_VIDEO_MODEL = process.env.ONESTEP_VIDEO_MODEL || DEFAULT_AGENT_VIDEO_MODEL
 // 旁白模型与音色表跟外部 Agent 网关共用一份，避免两套提示词选出不同声音。
 const { SPEECH_MODEL, NARRATION_VOICES } = await import('../server/local/speech.mjs')
 
@@ -46,14 +69,7 @@ const IMAGE_SIZES = {
   '9:16': '1600x2848',
 }
 
-const VIDEO_RATIOS = ['16:9', '9:16', '1:1']
-const HAPPYWAN_MODELS = ['HappyWan', 'HappyWan-Prime']
-const HAPPYWAN_RATIOS = ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
-const HAPPYWAN_RESOLUTIONS = ['1080P', '720P', '480P']
-const HAPPYWAN_TASK_TYPES = ['auto', 'reference', 'edit', 'extend']
-const HAPPYWAN_OUTPUT_FORMATS = ['mp4', 'mov']
-const HAPPYWAN_CREATE_ENDPOINT = '/multimodal/happywan/videos/video-synthesis'
-const HAPPYWAN_QUERY_ENDPOINT = '/multimodal/happywan/videos/tasks'
+const VIDEO_RATIOS = AGENT_VIDEO_MODEL_DEFINITIONS['MiniMax-H3'].aspectRatios
 const MINIMAX_CREATE_ENDPOINT = '/multimodal/minimax/videos/video_generation'
 const MINIMAX_QUERY_ENDPOINT = '/multimodal/minimax/videos/query/video_generation'
 
@@ -86,7 +102,9 @@ export function optionValues(options, ...keys) {
     if (raw === undefined) continue
     const list = Array.isArray(raw) ? raw : [raw]
     for (const item of list) {
-      for (const part of String(item).split(',')) {
+      const value = String(item).trim()
+      const parts = /^data:/i.test(value) ? [value] : value.split(',')
+      for (const part of parts) {
         const trimmed = part.trim()
         if (trimmed) values.push(trimmed)
       }
@@ -96,8 +114,13 @@ export function optionValues(options, ...keys) {
 }
 
 export function optionValue(options, ...keys) {
-  const values = optionValues(options, ...keys)
-  return values.length ? values[values.length - 1] : undefined
+  // 单值参数保留提示词、路径及 data URL 内部的逗号。
+  for (const key of keys) {
+    const value = options[key]
+    const last = Array.isArray(value) ? value.at(-1) : value
+    if (last !== undefined && String(last).trim()) return String(last).trim()
+  }
+  return undefined
 }
 
 export function parseBoolOption(value, fallback) {
@@ -109,34 +132,12 @@ export function parseBoolOption(value, fallback) {
 }
 
 export function canonicalVideoModel(value) {
-  const raw = String(value || '').trim().toLowerCase().replace(/[\s_]+/g, '-')
-  if (!raw) return 'HappyWan'
-  if (raw === 'happywan') return 'HappyWan'
-  if (raw === 'happywan-prime' || raw === 'happywanprime' || raw === 'happywan-pro') return 'HappyWan-Prime'
-  if (raw === 'minimax-h3' || raw === 'minimaxh3' || raw === 'h3' || raw === 'minimax') return 'MiniMax-H3'
-  return String(value).trim()
+  const input = String(value ?? '').trim()
+  return canonicalAgentVideoModelId(input) || input || DEFAULT_AGENT_VIDEO_MODEL
 }
 
 export function isHappyWanModel(model) {
-  return HAPPYWAN_MODELS.includes(canonicalVideoModel(model))
-}
-
-export function normalizeHappyWanResolution(value) {
-  const raw = String(value || '').trim().toUpperCase()
-  if (raw === '480' || raw === '480P') return '480P'
-  if (raw === '720' || raw === '720P') return '720P'
-  return '1080P'
-}
-
-export function normalizeHappyWanStatus(value) {
-  const raw = String(value || '').trim().toUpperCase()
-  if (['PENDING', 'QUEUED', 'CREATED'].includes(raw)) return 'pending'
-  if (['RUNNING', 'PROCESSING'].includes(raw)) return 'running'
-  if (['SUCCEEDED', 'SUCCESS', 'COMPLETED'].includes(raw)) return 'succeeded'
-  if (['FAILED', 'ERROR'].includes(raw)) return 'failed'
-  if (['CANCELED', 'CANCELLED'].includes(raw)) return 'cancelled'
-  if (raw === 'UNKNOWN') return 'unknown'
-  return raw ? raw.toLowerCase() : 'pending'
+  return AGENT_VIDEO_MODEL_DEFINITIONS[canonicalVideoModel(model)]?.provider === 'happywan'
 }
 
 function mediaMimeType(filePath, kind) {
@@ -162,7 +163,8 @@ export async function toMediaUrl(value, kind, label) {
   const raw = String(value || '').trim()
   if (!raw) return ''
   if (/^(?:https?:\/\/|data:)/i.test(raw)) return raw
-  const filePath = path.isAbsolute(raw) ? raw : path.resolve(projectRoot, raw)
+  const generated = raw.match(/^\/?generated\/(.+)$/)
+  const filePath = generated ? path.resolve(outputDir, generated[1]) : path.resolve(projectRoot, raw)
   try {
     const buffer = await fs.readFile(filePath)
     return `data:${mediaMimeType(filePath, kind)};base64,${buffer.toString('base64')}`
@@ -230,29 +232,37 @@ function extensionOf(url, fallback) {
   return fallback
 }
 
-async function saveBuffer(buffer, filename, fallback) {
-  await fs.mkdir(outputDir, { recursive: true })
-  const filePath = path.join(outputDir, filename)
+async function saveBuffer(buffer, filename, fallback, category = 'images') {
+  const categoryDir = category === 'images'
+    ? storage.images
+    : category === 'videos'
+      ? storage.videos
+      : category === 'audio'
+        ? storage.audio
+        : outputDir
+  await fs.mkdir(categoryDir, { recursive: true })
+  const ext = path.extname(filename)
+  const filePath = path.join(categoryDir, path.basename(filename, ext) + '-' + randomUUID().slice(0, 8) + ext)
   await fs.writeFile(filePath, buffer)
   return {
     absolutePath: filePath,
-    relativePath: `/generated/${path.basename(filePath)}`,
+    relativePath: generatedFileUrl(outputDir, filePath),
     extension: path.extname(filePath).slice(1) || fallback,
   }
 }
 
-async function saveRemote(url, filenamePrefix, fallbackExtension) {
+async function saveRemote(url, filenamePrefix, fallbackExtension, category = 'images') {
   if (url.startsWith('data:')) {
     const base64 = url.split(',')[1] || ''
     const buffer = Buffer.from(base64, 'base64')
-    return saveBuffer(buffer, `${filenamePrefix}.${fallbackExtension}`, fallbackExtension)
+    return saveBuffer(buffer, `${filenamePrefix}.${fallbackExtension}`, fallbackExtension, category)
   }
 
   const response = await fetch(url, { signal: AbortSignal.timeout(180_000) })
   if (!response.ok) throw new Error(`下载生成结果失败（${response.status}）。`)
   const buffer = Buffer.from(await response.arrayBuffer())
   const extension = extensionOf(url, fallbackExtension).replace('.', '')
-  return saveBuffer(buffer, `${filenamePrefix}.${extension}`, extension)
+  return saveBuffer(buffer, `${filenamePrefix}.${extension}`, extension, category)
 }
 
 async function generateImage(options) {
@@ -280,10 +290,14 @@ async function generateImage(options) {
 
   const files = []
   for (let index = 0; index < urls.length; index += 1) {
-    const file = await saveRemote(urls[index], `${timestamp()}-image-${index + 1}`, 'png')
+    const file = await saveRemote(urls[index], `${timestamp()}-image-${index + 1}`, 'png', 'images')
     files.push(file)
   }
 
+  await archiveLocalOutputs({
+    source: 'agent', key: files[0].relativePath, createdAt: Date.now(), prompt, model: IMAGE_MODEL, aspectRatio: ratio,
+    assets: files.map((item) => ({ file: item.absolutePath, kind: 'image', ext: item.extension })),
+  }, archiveOptions)
   console.log(`图片生成完成（${IMAGE_MODEL}，${ratio}）。`)
   files.forEach((file, index) => {
     console.log(`图片 ${index + 1}：${file.absolutePath}`)
@@ -390,11 +404,11 @@ export async function buildHappyWanVideoRequest(options, model, prompt) {
   const ratio = isLockedTask ? 'adaptive' : rawRatio || 'adaptive'
 
   const rawResolution = String(optionValue(options, 'resolution') || '').trim().toUpperCase()
-  let resolution = '1080P'
-  if (['480', '480P'].includes(rawResolution)) resolution = '480P'
-  else if (['720', '720P'].includes(rawResolution)) resolution = '720P'
-  else if (['1080', '1080P', '2K', '4K'].includes(rawResolution)) resolution = '1080P'
-  else if (rawResolution) fail('HappyWan resolution 仅支持：1080P / 720P / 480P。')
+  const resolution = normalizeHappyWanResolution(rawResolution)
+  if (rawResolution && !['2K', '4K'].includes(rawResolution) &&
+      !HAPPYWAN_RESOLUTIONS.some((item) => item === rawResolution || item === rawResolution + 'P')) {
+    fail('HappyWan resolution 仅支持：1080P / 720P / 480P。')
+  }
 
   const rawDuration = optionValue(options, 'duration')
   let duration
@@ -498,16 +512,21 @@ async function generateVideo(options) {
     fail(`等待超时，视频仍在生成（task: ${taskId}）。可以稍后用同一 task_id 查询。`)
   }
 
-  const video = await saveRemote(last.videoUrl, `${timestamp()}-video`, 'mp4')
+  const video = await saveRemote(last.videoUrl, `${timestamp()}-video`, 'mp4', 'videos')
   let cover = null
   if (last.coverUrl) {
     try {
-      cover = await saveRemote(last.coverUrl, `${timestamp()}-video-cover`, 'png')
+      cover = await saveRemote(last.coverUrl, `${timestamp()}-video-cover`, 'png', 'images')
     } catch {
       cover = null
     }
   }
 
+  await archiveLocalOutputs({
+    source: 'agent', key: taskId, createdAt: Date.now(), prompt, model,
+    aspectRatio: summary.ratio, resolution: summary.resolution, duration: summary.duration,
+    assets: [{ file: video.absolutePath, kind: 'video', ext: video.extension }],
+  }, archiveOptions)
   console.log('视频生成完成。')
   console.log(`视频：${video.absolutePath}`)
   if (cover) console.log(`封面：${cover.absolutePath}`)
@@ -553,8 +572,12 @@ async function generateVoice(options) {
   const hex = String(data?.data?.audio || '').trim()
   if (!hex || !/^[0-9a-fA-F]+$/.test(hex)) fail('语音合成没有返回音频数据，请稍后重试。')
 
-  const file = await saveBuffer(Buffer.from(hex, 'hex'), `${timestamp()}-voiceover.mp3`, 'mp3')
+  const file = await saveBuffer(Buffer.from(hex, 'hex'), `${timestamp()}-voiceover.mp3`, 'mp3', 'audio')
   const seconds = Math.max(1, Math.round((Number(data?.extra_info?.audio_length) || 0) / 1000))
+  await archiveLocalOutputs({
+    source: 'voice', key: file.relativePath, createdAt: Date.now(), prompt: text, model: SPEECH_MODEL, duration: seconds,
+    assets: [{ file: file.absolutePath, kind: 'audio', ext: file.extension }],
+  }, archiveOptions)
   console.log(`旁白生成完成（${SPEECH_MODEL}，音色 ${voiceId}，约 ${seconds} 秒）。`)
   console.log(`音频：${file.absolutePath}`)
   console.log(`Markdown：[旁白音频](${file.relativePath})`)

@@ -17,6 +17,7 @@ import https from 'node:https'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { pipeline } from 'node:stream'
 import { exec } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { buildCustomAgent, buildRunPrompt, detectAgents, getInstalledAgent, runAgent } from './agents.mjs'
@@ -37,6 +38,11 @@ import { createKnowledgeService, describeKnowledge } from './knowledge.mjs'
 import { createMotionService } from './motion.mjs'
 import { createPipelineService, transcribeAudioFile } from './pipeline.mjs'
 import { createPublicUploadService } from './publicUpload.mjs'
+import { MIME_TYPES, sendFile } from './staticFiles.mjs'
+import { ensureStorageLayout } from './storage.mjs'
+import { createUpdateService } from './updates.mjs'
+
+export { sendFile }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '../..')
@@ -45,6 +51,14 @@ const distDir = path.join(rootDir, 'dist')
 const dataDir = process.env.ONESTEP_DATA_DIR
   ? path.resolve(process.env.ONESTEP_DATA_DIR)
   : rootDir
+const appVersion = (() => {
+  if (process.env.ONESTEP_APP_VERSION) return String(process.env.ONESTEP_APP_VERSION).trim()
+  try {
+    return JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8')).version || '0.0.0'
+  } catch {
+    return '0.0.0'
+  }
+})()
 
 const args = process.argv.slice(2)
 const noOpen = args.includes('--no-open')
@@ -55,44 +69,7 @@ const requestedPort = Number(
 const host = process.env.ONESTEP_HOST || '127.0.0.1'
 /** 默认工作区目录名：与前端 DEFAULT_WORKSPACE_FOLDER 保持一致。 */
 const DEFAULT_WORKSPACE_FOLDER = 'stepframe'
-
-const MIME_TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.webmanifest': 'application/manifest+json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.ico': 'image/x-icon',
-  '.avif': 'image/avif',
-  '.heic': 'image/heic',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.ttf': 'font/ttf',
-  '.otf': 'font/otf',
-  '.mp4': 'video/mp4',
-  '.mov': 'video/quicktime',
-  '.m4v': 'video/x-m4v',
-  '.webm': 'video/webm',
-  '.mp3': 'audio/mpeg',
-  '.wav': 'audio/wav',
-  '.m4a': 'audio/mp4',
-  '.aac': 'audio/aac',
-  '.flac': 'audio/flac',
-  '.ogg': 'audio/ogg',
-  '.opus': 'audio/opus',
-  '.pdf': 'application/pdf',
-  '.bvh': 'text/plain; charset=utf-8',
-  '.glb': 'model/gltf-binary',
-  '.ply': 'application/octet-stream',
-  '.wasm': 'application/wasm',
-}
+const storageLayout = ensureStorageLayout(dataDir)
 
 function createProxy(prefix, targetBase, stripPrefix = false) {
   const target = new URL(targetBase)
@@ -121,22 +98,19 @@ function createProxy(prefix, targetBase, stripPrefix = false) {
       },
       (proxyRes) => {
         res.writeHead(proxyRes.statusCode || 502, proxyRes.headers)
-        proxyRes.pipe(res)
+        // 预览切换素材或取消流式对话时，同时关闭上游响应。
+        pipeline(proxyRes, res, () => {})
       },
     )
 
     proxyReq.on('error', (error) => {
-      if (!res.headersSent) {
-        res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' })
-      }
-      res.end(
-        JSON.stringify({
-          error: { message: `本地代理连接失败：${error.message}` },
-        }),
-      )
+      if (res.destroyed || res.headersSent) return res.destroy()
+      sendJson(res, 502, { error: { message: `本地代理连接失败：${error.message}` } })
     })
 
-    req.on('aborted', () => proxyReq.destroy())
+    res.once('close', () => {
+      if (!res.writableFinished) proxyReq.destroy()
+    })
     req.pipe(proxyReq)
   }
 }
@@ -156,55 +130,6 @@ const proxies = [
     ),
   },
 ]
-
-/**
- * 静态文件响应：必须支持 Range。
- * `<video>` / `<audio>` 只能 seek 到服务端声明可寻址的区间；没有 206 时 Chrome 报告
- * `seekable=[0,0]`，带 trimStart 的素材会永远停在第 0 帧（AIGC 分格视频看起来像空白纸），
- * 音频也无法按播放头定位。这里按 RFC 7233 返回单区间 206。
- */
-export function sendFile(res, filePath, statusCode = 200) {
-  const extension = path.extname(filePath).toLowerCase()
-  const stat = fs.statSync(filePath)
-  const isHtml = extension === '.html'
-  const headers = {
-    'Content-Type': MIME_TYPES[extension] || 'application/octet-stream',
-    'Cache-Control': isHtml ? 'no-cache' : 'public, max-age=3600',
-    'X-Content-Type-Options': 'nosniff',
-    'Accept-Ranges': 'bytes',
-  }
-
-  const rawRange = statusCode === 200 ? res.req?.headers?.range : undefined
-  const match = typeof rawRange === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(rawRange.trim()) : null
-  if (match && (match[1] || match[2])) {
-    const size = stat.size
-    let start = match[1] ? Number(match[1]) : Number.NaN
-    let end = match[2] ? Number(match[2]) : Number.NaN
-    if (!Number.isFinite(start)) {
-      // bytes=-N：取末尾 N 字节
-      start = Math.max(0, size - end)
-      end = size - 1
-    } else if (!Number.isFinite(end)) {
-      end = size - 1
-    }
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= size || start > end) {
-      res.writeHead(416, { 'Content-Range': `bytes */${size}`, ...headers })
-      res.end()
-      return
-    }
-    end = Math.min(end, size - 1)
-    res.writeHead(206, {
-      ...headers,
-      'Content-Length': end - start + 1,
-      'Content-Range': `bytes ${start}-${end}/${size}`,
-    })
-    fs.createReadStream(filePath, { start, end }).pipe(res)
-    return
-  }
-
-  res.writeHead(statusCode, { ...headers, 'Content-Length': stat.size })
-  fs.createReadStream(filePath).pipe(res)
-}
 
 function readJsonBody(req, limit = 2_000_000) {
   return new Promise((resolve, reject) => {
@@ -280,7 +205,7 @@ function handleUpload(req, res) {
     if (extension) fileName = `${fileName}${extension}`
   }
 
-  const uploadDir = path.join(dataDir, 'generated', 'uploads')
+  const uploadDir = storageLayout.uploads
   try {
     fs.mkdirSync(uploadDir, { recursive: true })
   } catch (error) {
@@ -327,7 +252,7 @@ function handleUpload(req, res) {
 }
 
 /** 对话附件的音频转写：只接受本机刚上传的文件，避免把任意路径交给语音模型。 */
-async function handleTranscribe(req, res) {
+async function handleTranscribe(req, res, url) {
   let body
   try {
     body = await readJsonBody(req, 200_000)
@@ -335,14 +260,28 @@ async function handleTranscribe(req, res) {
     sendJson(res, 400, { error: { message: error.message } })
     return
   }
-  const uploadDir = path.resolve(dataDir, 'generated', 'uploads')
+  const uploadDir = path.resolve(storageLayout.uploads)
   const file = path.resolve(String(body?.path || ''))
-  if (!file.startsWith(`${uploadDir}${path.sep}`) || !fs.existsSync(file)) {
+  let realFile = ''
+  let realUploadDir = ''
+  try {
+    realUploadDir = fs.realpathSync(uploadDir)
+    realFile = fs.realpathSync(file)
+  } catch {
+    realFile = ''
+  }
+  if (
+    !file.startsWith(`${uploadDir}${path.sep}`) ||
+    !realFile ||
+    !realUploadDir ||
+    !realFile.startsWith(`${realUploadDir}${path.sep}`) ||
+    !fs.statSync(realFile).isFile()
+  ) {
     sendJson(res, 400, { error: { message: '只能转写刚刚上传到本机的音频文件。' } })
     return
   }
   try {
-    const parsed = await transcribeAudioFile(file, { rootDir, language: body?.language })
+    const parsed = await transcribeAudioFile(realFile, { rootDir, language: body?.language })
     const text = parsed.cues.map((cue) => cue.text).join('\n').trim()
     sendJson(res, 200, {
       text,
@@ -438,7 +377,7 @@ async function handleAgentSettingsRoute(req, res) {
   }
 }
 
-async function handleAgentRun(req, res) {
+async function handleAgentRun(req, res, url) {
   const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
   if (origin) {
     let originHost = ''
@@ -618,48 +557,71 @@ async function handleWorkspaceRoute(req, res) {
   const url = new URL(req.url || '/', 'http://127.0.0.1')
   const pathname = url.pathname
 
-// 工作区目录：创建默认目录，或校验用户指定的目录是否可以登记。
-if (pathname === '/local/workspace/ensure' && req.method === 'POST') {
-  const body = await readJsonBody(req)
-  const requested = typeof body?.path === 'string' && body.path.trim()
-    ? path.resolve(body.path.trim())
-    : path.join(os.homedir(), 'Documents', DEFAULT_WORKSPACE_FOLDER)
-  try {
-    fs.mkdirSync(requested, { recursive: true })
-    const stat = fs.statSync(requested)
-    if (!stat.isDirectory()) throw new Error('目标不是目录')
-    sendJson(res, 200, { ok: true, path: requested, created: true })
-  } catch (error) {
-    sendJson(res, 400, { ok: false, path: requested, error: String(error?.message || error) })
+  // 工作区目录：创建默认目录，或登记用户指定的目录。
+  if (pathname === '/local/workspace/ensure' && req.method === 'POST') {
+    let body
+    try {
+      body = await readJsonBody(req)
+    } catch (error) {
+      sendJson(res, 400, { ok: false, error: String(error?.message || error) })
+      return
+    }
+    const requested = typeof body?.path === 'string' && body.path.trim()
+      ? path.resolve(body.path.trim())
+      : path.join(os.homedir(), 'Documents', DEFAULT_WORKSPACE_FOLDER)
+    try {
+      fs.mkdirSync(requested, { recursive: true })
+      if (!fs.statSync(requested).isDirectory()) throw new Error('目标不是目录')
+      sendJson(res, 200, { ok: true, path: requested, created: true })
+    } catch (error) {
+      sendJson(res, 400, { ok: false, path: requested, error: String(error?.message || error) })
+    }
+    return
   }
-  return
-}
 
-// 目录选择：校验 + 列出子目录，供「指定本地工作目录」使用。
-if (pathname === '/local/workspace/list' && req.method === 'POST') {
-  const body = await readJsonBody(req)
-  const requested = typeof body?.path === 'string' && body.path.trim()
-    ? path.resolve(body.path)
-    : os.homedir()
-  try {
-    const stat = fs.statSync(requested)
-    if (!stat.isDirectory()) throw new Error('目标不是目录')
-    const entries = fs
-      .readdirSync(requested, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
-      .slice(0, 200)
-      .map((entry) => ({ name: entry.name, path: path.join(requested, entry.name) }))
-      .sort((a, b) => a.name.localeCompare(b.name))
-    sendJson(res, 200, { ok: true, path: requested, parent: path.dirname(requested), entries })
-  } catch (error) {
-    sendJson(res, 400, { ok: false, path: requested, error: String(error?.message || error) })
+  // 目录选择：校验 + 列出子目录，供「指定本地工作目录」使用。
+  if (pathname === '/local/workspace/list' && req.method === 'POST') {
+    let body
+    try {
+      body = await readJsonBody(req)
+    } catch (error) {
+      sendJson(res, 400, { ok: false, error: String(error?.message || error) })
+      return
+    }
+    const requested = typeof body?.path === 'string' && body.path.trim()
+      ? path.resolve(body.path)
+      : os.homedir()
+    try {
+      const stat = fs.statSync(requested)
+      if (!stat.isDirectory()) throw new Error('目标不是目录')
+      const entries = fs
+        .readdirSync(requested, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+        .slice(0, 200)
+        .map((entry) => ({ name: entry.name, path: path.join(requested, entry.name) }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+      sendJson(res, 200, { ok: true, path: requested, parent: path.dirname(requested), entries })
+    } catch (error) {
+      sendJson(res, 400, { ok: false, path: requested, error: String(error?.message || error) })
+    }
+    return
   }
-  return
+
+  sendJson(res, 404, { ok: false, error: '未知的工作区接口。' })
 }
 
-}
-
-const motionService = createMotionService({ dataDir, rootDir, sendJson, sendFile })
+const motionService = createMotionService({
+  dataDir,
+  rootDir,
+  sendJson,
+  sendFile,
+  projectRoot: storageLayout.motionProjects,
+  cacheRoot: storageLayout.motionCache,
+  generatedRoot: storageLayout.generated,
+  exportRoot: storageLayout.videos,
+  uploadsRoot: storageLayout.uploads,
+  historyRoot: storageLayout.history,
+})
 const publicUploadService = createPublicUploadService({ dataDir, sendJson })
 const pipelineService = createPipelineService({
   dataDir,
@@ -667,6 +629,9 @@ const pipelineService = createPipelineService({
   sendJson,
   sendFile,
   getServerUrl: () => `http://127.0.0.1:${server.address()?.port || process.env.PORT || 41739}`,
+  pipelineRoot: storageLayout.pipeline,
+  exportRoot: storageLayout.generated,
+  historyRoot: storageLayout.history,
 })
 /** ima 知识库：只读检索，供写旁白/文案前取证，不参与成片流水线。 */
 const knowledgeService = createKnowledgeService({ dataDir, sendJson })
@@ -685,7 +650,104 @@ const gatewayService = createGatewayService({
   knowledgeService,
 })
 
+/** 版本更新检查：只提示 + 打开下载页，不在应用内替换安装包。 */
+const updateService = createUpdateService({
+  appVersion,
+  dataDir: storageLayout.root,
+  packaged: !!process.resourcesPath,
+})
+
+/**
+ * /local/updates：检查更新、保存更新设置、跳过版本。
+ * 只返回可展示的字段；真正的网络请求都在服务端做，避免浏览器 CORS 问题。
+ */
+async function handleUpdates(req, res, requestUrl) {
+  let pathname
+  try {
+    pathname = new URL(requestUrl, 'http://localhost').pathname
+  } catch {
+    sendJson(res, 400, { ok: false, error: 'Bad Request' })
+    return
+  }
+  if (pathname === '/local/updates/state') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      sendJson(res, 405, { ok: false, error: 'Method Not Allowed' })
+      return
+    }
+    sendJson(res, 200, updateService.state())
+    return
+  }
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { ok: false, error: 'Method Not Allowed' })
+    return
+  }
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
+  if (origin) {
+    try {
+      const hostname = new URL(origin).hostname
+      if (!['127.0.0.1', 'localhost', '::1'].includes(hostname)) {
+        sendJson(res, 403, { ok: false, error: '拒绝来自其他站点的更新设置写入。' })
+        return
+      }
+    } catch {
+      sendJson(res, 403, { ok: false, error: 'Origin 不合法。' })
+      return
+    }
+  }
+  let body = {}
+  try {
+    body = await readJsonBody(req, 64 * 1024)
+  } catch (error) {
+    sendJson(res, 400, { ok: false, error: String(error?.message || error) })
+    return
+  }
+  try {
+    if (pathname === '/local/updates/check') {
+      sendJson(res, 200, await updateService.check({ force: body.force === true }))
+      return
+    }
+    if (pathname === '/local/updates/settings') {
+      sendJson(res, 200, updateService.updateSettings(body))
+      return
+    }
+    if (pathname === '/local/updates/skip') {
+      sendJson(res, 200, updateService.skip(body.version))
+      return
+    }
+    if (pathname === '/local/updates/unskip') {
+      sendJson(res, 200, updateService.unskip(body.version))
+      return
+    }
+    if (pathname === '/local/updates/dismiss') {
+      sendJson(res, 200, updateService.dismiss(body.version))
+      return
+    }
+    sendJson(res, 404, { ok: false, error: 'Not Found' })
+  } catch (error) {
+    sendJson(res, 400, { ok: false, error: String(error?.message || error) })
+  }
+}
+
 const server = http.createServer((req, res) => {
+  handleRequest(req, res).catch(() => {
+    if (res.headersSent || res.destroyed) return res.destroy()
+    res.writeHead(500)
+    res.end('Internal Server Error')
+  })
+})
+
+async function handleRequest(req, res) {
+  const initialUrl = req.url || '/'
+  let parsedUrl
+  try {
+    parsedUrl = new URL(initialUrl, 'http://localhost')
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+    res.end('Bad Request')
+    return
+  }
+  const routePath = parsedUrl.pathname
+
   if ((req.url || '') === '/local/creation-flow' || (req.url || '').startsWith('/local/creation-flow?')) {
     void handleCreationFlowRoute(req, res).catch((error) => {
       sendJson(res, 500, { ok: false, error: { message: String(error?.message || error) } })
@@ -707,14 +769,21 @@ const server = http.createServer((req, res) => {
     return
   }
 
-  if ((req.url || '').startsWith('/local/pipeline/')) {
+  if (routePath.startsWith('/local/updates/')) {
+    void handleUpdates(req, res, initialUrl).catch((error) => {
+      sendJson(res, 500, { ok: false, error: String(error?.message || error) })
+    })
+    return
+  }
+
+  if (routePath.startsWith('/local/pipeline/')) {
     void pipelineService.handle(req, res).catch((error) => {
       sendJson(res, 400, { ok: false, error: String(error?.message || error) })
     })
     return
   }
 
-  if ((req.url || '').startsWith('/local/motion/')) {
+  if (routePath.startsWith('/local/motion/')) {
     void motionService.handle(req, res).catch((error) => {
       sendJson(res, 400, { ok: false, error: String(error?.message || error) })
     })
@@ -736,14 +805,14 @@ const server = http.createServer((req, res) => {
   }
 
   // 工作区目录接口需要读请求体，交给异步处理，避免在执行器里 await。
-  if ((req.url || '').startsWith('/local/workspace/')) {
+  if (routePath.startsWith('/local/workspace/')) {
     void handleWorkspaceRoute(req, res).catch((error) => {
       sendJson(res, 500, { ok: false, error: String(error?.message || error) })
     })
     return
   }
 
-  const requestUrl = req.url || '/'
+  const requestUrl = initialUrl
 
   for (const proxy of proxies) {
     if (requestUrl === proxy.prefix || requestUrl.startsWith(`${proxy.prefix}/`)) {
@@ -752,7 +821,7 @@ const server = http.createServer((req, res) => {
     }
   }
 
-  if (requestUrl === '/local/upload') {
+  if (routePath === '/local/upload') {
     if (req.method !== 'POST') {
       res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' })
       res.end('Method Not Allowed')
@@ -762,7 +831,7 @@ const server = http.createServer((req, res) => {
     return
   }
 
-  if (requestUrl === '/local/transcribe') {
+  if (routePath === '/local/transcribe') {
     if (req.method !== 'POST') {
       res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' })
       res.end('Method Not Allowed')
@@ -772,17 +841,17 @@ const server = http.createServer((req, res) => {
     return
   }
 
-  if (requestUrl === '/local/agent/run') {
+  if (routePath === '/local/agent/run') {
     if (req.method !== 'POST') {
       res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' })
       res.end('Method Not Allowed')
       return
     }
-    void handleAgentRun(req, res)
+    void handleAgentRun(req, res, parsedUrl)
     return
   }
 
-  if (requestUrl.startsWith('/local/agents')) {
+  if (routePath.startsWith('/local/agents')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' })
       res.end('Method Not Allowed')
@@ -807,42 +876,6 @@ const server = http.createServer((req, res) => {
     return
   }
 
-  const safePath = path.normalize(pathname).replace(/^(\.\.[/\\])+/, '')
-
-
-  if (pathname.startsWith('/local/history-media/')) {
-    const root = process.env.STEPFRAME_HISTORY_DIR
-    const file = pathname.slice('/local/history-media/'.length)
-    const workId = '\\d{4}-\\d{2}-\\d{2}-[a-f0-9]{24}'
-    // 新目录按「类型/年/月/日/作品」分层；旧版「分组/作品」扁平目录继续可读。
-    const permitted = new RegExp(
-      '^(?:(?:image|video|voice|model3d|agent)/\\d{4}/\\d{2}/\\d{2}/' + workId +
-      '|(?:image|video|voice|model3d|agent|project-[a-f0-9]{24})/' + workId +
-      ')/output-\\d+\\.[a-z0-9]{1,5}$',
-    )
-    if (!root || !permitted.test(file) || req.headers.host !== new URL(currentBaseUrl()).host ||
-        req.headers['sec-fetch-site'] === 'cross-site') {
-      res.writeHead(404)
-      res.end()
-      return
-    }
-    const target = path.join(root, file)
-    let realRoot = ''
-    let realTarget = ''
-    try {
-      realRoot = fs.realpathSync(root)
-      realTarget = fs.realpathSync(target)
-    } catch { /* 文件或根目录不存在时统一按 404 处理。 */ }
-    if (!realRoot || realTarget !== path.join(realRoot, file)) {
-      res.writeHead(404)
-      res.end()
-      return
-    }
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
-    sendFile(res, realTarget)
-    return
-  }
-
   // 本地环境信息：设置页用它展示项目在磁盘上的真实路径。
   if (pathname === '/local/info') {
     const homeDir = os.homedir()
@@ -861,6 +894,20 @@ const server = http.createServer((req, res) => {
         documentsDir,
         defaultWorkspacePath,
         defaultWorkspaceExists: fs.existsSync(defaultWorkspacePath),
+        version: appVersion,
+        storageDir: storageLayout.root,
+        storage: {
+          root: storageLayout.root,
+          generated: storageLayout.generated,
+          images: storageLayout.images,
+          videos: storageLayout.videos,
+          audio: storageLayout.audio,
+          uploads: storageLayout.uploads,
+          pipeline: storageLayout.pipeline,
+          motionProjects: storageLayout.motionProjects,
+          projects: storageLayout.projects,
+          history: storageLayout.history,
+        },
         // 外部 Agent 接入：Agent 只需要知道 manifest 与 token 文件位置。
         gateway: {
           manifest: '/local/v1/manifest',
@@ -872,52 +919,68 @@ const server = http.createServer((req, res) => {
     return
   }
 
-  if (pathname.startsWith('/generated/')) {
-    const relative = path.normalize(pathname.slice('/generated/'.length)).replace(/^(\.\.[/\\])+/, '')
-    const generatedRoot = path.join(dataDir, 'generated')
-    const filePath = path.join(generatedRoot, relative)
-    if (filePath.startsWith(generatedRoot) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-      sendFile(res, filePath)
+  if (pathname.startsWith('/local/history-media/')) {
+    const file = pathname.slice('/local/history-media/'.length)
+    const workId = '\\d{4}-\\d{2}-\\d{2}-[a-f0-9]{24}'
+    // 新目录按「类型/年/月/日/作品」分层；旧版「分组/作品」扁平目录继续可读。
+    const permitted = new RegExp(
+      '^(?:(?:image|video|voice|model3d|agent)/\\d{4}/\\d{2}/\\d{2}/' + workId +
+      '|(?:image|video|voice|model3d|agent|project-[a-f0-9]{24})/' + workId +
+      ')/output-\\d+\\.[a-z0-9]{1,5}$',
+    )
+    const roots = []
+    if (process.env.STEPFRAME_HISTORY_DIR) roots.push(path.resolve(process.env.STEPFRAME_HISTORY_DIR))
+    if (storageLayout.history && !roots.includes(storageLayout.history)) roots.push(storageLayout.history)
+    if (!roots.length || !permitted.test(file) || req.headers.host !== new URL(currentBaseUrl()).host ||
+        req.headers['sec-fetch-site'] === 'cross-site') {
+      res.writeHead(404)
+      res.end()
       return
     }
-    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
-    res.end('Not Found')
+    for (const root of roots) {
+      const target = path.join(root, file)
+      const realRoot = await fs.promises.realpath(root).catch(() => '')
+      const realTarget = await fs.promises.realpath(target).catch(() => '')
+      if (!realRoot || !realTarget || realTarget !== path.join(realRoot, file)) continue
+      try {
+        if (!fs.statSync(realTarget).isFile()) continue
+      } catch {
+        continue
+      }
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
+      return sendFile(res, realTarget)
+    }
+    res.writeHead(404)
+    res.end()
     return
   }
 
-  const candidate = path.join(distDir, safePath)
-
-  // 防止目录穿越。
-  if (!candidate.startsWith(distDir)) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
+  const generated = pathname.startsWith('/generated/')
+  const generatedRoot = storageLayout.generated
+  const root = generated ? generatedRoot : distDir
+  const relative = generated ? pathname.slice('/generated/'.length) : pathname.slice(1)
+  const candidate = path.resolve(root, relative || 'index.html')
+  if (!candidate.startsWith(root + path.sep) || candidate.includes('\0')) {
+    res.writeHead(403)
     res.end('Forbidden')
     return
   }
 
-  if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-    if (req.method === 'HEAD') {
-      const stat = fs.statSync(candidate)
-      res.writeHead(200, {
-        'Content-Type': MIME_TYPES[path.extname(candidate).toLowerCase()] || 'application/octet-stream',
-        'Content-Length': stat.size,
-      })
-      res.end()
-      return
-    }
-    sendFile(res, candidate)
+  const asset = pathname.startsWith('/assets/')
+  const cacheControl = asset && /-[\w-]{8,}\.[a-z0-9]+$/i.test(candidate)
+    ? 'public, max-age=31536000, immutable'
+    : 'no-cache'
+  if (generated) {
+    if (await sendFile(res, candidate, 200, { generatedRoot, optional: true })) return
+    res.writeHead(404)
+    res.end()
     return
   }
+  if (asset) return sendFile(res, candidate, 200, { cacheControl })
+  if (await sendFile(res, candidate, 200, { cacheControl, optional: true })) return
 
   const indexPath = path.join(distDir, 'index.html')
-  if (fs.existsSync(indexPath)) {
-    if (req.method === 'HEAD') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-      res.end()
-      return
-    }
-    sendFile(res, indexPath)
-    return
-  }
+  if (candidate !== indexPath && await sendFile(res, indexPath, 200, { cacheControl, optional: true })) return
 
   res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' })
   res.end(
@@ -926,7 +989,7 @@ const server = http.createServer((req, res) => {
       <p>请先在项目目录运行 <code>npm run build</code>，再启动本地服务。</p>
     </body></html>`,
   )
-})
+}
 
 function openBrowser(url) {
   if (noOpen) return
@@ -941,11 +1004,9 @@ function openBrowser(url) {
   })
 }
 
-let started = false
-
 /**
  * 启动本地服务。
- * Electron 主进程直接复用这个函数，用 port=0 让系统分配端口。
+ * Electron 和浏览器共用此入口。测试可用 port=0 让系统分配端口。
  */
 export function startServer({
   port = startPort,
@@ -961,14 +1022,11 @@ export function startServer({
           attempt(candidate + 1, left - 1)
           return
         }
-        started = false
         reject(error)
       }
 
       const onListening = () => {
         server.removeListener('error', onError)
-        if (started) return
-        started = true
         const address = server.address()
         const actualPort = typeof address === 'object' && address ? address.port : candidate
         const url = `http://${host}:${actualPort}`
@@ -976,8 +1034,8 @@ export function startServer({
           console.log('')
           console.log('  步帧 Stepframe · 本地 AI 创作助手')
           console.log(`  已启动：${url}`)
-          if (actualPort !== startPort) {
-            console.log(`  端口 ${startPort} 已被占用，已自动切换到 ${actualPort}`)
+          if (port && actualPort !== port) {
+            console.log(`  端口 ${port} 已被占用，已自动切换到 ${actualPort}`)
           }
           console.log('  按 Ctrl+C 停止服务')
           console.log('')

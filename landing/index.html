@@ -3,13 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Stepframe 步帧：macOS 上的 AI 视频创作工作台</title>
+    <title>Stepframe 步帧：AI 视频与内容创作工作台</title>
     <meta
       name="description"
-      content="Stepframe 把文案、配音、动画、图片、视频和剪辑收进同一个 macOS 桌面应用。用对话驱动，每一步都能手动接管。"
+      content="Stepframe 把对话、文案、配音、动画、图片、视频、3D 建模与剪辑收进同一个 AI 创作工作台。一句话开始，每一步都能手动接管。"
     />
-    <link rel="icon" type="image/svg+xml" href="./images/app-icon.svg" />
-    <link rel="stylesheet" href="./landing.css?v=4" />
+    <link rel="icon" type="image/svg+xml" href="./images/app-icon.svg?v=2" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./images/favicon-32.png?v=2" />
+    <link rel="apple-touch-icon" href="./images/apple-touch-icon.png?v=2" />
+    <link rel="stylesheet" href="./landing.css?v=9" />
     <script>
       document.documentElement.classList.replace('no-js', 'js');
     </script>
@@ -18,27 +20,29 @@
     <header class="nav">
       <div class="nav__bar">
         <a class="brand" href="/" aria-label="Stepframe 首页">
-          <img src="./images/app-icon.svg" width="20" height="20" alt="" />
+          <img src="./images/app-icon.svg?v=2" width="20" height="20" alt="" />
           <span>Stepframe</span>
           <span class="badge" aria-label="测试版">BETA</span>
         </a>
         <nav class="nav__links" aria-label="主导航">
-          <a href="#position">定位</a>
-          <a href="#craft">能做什么</a>
-          <a href="#styles">风格</a>
-          <a href="#traits">特点</a>
+          <a href="#overview" data-nav="overview">全景</a>
+          <a href="#workflow" data-nav="workflow">工作台</a>
+          <a href="#craft" data-nav="craft">能力</a>
+          <a href="#engines" data-nav="engines">引擎</a>
+          <a href="#styles" data-nav="styles">风格</a>
+          <a href="#traits" data-nav="traits">优势</a>
         </nav>
         <a class="btn btn--primary" href="#download">下载</a>
       </div>
     </header>
 
     <main>
-      <!-- 首屏：一条近二十秒的短片铺满 -->
+      <!-- 首屏：一条 30 秒左右的短片铺满 -->
       <section class="hero">
         <video
           class="hero__film"
-          src="./media/hero.mp4?v=10"
-          poster="./media/hero-poster.jpg?v=10"
+          src="./media/hero.mp4?v=11"
+          poster="./media/hero-poster.jpg?v=11"
           autoplay
           muted
           loop
@@ -49,9 +53,9 @@
         <div class="hero__scrim" aria-hidden="true"></div>
 
         <div class="container hero__top">
-          <p class="eyebrow">macOS 上的 AI 视频创作工作台 · BETA</p>
+          <p class="eyebrow">AI 视频与内容创作工作台</p>
           <h1>一句话，<br />做一支片子。</h1>
-          <p class="lead">文案、配音、动画、图片、视频和剪辑，<br />收进同一个桌面应用。</p>
+          <p class="lead">文案、配音、动画、图片、视频、3D 与剪辑，<br />收进同一个 AI 创作空间。</p>
         </div>
 
         <div class="container hero__bottom">
@@ -60,7 +64,7 @@
               class="btn btn--primary"
               data-arch="arm64"
               href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg"
-              >下载 Apple Silicon 版</a
+              >下载 Stepframe</a
             >
             <a
               class="btn btn--on-dark"
@@ -69,29 +73,54 @@
               >下载 Intel 版</a
             >
           </div>
-          <p class="hero__meta" data-role="meta">版本 1.2.0，446 MB，需要 macOS 13 或更高。</p>
+          <p class="hero__meta" data-role="meta">版本 1.2.0</p>
+          <p class="hero__scroll" aria-hidden="true">向下滚动，看它怎样工作 ↓</p>
         </div>
       </section>
 
-      <!-- 定位 -->
-      <section class="tile" id="position" aria-labelledby="position-head">
+      <!-- 全景介绍 -->
+      <section class="tile tile--overview" id="overview" aria-labelledby="overview-head">
         <div class="container">
-          <div class="tile__head reveal">
-            <p class="eyebrow">定位</p>
-            <h2 id="position-head">把创作收进一个应用。</h2>
+          <div class="tile__head tile__head--left reveal">
+            <p class="eyebrow">Stepframe 步帧</p>
+            <h2 id="overview-head">把整条创作链路，<br />收进一个工作台。</h2>
             <p class="lead">
-              用对话驱动，每一步都能手动接管；工程文件和时间轴保存在本机，断网也能继续编辑。
+              Stepframe 是一个 AI 创作工作台。想脚本、拆分镜、配旁白、做动画、生成图片与视频、3D 建模、设计声音，再到剪辑导出，都在同一个对话与时间轴里完成。
             </p>
           </div>
 
-          <figure class="media reveal">
-            <video src="./media/flow.mp4" poster="./media/flow-poster.jpg" muted loop playsinline preload="none"></video>
-            <figcaption>从一句话到成片：分镜、时间轴与导出都在同一条流水线上。</figcaption>
-          </figure>
+          <div class="intro__grid">
+            <div class="intro__copy reveal">
+              <p>
+                它不是又一个单点生成工具，而是一条能反复修改的完整创作流水线：用对话驱动，AI 负责推进，你负责决定方向；需要细节时随时停下来手动接管。
+              </p>
+              <p>
+                你可以让内置智能体从一句话开始，也可以接入常用的智能体助手；需要灵感时检索知识库，需要风格时调用模板与 Skill，需要成片时直接出片。
+              </p>
+            </div>
+            <ul class="intro__pillars reveal" aria-label="产品核心特点">
+              <li>
+                <b>对话驱动</b>
+                <span>把想法聊成方案，确认后再开始创作；可以让 AI 一步步问清方向，也可以让它自己补全细节直接推进。</span>
+              </li>
+              <li>
+                <b>多种创作引擎</b>
+                <span>动画、AIGC 与智能编排，写实镜头、动态图形和 3D 内容都能接上，同一支片还可以逐镜混用。</span>
+              </li>
+              <li>
+                <b>可编辑、可回溯</b>
+                <span>生成的是可以继续改的分镜、动效与时间轴，不是一次性黑盒；每一步都能回看、替换和重做。</span>
+              </li>
+              <li>
+                <b>一站式全能创作</b>
+                <span>图片、视频、配音、3D 建模、动效与剪辑都在一个工作台完成，素材和项目始终放在一起。</span>
+              </li>
+            </ul>
+          </div>
 
-          <dl class="figures reveal">
+          <dl class="figures figures--4 reveal">
             <div class="figure">
-              <dt>模板风格</dt>
+              <dt>模板与风格</dt>
               <dd><span class="num" data-count="356">356</span><span class="unit">种</span></dd>
             </div>
             <div class="figure">
@@ -100,9 +129,219 @@
             </div>
             <div class="figure">
               <dt>内置 Skill</dt>
-              <dd><span class="num" data-count="16">16</span><span class="unit">个</span></dd>
+              <dd><span class="num" data-count="20">20</span><span class="unit">个</span></dd>
+            </div>
+            <div class="figure">
+              <dt>创作流程</dt>
+              <dd><span class="num" data-count="9">9</span><span class="unit">环</span></dd>
             </div>
           </dl>
+        </div>
+      </section>
+
+      <!-- 工作流动画 -->
+      <section class="tile tile--black workflow" id="workflow" aria-labelledby="workflow-head">
+        <div class="container container--wide">
+          <div class="tile__head reveal">
+            <p class="eyebrow">一条完整流水线</p>
+            <h2 id="workflow-head">一句话，<br class="mobile-break" />怎样变成一支片子？</h2>
+            <p class="lead">从一句话到成片，只要四步。中途随时可以改一句文案、换一个镜头，或自己接手调整。</p>
+          </div>
+
+          <div class="workflow__layout">
+            <div class="workflow__stage-wrap">
+              <div class="workbench reveal" data-active-step="1">
+                <div class="workbench__bar">
+                  <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="workbench__title">Stepframe · 未命名项目</span>
+                  <span class="workbench__badge">AI 创作中</span>
+                </div>
+
+                <div class="workbench__screen">
+                  <!-- 第 1 步：对话 -->
+                  <div class="stage-panel is-active" data-panel="1">
+                    <div class="chat-mock">
+                      <div class="mock-modebar">
+                        <span class="mock-seg is-active">创作对话</span>
+                        <span class="mock-seg">普通对话</span>
+                        <span class="mock-pill">通用模式</span>
+                        <span class="mock-pill">完全模式</span>
+                      </div>
+                      <div class="bubble bubble--user">做一支 15 秒的咖啡品牌短片，暖色胶片感，最后带一句品牌署名。</div>
+                      <div class="mock-typing"><i></i> Stepframe Agent 正在拆解需求…</div>
+                      <div class="bubble bubble--ai">
+                        <p>方向已定：15 秒 · 16:9 · 暖调胶片。还差一个会改变整支片的问题：</p>
+                        <p class="bubble__q">这支片更偏「手冲过程」还是「咖啡馆氛围」？</p>
+                        <div class="choice-row">
+                          <span>手冲过程</span>
+                          <span class="is-picked">咖啡馆氛围</span>
+                          <span>两者结合</span>
+                        </div>
+                      </div>
+                      <div class="composer-mock">
+                        <span>描述下一支片子…</span>
+                        <button type="button" tabindex="-1">发送</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 第 2 步：分镜 -->
+                  <div class="stage-panel" data-panel="2">
+                    <div class="sb-mock">
+                      <div class="mock-head">
+                        <b>分镜草案</b>
+                        <span>3 镜 · 16:9 · 15 秒</span>
+                      </div>
+                      <div class="sb-grid">
+                        <div class="sb-card">
+                          <div class="sb-thumb sb-thumb--one"><i></i><b></b></div>
+                          <div class="sb-meta"><b>S01</b><span class="tag tag--motion">动画</span><em>4s</em></div>
+                          <p>暖光下咖啡豆落入磨豆机，品牌标题逐字落位。</p>
+                        </div>
+                        <div class="sb-card">
+                          <div class="sb-thumb sb-thumb--two"><i></i><b></b></div>
+                          <div class="sb-meta"><b>S02</b><span class="tag tag--aigc">AIGC</span><em>6s</em></div>
+                          <p>手冲水流缓慢落下，蒸汽在窗边逆光里升起。</p>
+                        </div>
+                        <div class="sb-card">
+                          <div class="sb-thumb sb-thumb--three"><i></i><b></b></div>
+                          <div class="sb-meta"><b>S03</b><span class="tag tag--aigc">AIGC</span><em>5s</em></div>
+                          <p>咖啡杯落在木桌上，画面推近到品牌署名。</p>
+                        </div>
+                      </div>
+                      <div class="sb-actions">
+                        <span class="mock-pill">确认后再开始生成，分镜随时能改</span>
+                        <button class="mock-btn" type="button" tabindex="-1">确认分镜并开始</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 第 3 步：逐镜制作 -->
+                  <div class="stage-panel" data-panel="3">
+                    <div class="gen-mock">
+                      <div class="gen-col">
+                        <div class="mock-head">
+                          <b>镜头制作 · S01</b>
+                          <span class="mock-ok">动效已就绪</span>
+                        </div>
+                        <div class="gen-preview gen-preview--large" aria-hidden="true">
+                          <div class="gen-preview__art"><i></i><b></b><em></em></div>
+                          <span>动效预览 · 可换风格、改文字、调节奏</span>
+                        </div>
+                        <div class="gen-progress">
+                          <span>成片自动检查</span>
+                          <b>画面检查通过，可以出片</b>
+                        </div>
+                      </div>
+                      <div class="gen-col">
+                        <div class="mock-head">
+                          <b>制作进度</b>
+                          <span class="mock-pill">可暂停续跑</span>
+                        </div>
+                        <div class="task task--done">
+                          <div><b>S01</b><span>动效镜头已就绪</span></div>
+                          <div class="bar"><i></i></div>
+                          <em>完成</em>
+                        </div>
+                        <div class="task">
+                          <div><b>S02</b><span>画面生成中</span></div>
+                          <div class="bar"><i></i></div>
+                          <em>72%</em>
+                        </div>
+                        <div class="task task--queued">
+                          <div><b>S03</b><span>等待开始</span></div>
+                          <div class="bar"><i></i></div>
+                          <em>待制作</em>
+                        </div>
+                        <div class="gen-note">每个镜头都能单独重做，也可以换一种方式重新生成。</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 第 4 步：时间轴 -->
+                  <div class="stage-panel" data-panel="4">
+                    <div class="tl-mock">
+                      <div class="mock-head">
+                        <b>时间轴 · 咖啡品牌短片</b>
+                        <span>15.0s · 成片预览</span>
+                      </div>
+                      <div class="tl-ruler"><span>0s</span><span>3s</span><span>6s</span><span>9s</span><span>12s</span><span>15s</span></div>
+                      <div class="tl-tracks">
+                        <div class="tl-track">
+                          <span class="tl-label">视频</span>
+                          <div class="tl-clips">
+                            <div class="tl-clip clip-a"><b>S01 动画</b><i></i></div>
+                            <div class="tl-clip clip-b"><b>S02 AIGC</b><i></i></div>
+                            <div class="tl-clip clip-c"><b>S03 AIGC</b><i></i></div>
+                          </div>
+                        </div>
+                        <div class="tl-track">
+                          <span class="tl-label">旁白</span>
+                          <div class="tl-wave" aria-hidden="true">
+                            <i style="--h: 34%"></i><i style="--h: 62%"></i><i style="--h: 45%"></i><i style="--h: 82%"></i><i style="--h: 55%"></i><i style="--h: 96%"></i><i style="--h: 40%"></i><i style="--h: 70%"></i><i style="--h: 88%"></i><i style="--h: 52%"></i><i style="--h: 66%"></i><i style="--h: 92%"></i><i style="--h: 48%"></i><i style="--h: 78%"></i><i style="--h: 58%"></i><i style="--h: 36%"></i><i style="--h: 64%"></i><i style="--h: 86%"></i><i style="--h: 50%"></i><i style="--h: 74%"></i><i style="--h: 42%"></i><i style="--h: 90%"></i><i style="--h: 60%"></i><i style="--h: 32%"></i>
+                          </div>
+                        </div>
+                        <div class="tl-track">
+                          <span class="tl-label">字幕</span>
+                          <div class="tl-subs">
+                            <span>一句一句，跟着真实开口时间对齐</span>
+                            <span>改一句，只重做受影响的那一镜</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="tl-playhead" aria-hidden="true"></div>
+                      <div class="tl-foot">
+                        <span class="mock-pill">片段与字幕自动入轨</span>
+                        <button class="mock-btn" type="button" tabindex="-1">导出 MP4</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="workbench__foot">
+                  <span class="workbench__step-label" data-step-label>01 / 04 · 说清想法</span>
+                  <span class="workbench__dots" aria-hidden="true">
+                    <i class="is-on"></i><i></i><i></i><i></i>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <ol class="workflow__steps">
+              <li class="workflow__step is-active" data-step="1" tabindex="0">
+                <span class="step__no">01</span>
+                <p class="step__kicker">对话 · 聊清想法</p>
+                <h3>先把一句话，聊成可以开工的方案。</h3>
+                <p>
+                  在输入框里描述想要的效果，也可以附上图片、视频或参考链接。可以让 AI 一次只问一个关键问题，也能让它自己补齐细节直接推进，几句话就能定下完整分镜。
+                </p>
+              </li>
+              <li class="workflow__step" data-step="2" tabindex="0">
+                <span class="step__no">02</span>
+                <p class="step__kicker">分镜 · 确认</p>
+                <h3>先看分镜，再决定怎么拍。</h3>
+                <p>
+                  每条视频先给出可编辑的分镜草案：逐镜写明画面、时长、节奏和呈现方式。确认之后才开始生成；哪一镜不满意，可以单独重做，也可以换一种表现方式。
+                </p>
+              </li>
+              <li class="workflow__step" data-step="3" tabindex="0">
+                <span class="step__no">03</span>
+                <p class="step__kicker">逐镜制作 · 随时调整</p>
+                <h3>动效与 AI 生成，<br />各展所长。</h3>
+                <p>
+                  动效镜头交给动画引擎，写实画面交给 AI 生成，同一支片可以逐镜混用。制作过程随时能暂停、续跑或单独重做某一镜，不满意的地方改到满意为止。
+                </p>
+              </li>
+              <li class="workflow__step" data-step="4" tabindex="0">
+                <span class="step__no">04</span>
+                <p class="step__kicker">时间轴 · 导出</p>
+                <h3>按故事顺序入轨，改到满意再导出。</h3>
+                <p>
+                  片段和字幕自动排进时间轴，字幕跟着声音逐字对齐；文案、时长、画面和音色都能单独修改。导出支持 MP4 与动效工程，最高 4K 画质。
+                </p>
+              </li>
+            </ol>
+          </div>
         </div>
       </section>
 
@@ -111,60 +350,257 @@
         <div class="container container--wide">
           <div class="tile__head reveal">
             <p class="eyebrow">能做什么</p>
-            <h2 id="craft-head">对话、生成、剪辑，同一张桌。</h2>
-            <p class="lead">不需要会写代码，也不需要在多个工具之间来回搬素材。</p>
+            <h2 id="craft-head">从灵感到成片，<br />需要的都在这里。</h2>
+            <p class="lead">不用在几个工具之间来回搬素材，也不用为了一个效果换一套软件。每一步都在同一个项目里自然接上。</p>
           </div>
 
-          <figure class="media reveal">
-            <video src="./media/craft.mp4" poster="./media/craft-poster.jpg" muted loop playsinline preload="none"></video>
-            <figcaption>对话定方向，生成出结果，剪辑落时间轴。</figcaption>
-          </figure>
+          <ul class="cap-grid">
+            <li class="cap cap--wide reveal">
+              <span class="cap__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5z" /><path d="M8 9h8M8 12.5h5" /></svg>
+              </span>
+              <p class="cap__kicker">Agent</p>
+              <h3>对话即创作</h3>
+              <p>
+                有个想法，直接说出来就行。内置智能体帮你理清方向、写出文案、拆好分镜，再一路推进到成片。可以让它先问清关键问题，也可以放手让它自己补全细节；确认之前不会乱开始。
+              </p>
+              <div class="cap__chips"><span>一句话启动</span><span>智能体</span><span>知识库</span><span>全程可接管</span></div>
+            </li>
+            <li class="cap cap--wide reveal">
+              <span class="cap__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="M10 9.5l5 2.5-5 2.5v-5z" /></svg>
+              </span>
+              <p class="cap__kicker">Video</p>
+              <h3>视频生成</h3>
+              <p>
+                把分镜里的每一镜变成动态画面。支持参考图、首尾帧、参考视频与智能时长，写实场景、人物表演和复杂光影都能交给 AI 完成；选中片段还能重新描述画面，再原位替换重做。
+              </p>
+              <div class="cap__chips"><span>首尾帧</span><span>参考视频</span><span>智能时长</span><span>高清输出</span></div>
+            </li>
 
-          <ul class="cards">
-            <li class="card reveal">
-              <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3z" />
-              </svg>
-              <h3>写文案</h3>
-              <p>把一句话拆成镜头、旁白和分镜，写作时可以查知识库。</p>
+            <li class="cap reveal">
+              <span class="cap__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="M21 16l-5.5-5.5L6 20" /></svg>
+              </span>
+              <p class="cap__kicker">Image</p>
+              <h3>图片生成</h3>
+              <p>
+                从文字描述或参考图出发，生成风格统一的画面、分镜参考与封面素材。支持多种画幅与高清输出，满意的图片可以直接带进时间轴继续创作。
+              </p>
+              <div class="cap__chips"><span>文生图</span><span>参考图</span><span>多画幅</span><span>高清输出</span></div>
             </li>
-            <li class="card reveal">
-              <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" />
-              </svg>
-              <h3>配声音</h3>
-              <p>329 个音色、19 种语气词，停顿和语气直接写进文本；也能设计或克隆音色。</p>
+            <li class="cap reveal">
+              <span class="cap__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3l8 4.5-8 4.5-8-4.5L12 3z" /><path d="M4 12l8 4.5 8-4.5M4 16.5L12 21l8-4.5" /></svg>
+              </span>
+              <p class="cap__kicker">3D</p>
+              <h3>3D 建模</h3>
+              <p>
+                用文字或图片直接生成 3D 模型，也支持多视角重建与动作捕捉。生成后可以旋转查看，并带进片头、产品展示与动态图形里，让画面更有空间感。
+              </p>
+              <div class="cap__chips"><span>文生 3D</span><span>图生 3D</span><span>多视角</span><span>动作捕捉</span></div>
             </li>
-            <li class="card reveal">
-              <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 5h16v14H4zM8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4" />
-              </svg>
-              <h3>出动画</h3>
-              <p>选一个动效模板，或描述想要的动效，生成可以继续编辑的工程。</p>
+            <li class="cap reveal">
+              <span class="cap__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" /></svg>
+              </span>
+              <p class="cap__kicker">Voice</p>
+              <h3>配音、声音克隆与音色设计</h3>
+              <p>
+                329 个内置音色覆盖旁白、口播、角色与童声，也支持克隆专属声音、设计全新音色。配音生成后自动对齐字幕与画面，让每个字都落在该在的位置。
+              </p>
+              <div class="cap__chips"><span>声音克隆</span><span>音色设计</span><span>多场景音色</span><span>逐字对齐</span></div>
             </li>
-            <li class="card reveal">
-              <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 5h16v14H4zM4 15l4-4 5 5 3-3 4 4" />
-                <circle cx="9" cy="9" r="1.4" />
-              </svg>
-              <h3>出图片、出视频</h3>
-              <p>一句提示词生成一组结果，可以横向比较、放大、扩图或重生成。</p>
+            <li class="cap reveal">
+              <span class="cap__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M8.5 6L3 12l5.5 6M15.5 6L21 12l-5.5 6M13.5 4l-3 16" /></svg>
+              </span>
+              <p class="cap__kicker">Motion</p>
+              <h3>可编辑动效</h3>
+              <p>
+                356 种模板与风格、345 条动效模板随时检索，也能从空白开始创作。生成的是能继续编辑的动效工程，想改文字、换素材还是调节奏，都可以。
+              </p>
+              <div class="cap__chips"><span>356 种风格</span><span>345 条动效模板</span><span>可编辑工程</span><span>一键重新出片</span></div>
             </li>
-            <li class="card reveal">
-              <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
-              </svg>
-              <h3>蒸馏 Skill</h3>
-              <p>把书、长视频、播客蒸馏成可执行的 Skill，选中后直接带去创作。</p>
+            <li class="cap reveal">
+              <span class="cap__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M3 8h18M3 16h18M7 5v6M15 13v6" /><circle cx="7" cy="8" r="1.5" /><circle cx="15" cy="16" r="1.5" /></svg>
+              </span>
+              <p class="cap__kicker">Timeline</p>
+              <h3>完整剪辑台</h3>
+              <p>
+                多轨时间轴统一管理图片、视频、音频、字幕与动效片段，支持分割、裁剪、移动、音量、透明度与慢放铺满。改文案或换配音时，只重做受影响的部分。
+              </p>
+              <div class="cap__chips"><span>多轨时间轴</span><span>字幕对齐</span><span>局部重做</span><span>最高 4K</span></div>
             </li>
-            <li class="card reveal">
-              <svg class="card__icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M3 8h18M3 16h18M7 5v6M15 13v6" />
-              </svg>
-              <h3>剪辑</h3>
-              <p>时间轴、片段和画质统一管理，默认 2K 60 帧，最高 4K。</p>
+            <li class="cap reveal">
+              <span class="cap__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" /><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z" /></svg>
+              </span>
+              <p class="cap__kicker">Skill &amp; Flow</p>
+              <h3>Skill 与创作流程</h3>
+              <p>
+                20 个内置 Skill 把写作、分镜、视频和动画的方法变成可执行步骤，也能把自己的经验沉淀成专属 Skill。9 环创作流程可以逐环替换，让每个项目都按你的习惯推进。
+              </p>
+              <div class="cap__chips"><span>20 个内置 Skill</span><span>自定义 Skill</span><span>知识库</span><span>9 环流程</span></div>
             </li>
           </ul>
+        </div>
+      </section>
+
+      <!-- 创作引擎 -->
+      <section class="tile tile--engines" id="engines" aria-labelledby="engines-head">
+        <div class="container container--wide">
+          <div class="tile__head reveal">
+            <p class="eyebrow">三种创作引擎</p>
+            <h2 id="engines-head">三种引擎，一个入口。</h2>
+            <p class="lead">从写实广告、品牌动态图形到 3D 产品展示，不用换软件，也不用先决定路线。让 AI 选、按模式选，或在一支片里逐镜混用。</p>
+          </div>
+
+          <div class="engine-console reveal" data-engine="general">
+            <div class="engine-tabs" role="tablist" aria-label="选择创作引擎">
+              <button class="engine-tab is-active" type="button" role="tab" aria-selected="true" data-engine-tab="general">
+                通用模式<span>AI 自动编排</span>
+              </button>
+              <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="animation">
+                动画模式<span>可编辑动效</span>
+              </button>
+              <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="aigc">
+                AIGC 模式<span>图片 / 视频生成</span>
+              </button>
+            </div>
+
+            <div class="engine-panels">
+              <article class="engine-panel is-active" role="tabpanel" data-engine-panel="general">
+                <div class="engine-copy">
+                  <p class="engine-kicker">通用模式 · GENERAL</p>
+                  <h3>把判断交给 AI，把控制留给你。</h3>
+                  <p>
+                    告诉它目标、参考素材和想要的感觉，AI 会自己判断每一镜适合用动效还是 AI 生成；同一支片可以逐镜混用。你也可以点名某一镜用哪种方式，其余交给 AI 安排。
+                  </p>
+                  <ul class="engine-points">
+                    <li>自动理解目标、素材与成片风格</li>
+                    <li>支持逐镜指定方式，也可整片混合</li>
+                    <li>你的明确指令优先，只调整被点名的镜头</li>
+                  </ul>
+                </div>
+                <div class="engine-visual engine-visual--flow" aria-hidden="true">
+                  <div class="flow-card flow-card--intent">
+                    <span>一句需求 + 参考素材</span>
+                    <b>15 秒咖啡品牌短片</b>
+                    <i>暖调胶片 · 带品牌署名</i>
+                  </div>
+                  <div class="flow-link"><i></i></div>
+                  <div class="flow-card flow-card--judge">
+                    <span>AI 分析</span>
+                    <b>画面 · 风格 · 呈现方式</b>
+                  </div>
+                  <div class="flow-split">
+                    <div class="flow-branch flow-branch--motion"><i></i><b>动效动画</b><span>可编辑动效工程</span></div>
+                    <div class="flow-branch flow-branch--aigc"><i></i><b>AIGC</b><span>图片 / 视频生成</span></div>
+                  </div>
+                  <div class="flow-result">
+                    <span>逐镜混用</span>
+                    <b>按镜号顺序入轨</b>
+                    <em>统一管理与导出</em>
+                  </div>
+                </div>
+              </article>
+
+              <article class="engine-panel" role="tabpanel" data-engine-panel="animation">
+                <div class="engine-copy">
+                  <p class="engine-kicker">动画模式 · MOTION</p>
+                  <h3>可编辑的动效，不是一次性黑盒。</h3>
+                  <p>
+                    把标题、图形、文字与镜头运动交给动效引擎，356 种风格与 345 条动效模板随时检索，生成后还能逐项调整、替换素材、重新出片。想要一支利落的片头，或是一支节奏明快的产品短片，都能在这里做出来。
+                  </p>
+                  <ul class="engine-points">
+                    <li>模板、关键帧与时间轴都能继续编辑</li>
+                    <li>出片前自动检查画面，确认无误再导出</li>
+                    <li>不用等 AI 生成，也能直接出片</li>
+                  </ul>
+                </div>
+                <div class="engine-visual engine-visual--motion" aria-hidden="true">
+                  <div class="motion-window">
+                    <div class="motion-window__bar">
+                      <span><i class="motion-live-dot"></i>动效工程 · S01</span>
+                      <em>实时预览</em>
+                    </div>
+                    <div class="motion-canvas">
+                      <div class="motion-glow"></div>
+                      <div class="motion-rings"><i></i><i></i><i></i></div>
+                      <div class="motion-panel motion-panel--back"></div>
+                      <div class="motion-panel motion-panel--mid"></div>
+                      <div class="motion-panel motion-panel--front"></div>
+                      <div class="motion-type">
+                        <span class="motion-kicker">MOTION REEL · 2026</span>
+                        <div class="motion-headline">
+                          <span class="motion-word"><i>S</i><i>T</i><i>E</i><i>P</i></span>
+                          <span class="motion-word"><i>F</i><i>R</i><i>A</i><i>M</i><i>E</i></span>
+                        </div>
+                        <span class="motion-sub">让画面跟着节奏动起来</span>
+                      </div>
+                      <div class="motion-tag motion-tag--a"><i></i>关键帧</div>
+                      <div class="motion-tag motion-tag--b"><i></i>弹性缓动</div>
+                      <div class="motion-sheen"></div>
+                    </div>
+                    <div class="motion-timeline">
+                      <div class="motion-timeline__labels"><span>标题</span><span>图形</span><span>节奏</span></div>
+                      <div class="motion-track">
+                        <div class="motion-track__row">
+                          <i class="motion-clip motion-clip--a"></i>
+                          <i class="motion-clip motion-clip--b"></i>
+                        </div>
+                        <div class="motion-track__row">
+                          <i class="motion-clip motion-clip--c"></i>
+                          <i class="motion-clip motion-clip--d"></i>
+                        </div>
+                        <div class="motion-track__row">
+                          <i class="motion-clip motion-clip--e"></i>
+                          <i class="motion-clip motion-clip--f"></i>
+                        </div>
+                        <span class="motion-playhead"></span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="motion-chips"><span>356 种模板风格</span><span>345 条动效模板</span><span>关键帧可编辑</span></div>
+                </div>
+              </article>
+
+              <article class="engine-panel" role="tabpanel" data-engine-panel="aigc">
+                <div class="engine-copy">
+                  <p class="engine-kicker">AIGC 模式 · GENERATE</p>
+                  <h3>从分镜到视频，<br />跑通完整生成链路。</h3>
+                  <p>
+                    先确认分镜，再逐镜生成参考图与视频；支持暂停续跑、自动重试与按镜号入轨。写实画面、真实人物与复杂光影交给 AI 生成，单次可以自由选择画幅、清晰度与时长。
+                  </p>
+                  <ul class="engine-points">
+                    <li>分镜确认后再开始，不浪费每一次生成</li>
+                    <li>支持参考图、参考视频、首尾帧与智能时长</li>
+                    <li>选中片段可重新描述，再原位替换</li>
+                  </ul>
+                </div>
+                <div class="engine-visual engine-visual--aigc" aria-hidden="true">
+                  <div class="aigc-grid">
+                    <div class="aigc-frame aigc-frame--ready">
+                      <div class="aigc-thumb"><i></i><b></b></div>
+                      <span><b>S01</b> 参考图已就绪</span>
+                    </div>
+                    <div class="aigc-frame aigc-frame--running">
+                      <div class="aigc-thumb"><i></i><b></b></div>
+                      <span><b>S02</b> 视频生成中</span>
+                      <div class="aigc-bar"><i></i></div>
+                    </div>
+                    <div class="aigc-frame aigc-frame--queued">
+                      <div class="aigc-thumb"><i></i><b></b></div>
+                      <span><b>S03</b> 等待生成</span>
+                    </div>
+                  </div>
+                  <div class="aigc-meta"><span>多画幅 · 高清输出</span><span>首尾帧 · 参考图</span><span>智能时长</span></div>
+                </div>
+              </article>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -173,8 +609,8 @@
         <div class="container container--wide">
           <div class="tile__head reveal">
             <p class="eyebrow">风格</p>
-            <h2 id="styles-head">同一个故事，换一种画法。</h2>
-            <p class="lead">同一只狐狸、同一只老虎、同一场追逐，八种画法；首屏那条短片把其中六种接成一镜到底。</p>
+            <h2 id="styles-head">上百种风格，随口就能换。</h2>
+            <p class="lead">内置 Skill 与模板库覆盖 356 种视觉与动效风格：水彩、黏土、像素、水墨、厚涂、剪纸、素描、玻璃花窗……同一个想法，可以长出完全不同的样子。</p>
           </div>
 
           <ul class="gallery">
@@ -230,51 +666,115 @@
         </div>
       </section>
 
-      <!-- 特点 -->
-      <section class="tile" id="traits" aria-labelledby="traits-head">
+      <!-- 声音对齐动画 -->
+      <section class="tile tile--voice" id="voice" aria-labelledby="voice-head">
         <div class="container">
           <div class="tile__head reveal">
-            <p class="eyebrow">特点</p>
-            <h2 id="traits-head">时间轴跟着声音走。</h2>
-            <p class="lead">字幕和动效按配音的真实波形对齐，不靠估算。</p>
+            <p class="eyebrow">声音与时间轴</p>
+            <h2 id="voice-head">时间轴，跟着声音走。</h2>
+            <p class="lead">从内置音色到专属克隆音色，配音、字幕和动效都跟着真实的声音节奏走，不为画面去加速或截断配音。</p>
           </div>
 
-          <figure class="media reveal">
-            <video src="./media/voice.mp4" poster="./media/voice-poster.jpg" muted loop playsinline preload="none"></video>
-            <figcaption>逐字时间来自配音本身。</figcaption>
-          </figure>
+          <div class="voice-stage reveal" data-voice-stage>
+            <div class="voice-stage__top">
+              <span class="voice-live"><i></i> 配音逐字对齐</span>
+              <span>时间轴与声音同步</span>
+              <span class="voice-time">00:00:04:12 / 00:00:06:00</span>
+            </div>
+            <div class="voice-wave" data-voice-wave aria-hidden="true"></div>
+            <div class="voice-caption" data-voice-caption aria-label="字幕示例">
+              <span>先</span><span>把</span><span>这</span><span>句</span><span>话</span><span>说</span><span>顺</span><span>，</span><span>再</span><span>让</span><span>画</span><span>面</span><span>跟</span><span>着</span><span>人</span><span>声</span><span>走</span><span>。</span>
+            </div>
+            <div class="voice-stage__foot">
+              <span>文案定稿</span><i></i><span>配音生成</span><i></i><span class="is-current">逐字对齐</span><i></i><span>画面排布</span>
+            </div>
+          </div>
+
+          <div class="voice-grid">
+            <article class="reveal">
+              <h3>先有声音，再有画面</h3>
+              <p>先逐镜写好旁白，再生成配音，最后按真实开口时间安排画面。镜头时长由旁白自然决定，不用让画面等配音，也不用让配音赶时间。</p>
+            </article>
+            <article class="reveal">
+              <h3>字幕跟着每个字走</h3>
+              <p>每个字的时间点都来自真实配音，字幕、动效与镜头切换跟着语气和停顿走。画面切点落在换气处，看起来更自然。</p>
+            </article>
+            <article class="reveal">
+              <h3>改一句，不用整条重来</h3>
+              <p>改文案只重配受影响的镜头；改画面不动旁白时间；换配音时再整条重新对齐。小修改不再牵动整支片子。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 优势 -->
+      <section class="tile tile--parchment" id="traits" aria-labelledby="traits-head">
+        <div class="container">
+          <div class="tile__head reveal">
+            <p class="eyebrow">为什么是步帧</p>
+            <h2 id="traits-head">把时间留给创意，其余交给步帧。</h2>
+            <p class="lead">不是把几个工具拼在一起，而是把创作里最费时间的衔接、等待和返工都替你收好。</p>
+          </div>
 
           <ul class="traits__list">
             <li class="trait reveal">
-              <h3>逐字时间来自真实音频</h3>
-              <p>字幕和动效的时间轴按配音的真实波形对齐，不靠估算。</p>
+              <span class="trait__no">01</span>
+              <div>
+                <h3>从想法到成片，一个工作台完成</h3>
+                <p>文案、分镜、配音、动效、图片、视频、3D 和剪辑不再散落在不同软件里。项目、素材与时间轴始终在同一个地方。</p>
+              </div>
             </li>
             <li class="trait reveal">
-              <h3>装好就能离线跑</h3>
-              <p>工程文件和时间轴都在本机，断网也能继续编辑。</p>
+              <span class="trait__no">02</span>
+              <div>
+                <h3>AI 往前推，你随时能接手</h3>
+                <p>一句话就能启动整条创作流程；分镜、文案、镜头和音色都能单独修改。每一步都看得见、改得动，不满意随时重来。</p>
+              </div>
             </li>
             <li class="trait reveal">
-              <h3>不换模型、不量化</h3>
-              <p>模型按原样运行，不做替换，也不降精度。</p>
+              <span class="trait__no">03</span>
+              <div>
+                <h3>风格够多，换起来也快</h3>
+                <p>356 种模板与风格、345 条动效模板、20 个内置 Skill 随时调用。换个风格、改句文案，只重做受影响的部分，不用整支推倒重来。</p>
+              </div>
             </li>
             <li class="trait reveal">
-              <h3>两个安装包</h3>
-              <p>Apple Silicon 与 Intel 各一个，macOS 13 起。</p>
+              <span class="trait__no">04</span>
+              <div>
+                <h3>生成的东西，真的能继续改</h3>
+                <p>分镜、动效与时间轴都能继续编辑：换素材、改文字、调节奏、重画某一镜。出片前自动检查画面，确认无误再导出。</p>
+              </div>
+            </li>
+            <li class="trait reveal">
+              <span class="trait__no">05</span>
+              <div>
+                <h3>多个项目一起推进</h3>
+                <p>可以同时开启多个创作任务：写方案、生成画面、配音与导出互不耽误。后台任务随时能暂停、续跑或取消。</p>
+              </div>
+            </li>
+            <li class="trait reveal">
+              <span class="trait__no">06</span>
+              <div>
+                <h3>从日常短片到品牌大片</h3>
+                <p>支持最高 4K 导出，成片、配音与动效工程都可以单独保存和复用。误删也能找回，随时接着改。</p>
+              </div>
             </li>
           </ul>
         </div>
       </section>
 
       <!-- 下载 -->
-      <section class="tile tile--parchment" id="download" aria-labelledby="close-head">
+      <section class="tile tile--download" id="download" aria-labelledby="close-head">
         <div class="container tile__head">
-          <h2 id="close-head" class="reveal">装好就能离线跑。</h2>
+          <p class="eyebrow reveal">下载 Stepframe</p>
+          <h2 id="close-head" class="reveal">下一步，做你的片子。</h2>
+          <p class="lead reveal">把文案、配音、动画、图片、视频、3D 与剪辑，装进一个工作台，从一句话开始。</p>
           <div class="actions close reveal">
             <a
               class="btn btn--primary"
               data-arch="arm64"
               href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg"
-              >下载 Apple Silicon 版</a
+              >下载 Stepframe</a
             >
             <a
               class="btn btn--ghost"
@@ -283,7 +783,6 @@
               >下载 Intel 版</a
             >
           </div>
-          <p class="close__note reveal">下载后把 Stepframe 拖进「应用程序」，覆盖旧版即可。</p>
         </div>
       </section>
     </main>
@@ -294,10 +793,12 @@
           <div>
             <h4>产品</h4>
             <ul>
-              <li><a href="#position">定位</a></li>
+              <li><a href="#overview">全景介绍</a></li>
+              <li><a href="#workflow">工作台</a></li>
               <li><a href="#craft">能做什么</a></li>
+              <li><a href="#engines">创作引擎</a></li>
               <li><a href="#styles">风格</a></li>
-              <li><a href="#traits">特点</a></li>
+              <li><a href="#traits">优势</a></li>
             </ul>
           </div>
           <div>
@@ -305,12 +806,12 @@
             <ul>
               <li>
                 <a data-arch="arm64" href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg"
-                  >Apple Silicon 版</a
+                  >下载 Stepframe</a
                 >
               </li>
               <li>
                 <a data-arch="x64" href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.dmg"
-                  >Intel 版</a
+                  >下载 Intel 版</a
                 >
               </li>
               <li><a href="/stepframe-updates/">更新说明与下载页</a></li>
@@ -319,112 +820,19 @@
           <div>
             <h4>关于</h4>
             <ul>
-              <li>当前为测试版（BETA），功能与模型随时调整。</li>
-              <li>工程文件与素材只保存在本机。</li>
+              <li>一句话，做一支片子。</li>
+              <li>AI 视频与内容创作工作台</li>
+              <li><a href="#overview">了解 Stepframe</a></li>
             </ul>
           </div>
         </div>
         <div class="footer__legal">
-          <span>© 2026 Stepframe</span>
-          <span>Stepframe 步帧 · 本地 AI 创作助手</span>
+          <span>© 2026 Stepframe 步帧</span>
+          <span>AI 视频与内容创作工作台</span>
         </div>
       </div>
     </footer>
 
-    <script>
-      // 下载地址跟着线上清单走：发新版本不用改页面。
-      (async () => {
-        const meta = document.querySelector('[data-role="meta"]');
-        try {
-          const response = await fetch('/stepframe-updates/latest.json', { cache: 'no-store' });
-          if (!response.ok) return;
-          const manifest = await response.json();
-          let size = 0;
-          for (const arch of ['arm64', 'x64']) {
-            const item = manifest.downloads?.[arch];
-            if (!item?.url) continue;
-            document.querySelectorAll(`[data-arch="${arch}"]`).forEach((link) => {
-              link.href = item.url;
-            });
-            if (arch === 'arm64') size = Number(item.size) || 0;
-          }
-          if (meta && manifest.version) {
-            const mb = size ? `，${Math.round(size / 1048576)} MB` : '';
-            const system = manifest.minSystemVersion
-              ? `，需要 macOS ${String(manifest.minSystemVersion).replace(/\.0$/, '')} 或更高`
-              : '';
-            meta.textContent = `版本 ${manifest.version}${mb}${system}。`;
-          }
-        } catch {
-          /* 离线或清单不可读：保留默认版本 */
-        }
-      })();
-
-      // 说明短片：进入视口才播放，离开就暂停；关掉动效时只留封面。
-      (() => {
-        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const films = document.querySelectorAll('.media video');
-        if (!films.length) return;
-        if (reduced || !('IntersectionObserver' in window)) {
-          films.forEach((film) => film.removeAttribute('autoplay'));
-          return;
-        }
-        const observer = new IntersectionObserver(
-          (entries) => {
-            for (const entry of entries) {
-              const film = entry.target;
-              if (entry.isIntersecting) film.play().catch(() => {});
-              else film.pause();
-            }
-          },
-          { rootMargin: '0px 0px -10% 0px', threshold: 0.2 },
-        );
-        films.forEach((film) => observer.observe(film));
-      })();
-
-      // 滚动进入时逐个浮现；关掉动效或脚本没跑时，内容本来就是可见的。
-      (() => {
-        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const targets = document.querySelectorAll('.reveal');
-        if (reduced || !('IntersectionObserver' in window)) {
-          targets.forEach((el) => el.classList.add('is-in'));
-          return;
-        }
-        const seen = new WeakSet();
-        const observer = new IntersectionObserver(
-          (entries) => {
-            for (const entry of entries) {
-              if (!entry.isIntersecting) continue;
-              const el = entry.target;
-              const group = [...targets].filter((t) => t.parentElement === el.parentElement);
-              const index = Math.max(0, group.indexOf(el));
-              el.style.setProperty('--i', String(Math.min(index, 6)));
-              el.classList.add('is-in');
-              if (el.querySelector('[data-count]')) countUp(el);
-              seen.add(el);
-              observer.unobserve(el);
-            }
-          },
-          { rootMargin: '0px 0px -12% 0px', threshold: 0.12 },
-        );
-        targets.forEach((el) => observer.observe(el));
-        window.addEventListener('error', () => targets.forEach((el) => el.classList.add('is-in')));
-
-        function countUp(scope) {
-          for (const node of scope.querySelectorAll('[data-count]')) {
-            const target = Number(node.dataset.count);
-            const start = performance.now();
-            const span = 900;
-            const tick = (now) => {
-              const p = Math.min(1, (now - start) / span);
-              const eased = 1 - Math.pow(1 - p, 3);
-              node.textContent = String(Math.round(target * eased));
-              if (p < 1) requestAnimationFrame(tick);
-            };
-            requestAnimationFrame(tick);
-          }
-        }
-      })();
-    </script>
+    <script src="./landing.js?v=2" defer></script>
   </body>
 </html>

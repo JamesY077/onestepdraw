@@ -95,8 +95,8 @@ async function readWithProgress(response: Response, onProgress?: (loaded: number
   return merged.buffer
 }
 
-async function fetchOnce(url: string, onProgress?: (loaded: number, total: number) => void): Promise<ArrayBuffer> {
-  const response = await fetch(url, { credentials: 'omit' })
+async function fetchOnce(url: string, onProgress?: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<ArrayBuffer> {
+  const response = await fetch(url, { credentials: 'omit', signal })
   if (!response.ok) {
     throw new AssetError(`资源下载失败（HTTP ${response.status}）`, response.status === 404 ? 'http' : 'proxy-unavailable')
   }
@@ -111,19 +111,20 @@ async function fetchOnce(url: string, onProgress?: (loaded: number, total: numbe
 /**
  * 读取模型字节：先走同源代理，失败再尝试直连。
  */
-export async function fetchAssetBytes(raw: string, onProgress?: (loaded: number, total: number) => void): Promise<ArrayBuffer> {
+export async function fetchAssetBytes(raw: string, onProgress?: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<ArrayBuffer> {
   const attempts: string[] = needsProxy(raw) ? [proxyAssetUrl(raw), raw] : [raw]
 
   let lastError: unknown = null
   for (const url of attempts) {
     try {
-      const buffer = await fetchOnce(url, onProgress)
+      const buffer = await fetchOnce(url, onProgress, signal)
       if (detectModelFormat(buffer, raw) === 'unknown') {
         lastError = new AssetError('下载到的内容不是可识别的 3D 文件', 'format')
         continue
       }
       return buffer
     } catch (error) {
+      signal?.throwIfAborted()
       lastError = error
     }
   }

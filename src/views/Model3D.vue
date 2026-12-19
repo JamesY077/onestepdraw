@@ -1994,6 +1994,7 @@ async function loadModel(url: string) {
     viewer.setAutoRotate(autoRotate.value)
     viewer.setGridVisible(showGrid.value)
   } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return
     previewMode.value = true
     viewerError.value = describeAssetError(error)
     stats.value = null

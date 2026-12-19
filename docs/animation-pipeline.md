@@ -206,7 +206,7 @@ npm run setup:pipeline
 - 第 4/5 步不再在运行时用 webpack 编译 TSX：打包时 `prepare:pipeline` 调 `remotion bundle` 生成静态 bundle，运行时走 `@remotion/renderer` 的 `selectComposition + renderMedia`，App 的 `node_modules` 只需要约 20MB 的 renderer。
 - 粗剪片不再复制到 `Resources/app/pipeline/remotion/public`（包体只读会失败）：渲染时通过本地服务的 `/local/pipeline/file` 以 http 地址喂给 `OffthreadVideo`。
 - 打包机需要先跑过一次 `setup:pipeline`（构建语音运行时就位和下载权重）；CI 缓存 `.runtime/` 可以跳过重复下载。
-- `prepare:pipeline -- --force` 强制重建 Remotion bundle，并自动剔除 sourcemap。
+- `npm run prepare:pipeline` 在打包前校验 Remotion 版本并重建 bundle，自动剔除 sourcemap。仅编译渲染层可用 `npm run bundle:film`。
 - 模型用 **small 的 q5_1 量化版**（190MB，fp16 的 39%）：同一段中文实测与 fp16 输出一致，token 级时间戳完整保留，逐字高亮与镜头切点检查不受影响。base q5_1 只有 57MB，但实测会把「第一幕」听成「第一目」、「打着转」听成「打这转」，还会输出繁体，所以只作为可选项。
 - 运行时不联网：语音模型、Chromium、ffmpeg、Remotion bundle 都在安装包里；只有对话与 AIGC 生成需要访问账号服务。
 
@@ -221,8 +221,8 @@ npm run setup:pipeline
 ## 测试
 
 ```bash
-npm run test:pipeline              # 纯函数，19 项
-npm run test:pipeline:integration  # 额外用 ffmpeg 生成测试片段
+npm run test:pipeline              # 本地流水线回归
+npm run test:pipeline:integration  # 用 FFmpeg 拼接测试素材并验证 Remotion 渲染结果
 ```
 
 ## 代码地图

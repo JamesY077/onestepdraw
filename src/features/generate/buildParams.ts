@@ -89,6 +89,27 @@ export async function buildImageParams(
   return imageParams
 }
 
+function addReferenceMedia(
+  params: VideoGenerateRequest,
+  files: UploadedFile[],
+  values: (string | undefined)[],
+  preferPurpose = false,
+) {
+  files.forEach(({ purpose, type }, index) => {
+    const value = values[index]
+    if (!value) return
+    // Seedance 只在没有用途标记时按文件类型推断。
+    const fallback = !preferPurpose || !purpose
+    if (purpose === 'multimodal-video' || (fallback && type === 'video')) {
+      (params.reference_videos ??= []).push(value)
+    } else if (purpose === 'multimodal-audio' || (fallback && type === 'audio')) {
+      (params.reference_audios ??= []).push(value)
+    } else {
+      (params.reference_images ??= []).push(value)
+    }
+  })
+}
+
 export async function buildVideoParams(
   prompt: string,
   model: string | null,
@@ -140,34 +161,22 @@ export async function buildVideoParams(
         videoParams.character_orientation = motionControlOptions?.character_orientation || 'image'
         videoParams.mode = 'pro'
         videoParams.model_name = model || undefined
-        delete videoParams.image
-        delete videoParams.img_url
         deleteVideoRatio(videoParams)
         delete videoParams.resolution
         delete videoParams.duration
         break
       }
 
-      if (uploadValues.length >= 2) {
-        // 首尾帧生视频：首帧作为 image，尾帧作为 image_tail。
-        videoParams.image = uploadValues[0]
-        videoParams.image_tail = uploadValues[1]
-        // 声音字段跟随开关：可灵新协议为 on/off。
-        videoParams.sound = klingSound
-        deleteVideoRatio(videoParams)
-      } else if (uploadValue) {
+      videoParams.sound = klingSound
+      if (uploadValue || uploadValues.length >= 2) {
         videoParams.image = uploadValue
-        // 声音字段跟随开关：可灵新协议为 on/off。
-        videoParams.sound = klingSound
+        if (uploadValues.length >= 2) videoParams.image_tail = uploadValues[1]
         deleteVideoRatio(videoParams)
       } else {
-        // 声音字段跟随开关：可灵新协议为 on/off。
-        videoParams.sound = klingSound
         setVideoRatio(videoParams, getKlingAspectRatio(aspectRatio))
       }
       videoParams.model_name = model || undefined
       break
-
 
     case 'kling-omni': {
       // Kling V3-Omni / Video-O1：omni-video 接口。
@@ -200,7 +209,6 @@ export async function buildVideoParams(
       delete videoParams.resolution
       break
     }
-
 
     case 'kling-o1':
       if (primaryFile?.type === 'image' && uploadValue) {
@@ -247,32 +255,6 @@ export async function buildVideoParams(
         delete videoParams.ratio
       }
 
-      delete videoParams.seconds
-      delete videoParams.mode
-      delete videoParams.sound
-      delete videoParams.keep_original_sound
-      delete videoParams.character_orientation
-      delete videoParams.motion_control
-      delete videoParams.image_url
-      delete videoParams.image_list
-      delete videoParams.images
-      delete videoParams.img_url
-      delete videoParams.first_frame_image
-      delete videoParams.last_frame_image
-      delete videoParams.first_frame_url
-      delete videoParams.last_frame_url
-      delete videoParams.start_image
-      delete videoParams.end_image
-      delete videoParams.subject_reference
-      delete videoParams.video_url
-      delete videoParams.video_list
-      delete videoParams.audio
-      delete videoParams.movement_amplitude
-      delete videoParams.off_peak
-      delete videoParams.seed
-      delete videoParams.style
-      delete videoParams.payload
-      delete videoParams.extra_body
       break
     }
     case 'viduq3-fast':
@@ -286,18 +268,7 @@ export async function buildVideoParams(
         videoParams.style = 'general'
         videoParams.movement_amplitude = 'auto'
       }
-      delete videoParams.image
-      delete videoParams.img_url
-      delete videoParams.first_frame_url
-      delete videoParams.last_frame_url
-      delete videoParams.reference_images
-      delete videoParams.video_list
       delete videoParams.ratio
-      delete videoParams.size
-      delete videoParams.audio
-      delete videoParams.off_peak
-      delete videoParams.watermark
-      delete videoParams.extra_body
       break
     case 'minimax-hailuo':
       if (uploadValues.length >= 2) {
@@ -320,192 +291,54 @@ export async function buildVideoParams(
         // 多传会被上游判为参数非法（实测 400）。
         delete videoParams.duration
         delete videoParams.resolution
-        delete videoParams.seconds
-        delete videoParams.size
       } else {
         videoParams.duration = duration || 6
         // Hailuo 2.3：10s 仅支持 768P，6s 才可选 1080P。
         videoParams.resolution = videoParams.duration >= 10 ? '768P' : '1080P'
       }
       deleteVideoRatio(videoParams)
-      delete videoParams.seconds
-      delete videoParams.size
-      delete videoParams.image
-      delete videoParams.images
-      delete videoParams.img_url
-      delete videoParams.first_frame_url
-      delete videoParams.last_frame_url
-      delete videoParams.reference_images
-      delete videoParams.video_list
-      delete videoParams.audio
-      delete videoParams.movement_amplitude
-      delete videoParams.off_peak
-      delete videoParams.watermark
-      delete videoParams.seed
-      delete videoParams.style
-      delete videoParams.payload
-      delete videoParams.extra_body
       break
-    case 'minimax-h3': {
-      // MiniMax-H3 走 /multimodal/minimax/videos/video_generation，content 数组协议。
-      // - 首尾帧生视频：purpose 为 start-frame / end-frame 的图片分别对应 first_frame / last_frame。
-      // - 图生视频：单张图片作为首帧（first_frame_image）。
-      // - 多模态参考：purpose 为 multimodal-image/-video/-audio 的素材按类型归类。
-      const startFrameIndex = uploadedFiles.findIndex((file) => file.purpose === 'start-frame')
-      const endFrameIndex = uploadedFiles.findIndex((file) => file.purpose === 'end-frame')
-      const hasFrameUploads = startFrameIndex >= 0 || endFrameIndex >= 0
-
-      if (hasFrameUploads) {
-        if (startFrameIndex >= 0 && uploadValues[startFrameIndex]) {
-          videoParams.first_frame_image = uploadValues[startFrameIndex]
-        }
-        if (endFrameIndex >= 0 && uploadValues[endFrameIndex]) {
-          videoParams.last_frame_image = uploadValues[endFrameIndex]
-        }
-        // 纯尾帧生视频：只传尾帧（role=last_frame），不当作首帧。
-        if (endFrameIndex >= 0 && startFrameIndex < 0 && uploadValues[endFrameIndex]) {
-          delete videoParams.first_frame_image
-        }
-      } else if (uploadedFiles.some((file) => file.purpose?.startsWith('multimodal-'))) {
-        const referenceImages: string[] = []
-        const referenceVideos: string[] = []
-        const referenceAudios: string[] = []
-        uploadedFiles.forEach((file, index) => {
-          const value = uploadValues[index]
-          if (!value) return
-          if (file.purpose === 'multimodal-video' || file.type === 'video') {
-            referenceVideos.push(value)
-          } else if (file.purpose === 'multimodal-audio' || file.type === 'audio') {
-            referenceAudios.push(value)
-          } else {
-            referenceImages.push(value)
-          }
-        })
-        if (referenceImages.length) videoParams.reference_images = referenceImages
-        if (referenceVideos.length) videoParams.reference_videos = referenceVideos
-        if (referenceAudios.length) videoParams.reference_audios = referenceAudios
-      } else if (uploadValue) {
-        videoParams.first_frame_image = uploadValue
-      }
-
-      videoParams.duration = duration || 5
-      videoParams.resolution = videoResolution === '2K' || videoResolution === '4K' ? '2K' : '768P'
-      delete videoParams.seconds
-      delete videoParams.size
-      delete videoParams.image
-      delete videoParams.images
-      delete videoParams.img_url
-      delete videoParams.image_url
-      delete videoParams.image_list
-      delete videoParams.video_url
-      delete videoParams.video_list
-      delete videoParams.subject_reference
-      delete videoParams.audio
-      delete videoParams.movement_amplitude
-      delete videoParams.off_peak
-      delete videoParams.seed
-      delete videoParams.style
-      delete videoParams.payload
-      delete videoParams.extra_body
-      break
-    }
+    case 'minimax-h3':
     case 'happywan': {
-      // HappyWan 走 /multimodal/happywan/videos/video-synthesis，input.media[] 素材协议。
-      // 首/尾帧与 reference_* 互斥；edit 固定 ratio=adaptive、duration=-1；extend 仅参考视频。
-      const startFrameIndex = uploadedFiles.findIndex((file) => file.purpose === 'start-frame')
-      const endFrameIndex = uploadedFiles.findIndex((file) => file.purpose === 'end-frame')
-      const hasFrameUploads = startFrameIndex >= 0 || endFrameIndex >= 0
+      // 两种协议的首尾帧与多模态参考互斥，单独上传的尾帧不能同时作为首帧。
+      const happyWan = videoRequestMode === 'happywan'
+      const start = uploadedFiles.findIndex((file) => file.purpose === 'start-frame')
+      const end = uploadedFiles.findIndex((file) => file.purpose === 'end-frame')
+      const edit = videoGenerationMode === 'editVideo'
+      const extend = videoGenerationMode === 'extendVideo'
+      const useReferences = happyWan
+        ? edit || extend || videoGenerationMode === 'multimodalReference2video'
+        : uploadedFiles.some((file) => file.purpose?.startsWith('multimodal-'))
 
-      if (hasFrameUploads) {
-        if (startFrameIndex >= 0 && uploadValues[startFrameIndex]) {
-          videoParams.first_frame_image = uploadValues[startFrameIndex]
-        }
-        if (endFrameIndex >= 0 && uploadValues[endFrameIndex]) {
-          videoParams.last_frame_image = uploadValues[endFrameIndex]
-        }
-        if (endFrameIndex >= 0 && startFrameIndex < 0 && uploadValues[endFrameIndex]) {
-          delete videoParams.first_frame_image
-        }
-      } else if (
-        videoGenerationMode === 'multimodalReference2video' ||
-        videoGenerationMode === 'editVideo' ||
-        videoGenerationMode === 'extendVideo'
-      ) {
-        const referenceImages: string[] = []
-        const referenceVideos: string[] = []
-        const referenceAudios: string[] = []
-        uploadedFiles.forEach((file, index) => {
-          const value = uploadValues[index]
-          if (!value) return
-          if (file.purpose === 'multimodal-video' || file.type === 'video') {
-            referenceVideos.push(value)
-          } else if (file.purpose === 'multimodal-audio' || file.type === 'audio') {
-            referenceAudios.push(value)
-          } else {
-            referenceImages.push(value)
-          }
-        })
-        if (videoGenerationMode === 'extendVideo') {
-          if (!referenceVideos.length) {
-            throw new Error('HappyWan「延长视频」只支持上传参考视频（reference_video）。')
-          }
-          if (referenceImages.length || referenceAudios.length) {
-            throw new Error('HappyWan「延长视频」仅支持参考视频，请移除图片或音频素材。')
-          }
-        }
-        if (referenceImages.length) videoParams.reference_images = referenceImages
-        if (referenceVideos.length) videoParams.reference_videos = referenceVideos
-        if (referenceAudios.length) videoParams.reference_audios = referenceAudios
+      if (start >= 0 || end >= 0) {
+        if (uploadValues[start]) videoParams.first_frame_image = uploadValues[start]
+        if (uploadValues[end]) videoParams.last_frame_image = uploadValues[end]
+      } else if (useReferences) {
+        addReferenceMedia(videoParams, uploadedFiles, uploadValues)
       } else if (uploadValue) {
-        if (videoGenerationMode === 'endFrame2video' || primaryFile?.purpose === 'end-frame') {
-          videoParams.last_frame_image = uploadValue
-        } else {
-          videoParams.first_frame_image = uploadValue
+        if (happyWan && videoGenerationMode === 'endFrame2video') videoParams.last_frame_image = uploadValue
+        else videoParams.first_frame_image = uploadValue
+      }
+
+      if (!happyWan) {
+        videoParams.duration = duration || 5
+        videoParams.resolution = videoResolution === '2K' || videoResolution === '4K' ? '2K' : '768P'
+        break
+      }
+      if (extend) {
+        if (!videoParams.reference_videos?.length) {
+          throw new Error('HappyWan「延长视频」只支持上传参考视频（reference_video）。')
+        }
+        if (videoParams.reference_images?.length || videoParams.reference_audios?.length) {
+          throw new Error('HappyWan「延长视频」仅支持参考视频，请移除图片或音频素材。')
         }
       }
-
-      if (videoGenerationMode === 'editVideo') {
-        videoParams.reference_task_type = 'edit'
-        videoParams.duration = -1
-        setVideoRatio(videoParams, 'adaptive')
-      } else if (videoGenerationMode === 'extendVideo') {
-        videoParams.reference_task_type = 'extend'
-        videoParams.duration = duration === -1
-          ? -1
-          : Math.min(45, Math.max(2, Math.round(duration || 5)))
-        setVideoRatio(videoParams, 'adaptive')
-      } else {
-        videoParams.reference_task_type = 'auto'
-        videoParams.duration = duration === -1
-          ? -1
-          : Math.min(45, Math.max(2, Math.round(duration || 5)))
-        setVideoRatio(videoParams, aspectRatio || 'adaptive')
-      }
-
+      videoParams.reference_task_type = edit ? 'edit' : extend ? 'extend' : 'auto'
+      videoParams.duration = edit || duration === -1 ? -1 : Math.min(45, Math.max(2, Math.round(duration || 5)))
+      setVideoRatio(videoParams, edit || extend ? 'adaptive' : aspectRatio || 'adaptive')
       videoParams.resolution = normalizeHappyWanResolution(videoResolution)
       videoParams.audio = true
       videoParams.watermark = false
-      delete videoParams.seconds
-      delete videoParams.size
-      delete videoParams.image
-      delete videoParams.image_url
-      delete videoParams.image_tail
-      delete videoParams.images
-      delete videoParams.img_url
-      delete videoParams.image_list
-      delete videoParams.video_url
-      delete videoParams.video_list
-      delete videoParams.subject_reference
-      delete videoParams.first_frame_url
-      delete videoParams.last_frame_url
-      delete videoParams.start_image
-      delete videoParams.end_image
-      delete videoParams.movement_amplitude
-      delete videoParams.off_peak
-      delete videoParams.seed
-      delete videoParams.style
-      delete videoParams.payload
-      delete videoParams.extra_body
       break
     }
     case 'seedance-2': {
@@ -514,31 +347,14 @@ export async function buildVideoParams(
       // 这里按类别分别放入 reference_images / reference_videos / reference_audios，
       // 交由 seedance provider / stepframe.ts 处理成素材（asset://）并组装 content 数组。
       // 图生视频等模式上传的普通图片（无 purpose）默认归为参考图。
-      const referenceImages: string[] = []
-      const referenceVideos: string[] = []
-      const referenceAudios: string[] = []
-      uploadedFiles.forEach((file, index) => {
-        const value = uploadValues[index]
-        if (!value) return
-        if (file.purpose === 'multimodal-video' || (!file.purpose && file.type === 'video')) {
-          referenceVideos.push(value)
-        } else if (file.purpose === 'multimodal-audio' || (!file.purpose && file.type === 'audio')) {
-          referenceAudios.push(value)
-        } else {
-          referenceImages.push(value)
-        }
-      })
-      if (referenceImages.length) videoParams.reference_images = referenceImages
-      if (referenceVideos.length) videoParams.reference_videos = referenceVideos
-      if (referenceAudios.length) videoParams.reference_audios = referenceAudios
-
+      addReferenceMedia(videoParams, uploadedFiles, uploadValues, true)
       videoParams.duration = duration || 5
       videoParams.resolution = videoResolution || '720p'
       videoParams.audio = true
       videoParams.watermark = false
       deleteVideoRatio(videoParams)
       videoParams.aspect_ratio = aspectRatio || '16:9'
-      if (referenceVideos.length) {
+      if (videoParams.reference_videos?.length) {
         // 带参考视频时，上游可能把任务判定为「视频续写/延长」，此时输出比例必须跟随
         // 参考视频（只接受 adaptive），传 16:9 等固定比例会在创建阶段被拒。
         videoParams.aspect_ratio = 'adaptive'
@@ -549,17 +365,6 @@ export async function buildVideoParams(
         videoParams.aspect_ratio = 'adaptive'
         videoParams.duration = -1
       }
-      delete videoParams.image
-      delete videoParams.img_url
-      delete videoParams.images
-      delete videoParams.first_frame_url
-      delete videoParams.last_frame_url
-      delete videoParams.movement_amplitude
-      delete videoParams.off_peak
-      delete videoParams.seed
-      delete videoParams.style
-      delete videoParams.payload
-      delete videoParams.extra_body
       break
     }
     default:

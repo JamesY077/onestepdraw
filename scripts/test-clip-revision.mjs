@@ -889,6 +889,7 @@ try {
   assert.equal(resolveActualVideoDuration({ data: [{ url: 'x', duration: 9 }] }), 9)
   assert.equal(resolveActualVideoDuration({ seconds: -1, data: [{ url: 'x', duration: -1 }] }), undefined)
   assert.equal(resolveActualVideoDuration({ data: [{ url: 'x', duration: 0 }] }), undefined)
+  assert.equal(resolveActualVideoDuration({ seconds: -1, data: [{ url: 'x', duration: 8.5 }] }), 8.5)
   assert.equal(resolveActualVideoDuration(null), undefined)
 
   // Agent 视频模型能力：默认 HappyWan；HappyWan-Prime / MiniMax-H3 仍可显式指定并各自归一化。
@@ -1041,6 +1042,13 @@ try {
 
   // 本机 CLI 脚本：直接导入纯函数验证 HappyWan 请求体、状态解析与参数冲突拦截。
   const generateCli = await import('./onestep-generate.mjs')
+  const dataUri = 'data:image/png;base64,AAAA'
+  const { options: mediaOptions } = generateCli.parseArgs([
+    'video', '--prompt', 'Cat, sunlight, breeze', '--reference_image', dataUri,
+    '--reference_image', 'a.png,b.png',
+  ])
+  assert.equal(generateCli.optionValue(mediaOptions, 'prompt'), 'Cat, sunlight, breeze')
+  assert.deepEqual(generateCli.optionValues(mediaOptions, 'reference_image'), [dataUri, 'a.png', 'b.png'])
   const parsedCliArgs = generateCli.parseArgs([
     'video',
     '--model', 'HappyWan',

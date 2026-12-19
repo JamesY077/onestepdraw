@@ -20,6 +20,8 @@ export interface PipelineSkillChoice {
   name: string
   summary: string
   group: '平台官方' | 'Skill 专区' | '已启用 Skill'
+  /** 是否第三方来源 Skill（外部开源项目或工具）。 */
+  thirdParty?: boolean
   content: string
   isDefault: boolean
 }
@@ -33,6 +35,7 @@ export interface ResolvedStageSkill {
   summary: string
   content: string
   group: string
+  thirdParty?: boolean
   isDefault: boolean
 }
 
@@ -133,6 +136,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
       name: skill.name,
       summary: skill.summary,
       group: 'Skill 专区' as const,
+      thirdParty: Boolean(skill.thirdParty),
       content: skill.content,
       isDefault: false,
     }))
@@ -142,6 +146,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
       name: skill.name,
       summary: '已加入生成、正在生效的 Skill',
       group: '已启用 Skill' as const,
+      thirdParty: Boolean(skill.thirdParty),
       content: skill.content,
       isDefault: false,
     }))
@@ -173,6 +178,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
       summary: matched.summary,
       content: truncateContent(matched.content),
       group: matched.group,
+      thirdParty: matched.thirdParty,
       isDefault: matched.isDefault,
     }
   }

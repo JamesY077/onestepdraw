@@ -15,6 +15,8 @@
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { archiveLocalOutputs } from './workHistory.mjs'
+import { createStorageLayout } from './storage.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -229,8 +231,20 @@ export function asrFailureDetail(error) {
   return code ? `本地语音模型运行失败（退出码 ${code}）` : '本地语音模型运行失败'
 }
 
-export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson, sendFile, getServerUrl }) {
-  const pipelineRoot = path.join(dataDir, 'generated', 'pipeline')
+export function createPipelineService({
+  dataDir,
+  rootDir = MODULE_ROOT,
+  sendJson,
+  sendFile,
+  getServerUrl,
+  pipelineRoot,
+  exportRoot,
+  historyRoot,
+}) {
+  const storage = createStorageLayout(dataDir)
+  pipelineRoot = path.resolve(pipelineRoot || storage.pipeline)
+  exportRoot = path.resolve(exportRoot || storage.generated)
+  historyRoot = path.resolve(historyRoot || storage.history)
   const remotionRoot = path.join(rootDir, 'pipeline', 'remotion')
   const jobs = new Map()
   const queue = []
@@ -365,6 +379,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       ? [raw]
       : [
           path.resolve(jobDir(job.id), raw),
+          path.resolve(exportRoot, raw),
           path.resolve(dataDir, raw),
           path.resolve(rootDir, raw),
           path.resolve(process.cwd(), raw),
@@ -424,8 +439,16 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       if (!status) continue
       if (status.status === 'failed') throw new Error(status.error || '动效渲染失败')
       if (status.status !== 'succeeded') continue
-      const name = path.basename(String(status.url || ''))
-      const file = name ? path.join(dataDir, 'generated', name) : ''
+      let file = ''
+      try {
+        const match = String(status.url || '').match(/^\/generated\/(.+)$/)
+        if (match) {
+          const candidate = path.resolve(exportRoot, decodeURIComponent(match[1]))
+          if (candidate.startsWith(exportRoot + path.sep)) file = candidate
+        }
+      } catch {
+        file = ''
+      }
       if (file && fs.existsSync(file) && fs.statSync(file).size > 0) {
         job.warnings.push(`${id} 已按当前源码重新渲染（${Math.round(Number(status.duration) || seconds)}s）`)
         return file
@@ -1199,6 +1222,13 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       job.stage = ''
       if (!job.outputs.final && job.outputs.remotion) job.outputs.final = job.outputs.remotion
       saveJob(job)
+      if (job.status === 'done' && job.outputs.final) {
+        await archiveLocalOutputs({
+          source: 'video', key: job.id, createdAt: job.createdAt, prompt: job.storyboard?.title || body.title,
+          projectId: body.projectId, model: '成片流水线',
+          assets: [{ file: path.join(jobDir(job.id), job.outputs.final), kind: 'video', ext: 'mp4' }],
+        }, { root: historyRoot })
+      }
     } catch (error) {
       if (error?.name === 'CancelledError' || job.cancelRequested) {
         markCancelled(job)
@@ -1359,7 +1389,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
       return
     }
 
-    if (pathname === '/local/pipeline/file' && req.method === 'GET') {
+    if (pathname === '/local/pipeline/file' && (req.method === 'GET' || req.method === 'HEAD')) {
       const job = readJob(url.searchParams.get('id') || '')
       if (!job) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
@@ -1374,36 +1404,13 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
         return
       }
       const target = path.resolve(base, relative)
-      if (!target.startsWith(base + path.sep) || !fs.existsSync(target) || !fs.statSync(target).isFile()) {
-        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+      if (!target.startsWith(base + path.sep)) {
+        res.writeHead(404)
         res.end('Not Found')
         return
       }
-      const stat = fs.statSync(target)
-      const range = String(req.headers.range || '')
       const type = target.endsWith('.mp4') ? 'video/mp4' : target.endsWith('.srt') ? 'text/plain; charset=utf-8' : 'application/octet-stream'
-      if (range.startsWith('bytes=')) {
-        const [fromRaw, toRaw] = range.replace('bytes=', '').split('-')
-        const start = Math.max(0, Number(fromRaw) || 0)
-        const end = Math.min(stat.size - 1, Number(toRaw) || stat.size - 1)
-        res.writeHead(206, {
-          'Content-Type': type,
-          'Content-Range': `bytes ${start}-${end}/${stat.size}`,
-          'Accept-Ranges': 'bytes',
-          'Content-Length': end - start + 1,
-          'Cache-Control': 'no-store',
-        })
-        fs.createReadStream(target, { start, end }).pipe(res)
-        return
-      }
-      res.writeHead(200, {
-        'Content-Type': type,
-        'Content-Length': stat.size,
-        'Accept-Ranges': 'bytes',
-        'Cache-Control': 'no-store',
-      })
-      fs.createReadStream(target).pipe(res)
-      return
+      return sendFile(res, target, 200, { contentType: type })
     }
 
     sendJson(res, 404, { ok: false, error: '未知的流水线接口' })
@@ -1435,6 +1442,7 @@ export function createPipelineService({ dataDir, rootDir = MODULE_ROOT, sendJson
     cancel,
     getJob: (id) => readJob(id),
     jobDirectory: (id) => jobDir(id),
+    pipelineRoot,
     PIPELINE_STAGES,
   }
 }

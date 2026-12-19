@@ -1,13 +1,20 @@
 import { defineConfig } from 'vite'
+import { readFileSync } from 'node:fs'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
-import { resolve } from 'path'
+import { resolve } from 'node:path'
+
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 
 export default defineConfig({
   plugins: [vue(), tailwindcss()],
+  define: {
+    // 版本号只从 package.json 取，避免界面、安装包与更新清单各写一份。
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version),
+  },
   resolve: {
     alias: {
-      '@': resolve(__dirname, 'src'),
+      '@': resolve(import.meta.dirname, 'src'),
     },
   },
   server: {
@@ -18,7 +25,7 @@ export default defineConfig({
       '/api': {
         target: 'https://aiping.cn',
         changeOrigin: true,
-        secure: false,
+        secure: true,
       },
       // V2Fun 产物（高斯点云 PLY / 预览视频）放在 oss-cn-1.v2fun.art，
       // 该 OSS 桶不返回 CORS 头，浏览器必须走同源反代才能读取模型字节。
@@ -46,8 +53,7 @@ export default defineConfig({
     strictPort: true,
   },
   build: {
-    // /model3d 是懒加载路由，three.js + Spark 高斯渲染器让该 chunk 到 ~3.3MB
-    //（gzip 后 ~1.1MB），只影响进入 3D 工作台的用户，不影响首屏；阈值按此上调。
-    chunkSizeWarningLimit: 3600,
+    // 高斯点云渲染器包含 WASM，仅在首次打开 PLY 时加载。
+    chunkSizeWarningLimit: 2800,
   },
 })

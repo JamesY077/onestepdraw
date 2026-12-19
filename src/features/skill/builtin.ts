@@ -27,6 +27,8 @@ export interface BuiltinSkill {
   /** 原始仓库地址，用于标注来源。 */
   source?: string
   license?: string
+  /** 是否为第三方来源 Skill（外部仓库或公开 Skill），非步帧官方原创。 */
+  thirdParty?: boolean
   /** 是否属于默认始终生效的质量规范。 */
   defaultEnabled?: boolean
 }
@@ -40,6 +42,7 @@ const QUALITY_SKILLS: BuiltinSkill[] = [
     content: readBuiltin('impeccable'),
     source: 'https://github.com/pbakaus/impeccable',
     license: 'Apache-2.0',
+    thirdParty: true,
     defaultEnabled: true,
   },
   {
@@ -50,6 +53,7 @@ const QUALITY_SKILLS: BuiltinSkill[] = [
     content: readBuiltin('hallmark'),
     source: 'https://github.com/Nutlope/hallmark',
     license: 'MIT',
+    thirdParty: true,
     defaultEnabled: true,
   },
   {
@@ -60,6 +64,7 @@ const QUALITY_SKILLS: BuiltinSkill[] = [
     content: readBuiltin('editable-design'),
     source: 'https://github.com/yejy53/Editable-Design',
     license: 'Apache-2.0',
+    thirdParty: true,
     defaultEnabled: true,
   },
 ]
@@ -74,6 +79,7 @@ const ILLUSTRATION_SKILLS: BuiltinSkill[] = [
     thumbnail: '/skill-previews/ian-xiaohei.webp',
     source: 'https://github.com/helloianneo/ian-xiaohei-illustrations',
     license: 'MIT',
+    thirdParty: true,
   },
 ]
 
@@ -83,6 +89,7 @@ interface StyleMeta {
   description: string
   /** 非方形或特殊来源的示例图可显式指定，默认 /skill-previews/<id>.webp。 */
   thumbnail?: string
+  thirdParty?: boolean
 }
 
 const STYLE_META: StyleMeta[] = [
@@ -107,21 +114,25 @@ const STYLE_META: StyleMeta[] = [
     id: 'wkw-neon-loneliness-style',
     name: '王家卫霓虹孤独',
     description: '霓虹单光源、湿面反光、长曝光拖影与胶片颗粒。',
+    thirdParty: true,
   },
   {
     id: 'papercut-stop-motion-explainer',
     name: '剪纸定格动画',
     description: '分层纸艺布景、可见剪边与逐帧手工运动。',
+    thirdParty: true,
   },
   {
     id: 'handdrawn-live-video-generator',
     name: '手绘发光实拍融合',
     description: '粗糙蜡笔发光线条在真实空间里变形逃跑。',
+    thirdParty: true,
   },
   {
     id: 'photo-to-minimal-vector-travel-poster',
     name: '极简旅行海报',
     description: '提炼照片主视觉，重构成留白克制的矢量海报。',
+    thirdParty: true,
   },
 ]
 
@@ -135,6 +146,7 @@ const STYLE_SKILLS: BuiltinSkill[] = STYLE_META.map((meta) => ({
   category: 'style',
   content: readBuiltin(meta.id),
   thumbnail: meta.thumbnail || `/skill-previews/${meta.id}.webp`,
+  thirdParty: meta.thirdParty,
 }))
 
 export const BUILTIN_SKILLS: BuiltinSkill[] = [

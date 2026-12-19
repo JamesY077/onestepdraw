@@ -11,6 +11,8 @@ export interface ParsedSkill {
   description: string
   /** Skill 文件全文（原始 markdown）。 */
   content: string
+  /** 是否为第三方来源 Skill（从 Skill 专区带入时保留标记）。 */
+  thirdParty?: boolean
 }
 
 /** 读取一个本地 File 为纯文本。 */

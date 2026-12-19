@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div v-if="inbox.isOpen" class="inbox-backdrop" @click.self="close">
+    <div class="inbox-backdrop" @click.self="close">
       <section class="inbox-dialog" role="dialog" aria-modal="true" aria-labelledby="inbox-title">
         <header class="inbox-head">
           <div>

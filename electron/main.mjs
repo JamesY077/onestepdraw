@@ -40,6 +40,7 @@ app.setAboutPanelOptions({
 
 /** 素材落到用户数据目录，不写进 .app 包体（升级不会丢，也不会被签名校验拦下）。 */
 process.env.ONESTEP_DATA_DIR = path.join(app.getPath('userData'), 'data')
+process.env.ONESTEP_APP_VERSION = app.getVersion()
 process.env.ONESTEP_UPLOAD_LIMIT_BYTES = process.env.ONESTEP_UPLOAD_LIMIT_BYTES || '0'
 
 const historyDir = path.join(process.env.ONESTEP_DATA_DIR, app.isPackaged ? 'history' : 'history-dev')
