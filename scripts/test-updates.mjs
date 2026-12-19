@@ -206,6 +206,18 @@ await checkAsync('通道：beta 走 beta.json', async () => {
   assert.equal(state.channel, 'beta')
 })
 
+await checkAsync('通道回退：遗留 beta 但 beta.json 未发布时回退 latest.json', async () => {
+  served.delete('/stepframe/beta.json')
+  served.delete('/stepframe/beta.json.sig')
+  service.updateSettings({ channel: 'beta' })
+  const state = await service.check({ force: true })
+  assert.equal(state.ok, true)
+  assert.equal(state.available, true)
+  assert.equal(state.published, true)
+  assert.equal(state.channel, 'stable')
+  assert.equal(state.latest?.version, '1.4.0')
+})
+
 await checkAsync('系统门槛：低于 minSystemVersion 时标记 blocked', async () => {
   const strict = createUpdateService({
     appVersion: '1.0.0',

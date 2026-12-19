@@ -348,14 +348,40 @@ export function createUpdateService({
         return view(state)
       }
 
-      const fileName = UPDATE_CHANNELS[state.settings.channel] || UPDATE_CHANNELS.stable
-      const manifestUrl = `${feed}/${fileName}`
+      const selectedChannel = UPDATE_CHANNELS[state.settings.channel]
+        ? state.settings.channel
+        : 'stable'
+      const selectedFile = UPDATE_CHANNELS[selectedChannel]
+      // beta 通道尚未发布清单时回退到稳定版，避免旧版本里选过 beta 的用户卡在「没有发布版本」。
+      const files = selectedFile === UPDATE_CHANNELS.stable
+        ? [selectedFile]
+        : [selectedFile, UPDATE_CHANNELS.stable]
       state.lastAttemptAt = now()
       try {
-        const [manifestBody, signatureBody] = await Promise.all([
-          fetchText(manifestUrl),
-          fetchText(`${manifestUrl}.sig`).catch(() => null),
-        ])
+        let manifestBody = null
+        let signatureBody = null
+        let usedFile = selectedFile
+        let lastError = null
+        for (const fileName of files) {
+          const manifestUrl = `${feed}/${fileName}`
+          try {
+            const result = await Promise.all([
+              fetchText(manifestUrl),
+              fetchText(`${manifestUrl}.sig`).catch(() => null),
+            ])
+            ;[manifestBody, signatureBody] = result
+            usedFile = fileName
+            break
+          } catch (error) {
+            lastError = error
+            if (error?.status === 404 && fileName !== files[files.length - 1]) continue
+            throw error
+          }
+        }
+        if (!manifestBody) throw lastError || new Error('更新目录里还没有发布版本。')
+        if (usedFile === UPDATE_CHANNELS.stable && selectedChannel !== 'stable') {
+          state.settings.channel = 'stable'
+        }
         if (publicKey) {
           const signature = signatureBody ? signatureBody.toString('utf8') : ''
           if (!verifyManifestSignature(manifestBody, signature, publicKey)) {
