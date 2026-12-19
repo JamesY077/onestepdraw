@@ -8,12 +8,13 @@
  *                     --note="新增…" --note="修复…"
  *
  *   --download-base 只管「安装包放哪」：清单和下载页仍留在 feed-url。
- *   小机器上行带宽不够时，把 DMG 丢到对象存储 / CDN，清单继续走自己的服务器。
+ *   小机器上行带宽不够时，把安装包丢到对象存储 / CDN，清单继续走自己的服务器。
  *
- *   只重签清单（安装包已经打好）：npm run release -- --skip-build ...
+ *   只重签清单（安装包已经打好，可指定任意 release 目录）：
+ *   npm run release -- --skip-build --release-dir=release/build-1.2.0 ...
  *
- * 产物在 release/updates/，把里面的文件和 release/ 下的两个 DMG 一起上传到
- * 清单里写的目录即可。签名私钥见 ~/stepframe-deploy（部署目录，不在项目里）。
+ * 产物在 release/updates/，把里面的文件和安装包一起上传到清单里写的目录即可。
+ * 签名私钥见 ~/stepframe-deploy（部署目录，不在项目里）。
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -62,13 +63,16 @@ const manifestName = UPDATE_CHANNELS[channel]
 const skipBuild = args.includes('--skip-build')
 const releaseDir = path.resolve(root, String(flag('release-dir', 'release')))
 const outDir = path.resolve(root, String(flag('out', 'release/updates')))
-const releaseArchs = (() => {
-  const targets = pkg.build?.mac?.target
-  const dmg = Array.isArray(targets) ? targets.find((item) => item?.target === 'dmg') : null
-  const configured = Array.isArray(dmg?.arch) ? dmg.arch : typeof dmg?.arch === 'string' ? [dmg.arch] : []
+
+const configuredArchs = (targets, targetName, fallback) => {
+  const entry = Array.isArray(targets) ? targets.find((item) => item?.target === targetName) : null
+  const configured = Array.isArray(entry?.arch) ? entry.arch : typeof entry?.arch === 'string' ? [entry.arch] : []
   const archs = configured.filter((item) => item === 'arm64' || item === 'x64')
-  return archs.length ? [...new Set(archs)] : ['arm64', 'x64']
-})()
+  return archs.length ? [...new Set(archs)] : fallback
+}
+const releaseMacArchs = configuredArchs(pkg.build?.mac?.target, 'dmg', ['arm64', 'x64'])
+const releaseWinArchs = configuredArchs(pkg.build?.win?.target, 'nsis', ['x64']).filter((arch) => arch === 'x64')
+
 // 默认用 App 里内置的更新地址，换托管时用 --feed-url 覆盖。
 const feedUrl = String(flag('feed-url', DEFAULT_UPDATE_FEED)).trim().replace(/\/+$/, '')
 // 下载页就是这个目录下的 index.html，由本脚本生成。
@@ -102,25 +106,46 @@ function fail(message) {
   process.exit(1)
 }
 
-function dmgPath(arch) {
-  return path.join(releaseDir, `Stepframe-${version}-${arch}.dmg`)
-}
+const targets = [
+  ...releaseMacArchs.map((arch) => ({
+    key: arch,
+    platform: 'darwin',
+    arch,
+    ext: 'dmg',
+    file: path.join(releaseDir, `Stepframe-${version}-${arch}.dmg`),
+    label: arch === 'arm64' ? 'Apple Silicon' : 'Intel',
+    hint: arch === 'arm64' ? 'M1 / M2 / M3 / M4 及之后' : 'Intel 芯片的 Mac',
+    button: '下载 DMG',
+  })),
+  ...releaseWinArchs.map((arch) => ({
+    key: `win32-${arch}`,
+    platform: 'win32',
+    arch,
+    ext: 'exe',
+    file: path.join(releaseDir, `Stepframe-${version}-${arch}.exe`),
+    label: 'Windows',
+    hint: 'Windows 10 / 11（64 位）',
+    button: '下载安装包',
+  })),
+]
+if (!targets.length) fail('package.json 里没有可发布的 macOS / Windows 目标。')
 
-const missing = releaseArchs.filter((arch) => !fs.existsSync(dmgPath(arch)))
+const missing = targets.filter((target) => !fs.existsSync(target.file))
 if (skipBuild) {
   if (missing.length) {
     fail(
-      `找不到安装包：${dmgPath(missing[0])}。先跑 npm run app:dmg，或去掉 --skip-build。`,
+      `找不到安装包：${missing[0].file}。先跑 npm run app:all，或去掉 --skip-build。`,
     )
   }
-  console.log('▶ 跳过打包，复用 release/ 里现有的 DMG（--skip-build）…')
+  console.log('▶ 跳过打包，复用 release 目录里现有的安装包（--skip-build）…')
 } else {
-  // 默认总重新打包：源码改过之后复用旧 DMG 会把过期安装包签进清单。
-  console.log(`▶ 打包 ${releaseArchs.join(' + ')} 的 DMG（npm run app:dmg）…`)
-  const build = spawnSync('npm', ['run', 'app:dmg'], { cwd: root, stdio: 'inherit' })
+  // 默认总重新打包：源码改过之后复用旧安装包会把过期安装包签进清单。
+  const script = releaseWinArchs.length ? 'app:all' : 'app:dmg'
+  console.log(`▶ 打包 ${targets.map((target) => target.key).join(' + ')}（npm run ${script}）…`)
+  const build = spawnSync('npm', ['run', script], { cwd: root, stdio: 'inherit' })
   if (build.status !== 0) fail('打包失败，先解决构建错误再发布。')
-  const still = releaseArchs.filter((arch) => !fs.existsSync(dmgPath(arch)))
-  if (still.length) fail('打包结束后仍找不到两个 DMG，检查 electron-builder 的输出目录。')
+  const still = targets.filter((target) => !fs.existsSync(target.file))
+  if (still.length) fail(`打包结束后仍找不到安装包：${still[0].file}，检查 electron-builder 的输出目录。`)
 }
 
 function sha256(file) {
@@ -139,15 +164,14 @@ function sha256(file) {
 }
 
 const downloads = {}
-for (const arch of releaseArchs) {
-  const file = dmgPath(arch)
-  const name = path.basename(file)
-  const size = fs.statSync(file).size
+for (const target of targets) {
+  const name = path.basename(target.file)
+  const size = fs.statSync(target.file).size
   console.log(`· ${name}（${(size / 1024 / 1024).toFixed(0)} MB）`)
-  downloads[arch] = {
+  downloads[target.key] = {
     url: `${downloadBase}/${encodeURIComponent(name)}`,
     size,
-    sha256: sha256(file),
+    sha256: sha256(target.file),
   }
 }
 
@@ -200,10 +224,10 @@ const escapeHtml = (value) =>
   })[char])
 
 const sizeText = (bytes) => `${(bytes / 1024 / 1024).toFixed(0)} MB`
-const archMeta = [
-  { key: 'arm64', label: 'Apple Silicon', hint: 'M1 / M2 / M3 / M4 及之后' },
-  { key: 'x64', label: 'Intel', hint: 'Intel 芯片的 Mac' },
-].filter((item) => releaseArchs.includes(item.key))
+const platformNotes = [
+  ...(releaseMacArchs.length ? [`需要 macOS ${minSystemVersion} 或更高`] : []),
+  ...(releaseWinArchs.length ? ['Windows 10 / 11（64 位）'] : []),
+].join(' · ')
 
 /** 下载页：用户点「去下载」时在系统浏览器里打开的就是它。 */
 const html = `<!doctype html>
@@ -251,12 +275,12 @@ const html = `<!doctype html>
       <p class="meta">
         ${escapeHtml(channel === 'beta' ? '测试版通道' : '稳定版')} ·
         ${escapeHtml(manifest.publishedAt.slice(0, 10))} ·
-        需要 macOS ${escapeHtml(minSystemVersion)} 或更高
+        ${escapeHtml(platformNotes)}
       </p>
       <div class="card">
         ${manifest.notes.length ? `<ul>${manifest.notes.map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul>` : ''}
-        ${archMeta
-          .map(({ key, label, hint }) => {
+        ${targets
+          .map(({ key, label, hint, button }) => {
             const item = downloads[key]
             if (!item) return ''
             return `<div class="row">
@@ -264,13 +288,14 @@ const html = `<!doctype html>
             <strong>${label} 版</strong>
             <small>${hint} · ${sizeText(item.size)}</small>
           </div>
-          <a class="btn" href="${escapeHtml(item.url)}">下载 DMG</a>
+          <a class="btn" href="${escapeHtml(item.url)}">${button}</a>
         </div>`
           })
           .join('')}
       </div>
       <footer>
-        下载后把 Stepframe 拖进「应用程序」即可覆盖旧版，工程和素材都在本机数据目录里，不会被覆盖。<br />
+        macOS 下载后把 Stepframe 拖进「应用程序」即可覆盖旧版；Windows 运行安装程序按提示安装。<br />
+        工程和素材都在本机数据目录里，不会被覆盖。<br />
         <span>不确定自己的芯片？点左上角苹果菜单 → 关于本机 →「芯片」一栏。</span>
       </footer>
     </main>
@@ -289,11 +314,12 @@ fs.writeFileSync(
     `  1. ${manifestName}`,
     `  2. ${manifestName}.sig`,
     '  3. index.html（下载页，可直接发给用户）',
-    ...releaseArchs.map((arch, index) => `  ${index + 4}. ${path.basename(dmgPath(arch))}`),
+    ...targets.map((target, index) => `  ${index + 4}. ${path.basename(target.file)}`),
     '',
     `更新地址（App → 设置 → 软件更新）：${feedUrl}`,
     ...(downloadBase === feedUrl ? [] : [`安装包地址（CDN）：${downloadBase}`]),
-    `最低系统：macOS ${minSystemVersion}`,
+    ...(releaseMacArchs.length ? [`macOS 最低系统：${minSystemVersion}`] : []),
+    ...(releaseWinArchs.length ? ['Windows：Windows 10 / 11（64 位）'] : []),
     '',
     '清单用 ed25519 签名；App 内置公钥校验不过就不会提示更新。',
   ].join('\n'),
@@ -303,6 +329,6 @@ console.log(`\n✓ 清单已生成：${path.join(outDir, manifestName)}`)
 console.log(`  签名：${path.join(outDir, `${manifestName}.sig`)}`)
 console.log('\n把清单文件和下载页上传到：')
 console.log(`  ${feedUrl}`)
-console.log(`把 ${releaseArchs.length} 个 DMG 上传到：`)
+console.log(`把 ${targets.length} 个安装包上传到：`)
 console.log(`  ${downloadBase}`)
 if (downloadBase === feedUrl) console.log('（同一个目录即可）')

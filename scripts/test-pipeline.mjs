@@ -401,15 +401,22 @@ check('打包：本地语音模型、Remotion bundle 都随 App 分发', () => {
   const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const files = pkg.build.files.join('\n')
   assert.match(files, /pipeline\/remotion\/bundle/)
-  const resources = JSON.stringify(pkg.build.extraResources)
+  const resources = JSON.stringify([
+    ...(pkg.build.extraResources || []),
+    ...(pkg.build.mac?.extraResources || []),
+    ...(pkg.build.win?.extraResources || []),
+  ])
   assert.match(resources, /asr\/bin\/stepframe-asr/)
+  assert.match(resources, /stepframe-asr\.exe/)
   assert.match(resources, /stepframe-asr-v1\.bin/)
   // 权重可以随包分发（MIT），但第三方许可声明必须一起进包。
-  assert.match(resources, /THIRD-PARTY-NOTICES/), 'ASR 许可是商用分发前提',
+  assert.match(resources, /THIRD-PARTY-NOTICES/), 'ASR 许可是商用分发前提'
   assert.ok(!/whisper|ggml/.test(resources), 'App 资源名里不能出现上游引擎/权重名')
   assert.ok(pkg.dependencies['@remotion/renderer'], '运行时渲染需要 @remotion/renderer')
   assert.match(pkg.scripts['app:pack'], /prepare:pipeline/)
   assert.match(pkg.scripts['app:dmg'], /prepare:pipeline/)
+  assert.match(pkg.scripts['app:win'], /prepare:pipeline -- --win/)
+  assert.match(pkg.scripts['app:all'], /prepare:pipeline -- --all/)
   // 默认合成必须是仓库内文件，不能再引用被 gitignore 的 generated/ 目录。
   const film = fs.readFileSync(new URL('../pipeline/remotion/src/Film.tsx', import.meta.url), 'utf8')
   assert.ok(!film.includes("generated/film"), 'Film.tsx 不能依赖未入库的 generated/film')

@@ -149,7 +149,7 @@ export function parseManifest(raw) {
   if (!VERSION_PATTERN.test(version)) throw new Error(`更新清单里的版本号不合法：${version || '空'}`)
 
   const downloads = {}
-  for (const arch of ['arm64', 'x64', 'any']) {
+  for (const arch of ['arm64', 'x64', 'win32-x64', 'any']) {
     const entry = normalizeDownload(data.downloads?.[arch], arch)
     if (entry) downloads[arch] = entry
   }
@@ -180,6 +180,7 @@ export function createUpdateService({
   appVersion,
   dataDir,
   arch = process.arch,
+  platform = process.platform,
   packaged = false,
   systemVersion = detectSystemVersion(),
   publicKey = process.env.ONESTEP_UPDATE_PUBLIC_KEY ?? UPDATE_PUBLIC_KEY,
@@ -238,7 +239,8 @@ export function createUpdateService({
   }
 
   function resolveDownload(latest) {
-    const entry = latest?.downloads?.[arch] || latest?.downloads?.any || null
+    const key = platform === 'win32' ? `win32-${arch}` : arch
+    const entry = latest?.downloads?.[key] || latest?.downloads?.any || null
     return entry ? { ...entry } : null
   }
 
@@ -253,7 +255,8 @@ export function createUpdateService({
     const latest = state.latest
     const available = !!latest && compareVersions(latest.version, appVersion) > 0 &&
       !state.skipped.includes(latest.version)
-    const blocked = !!(latest && latest.minSystemVersion &&
+    // minSystemVersion 目前只约束 macOS；Windows 的具体系统要求写进清单备注即可。
+    const blocked = !!(platform === 'darwin' && latest && latest.minSystemVersion &&
       compareVersions(systemVersion, latest.minSystemVersion) < 0)
     const download = latest ? resolveDownload(latest) : null
     const since = state.lastCheckAt || 0
@@ -267,6 +270,7 @@ export function createUpdateService({
       ok: true,
       current: appVersion,
       arch,
+      platform,
       packaged,
       systemVersion,
       feedConfigured: !!feedUrl,

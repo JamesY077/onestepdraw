@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { createServer } from 'vite'
-import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveMotionEsbuild, resolveRenderWorkers, resolveRenderConcurrency, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, localizeRemoteScripts, motionSourceReady, validateMotionCompositionSource, frameCoverage, frameDiff, frameChangedRatio, detectStaticTail, evaluateFrameCraft } from '../server/local/motion.mjs'
+import { createMotionService, motionRenderEnvironment, bundledBrowserPath, bundledToolPath, motionRenderRuntime, resolveMotionEsbuild, resolveRenderWorkers, resolveRenderConcurrency, buildRenderArgs, parseRenderProgress, compositionDuration, markMotionShot, motionRootComposition, localizeRemoteScripts, motionSourceReady, validateMotionCompositionSource, frameCoverage, frameDiff, frameChangedRatio, detectStaticTail, evaluateFrameCraft, runtimeDirName, resolveCompositorBinaries } from '../server/local/motion.mjs'
 import { analyzeFrameAesthetic, reviewAesthetic } from '../pipeline/core/aesthetic.mjs'
 import { prepareAnimationCompositionSource } from '../server/local/animationExport.mjs'
 
@@ -283,6 +283,53 @@ try {
   assert.equal(missingRuntime.cliReady, false)
   assert.equal(missingRuntime.esbuildReady, false)
   assert.equal(missingRuntime.ready, false)
+
+  // 三平台分目录：Windows 用 win32-x64 避免和 Intel Mac 的 x64 冲突。
+  assert.equal(runtimeDirName('darwin', 'arm64'), 'arm64')
+  assert.equal(runtimeDirName('darwin', 'x64'), 'x64')
+  assert.equal(runtimeDirName('win32', 'x64'), 'win32-x64')
+  const splitRuntime = path.join(runtimeRoot, '.runtime')
+  const splitChrome = path.join(splitRuntime, 'chromium', 'x64')
+  const winChrome = path.join(splitRuntime, 'chromium', 'win32-x64')
+  fs.mkdirSync(splitChrome, { recursive: true })
+  fs.mkdirSync(winChrome, { recursive: true })
+  fs.writeFileSync(path.join(splitChrome, 'chrome-headless-shell'), '')
+  fs.writeFileSync(path.join(winChrome, 'chrome-headless-shell.exe'), '')
+  // 根目录仍有旧平铺文件时，分架构目录优先。
+  const legacyChrome = path.join(splitRuntime, 'chromium', binaryName)
+  if (fs.existsSync(legacyChrome)) fs.rmSync(legacyChrome)
+  fs.writeFileSync(legacyChrome, '')
+  assert.equal(
+    bundledBrowserPath({ rootDir: runtimeRoot, resourcesPath: '', platform: 'darwin', arch: 'x64' }),
+    path.join(splitChrome, 'chrome-headless-shell'),
+  )
+  assert.equal(
+    bundledBrowserPath({ rootDir: runtimeRoot, resourcesPath: '', platform: 'win32', arch: 'x64' }),
+    path.join(winChrome, 'chrome-headless-shell.exe'),
+  )
+  const splitFfmpeg = path.join(splitRuntime, 'ffmpeg', 'win32-x64')
+  fs.mkdirSync(splitFfmpeg, { recursive: true })
+  fs.writeFileSync(path.join(splitFfmpeg, 'ffmpeg.exe'), '')
+  fs.writeFileSync(path.join(splitFfmpeg, 'ffprobe.exe'), '')
+  assert.equal(
+    bundledToolPath('ffmpeg', { rootDir: runtimeRoot, resourcesPath: '', platform: 'win32', arch: 'x64' }),
+    path.join(splitFfmpeg, 'ffmpeg.exe'),
+  )
+  const winCompositor = path.join(splitRuntime, 'compositor', 'win32-x64')
+  fs.mkdirSync(winCompositor, { recursive: true })
+  fs.writeFileSync(path.join(winCompositor, 'remotion.exe'), '')
+  assert.equal(
+    resolveCompositorBinaries({ rootDir: runtimeRoot, resourcesPath: '', platform: 'win32', arch: 'x64' }),
+    winCompositor,
+  )
+  const packedCompositor = path.join(runtimeRoot, 'resources', 'compositor')
+  fs.mkdirSync(packedCompositor, { recursive: true })
+  fs.writeFileSync(path.join(packedCompositor, 'remotion'), '')
+  assert.equal(
+    resolveCompositorBinaries({ rootDir: runtimeRoot, resourcesPath: path.join(runtimeRoot, 'resources') }),
+    packedCompositor,
+    '打包后必须优先使用 Resources/compositor',
+  )
   // 安装版 esbuild 回归：hyperframes 运行时动态 import esbuild，必须能解析 JS 入口与平台二进制。
   const esbuildRuntime = resolveMotionEsbuild({ rootDir })
   assert.equal(esbuildRuntime.ready, true, `esbuild 运行时不可用：${esbuildRuntime.reason}`)

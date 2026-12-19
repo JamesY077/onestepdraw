@@ -45,7 +45,7 @@ import { normalizeStoryboard, fallbackCues } from '../../pipeline/core/storyboar
 import { correctWithNarration, findMidWordCuts, parseAsrJson } from '../../pipeline/core/transcript.mjs'
 import { alignShotsToNarration, narrationTotalDuration } from '../../pipeline/core/align.mjs'
 import { reviewVisual } from '../../pipeline/core/visual.mjs'
-import { bundledBrowserPath, bundledToolPath } from './motion.mjs'
+import { bundledBrowserPath, bundledToolPath, resolveCompositorBinaries, runtimeDirName } from './motion.mjs'
 
 const require = createRequire(import.meta.url)
 // Remotion 默认会发匿名遥测；桌面版必须能离线跑，直接关掉。
@@ -151,11 +151,13 @@ export function resolveFfprobeBin(rootDir = MODULE_ROOT) {
   return process.env.STEPFRAME_FFPROBE || bundledToolPath('ffprobe', { rootDir }) || resolveTool('ffprobe', 'ffprobe')
 }
 
-export function resolveAsrRuntime({ rootDir = MODULE_ROOT } = {}) {
+export function resolveAsrRuntime({ rootDir = MODULE_ROOT, platform = process.platform, arch = process.arch } = {}) {
+  const binaryName = platform === 'win32' ? 'stepframe-asr.exe' : 'stepframe-asr'
   const binaryCandidates = [
     process.env.STEPFRAME_ASR_BIN,
-    process.resourcesPath ? path.join(process.resourcesPath, 'asr', 'bin', 'stepframe-asr') : '',
-    path.join(rootDir, '.runtime', 'tools', 'asr', 'bin', 'stepframe-asr'),
+    process.resourcesPath ? path.join(process.resourcesPath, 'asr', 'bin', binaryName) : '',
+    path.join(rootDir, '.runtime', 'tools', 'asr', 'bin', runtimeDirName(platform, arch), binaryName),
+    path.join(rootDir, '.runtime', 'tools', 'asr', 'bin', binaryName),
   ].filter(Boolean)
   const modelCandidates = [
     process.env.STEPFRAME_ASR_MODEL,
@@ -265,12 +267,14 @@ export function createPipelineService({
     // 运行时只依赖体积很小的 @remotion/renderer。
     const bundle = path.join(remotionRoot, 'bundle')
     const browser = process.env.REMOTION_BROWSER_EXECUTABLE || bundledBrowserPath({ rootDir }) || ''
+    const compositor = resolveCompositorBinaries({ rootDir })
     const apiReady = !!resolveRenderer() && fs.existsSync(path.join(bundle, 'index.html')) && !!browser
     const cliReady = fs.existsSync(cli) && !!browser
     return {
       cli,
       bundle,
       browser,
+      compositor,
       apiReady,
       installed: apiReady || fs.existsSync(cli),
       ready: apiReady || cliReady,
@@ -282,6 +286,8 @@ export function createPipelineService({
     const remotion = remotionRuntime()
     return {
       ok: true,
+      platform: process.platform,
+      arch: process.arch,
       ffmpeg: ffmpegBin(),
       ffprobe: ffprobeBin(),
       asr: { ...asr, model: asr.model || '', binary: asr.binary || '' },
@@ -841,6 +847,7 @@ export function createPipelineService({
         inputProps: finalSpec,
         browserExecutable: runtime.browser,
         logLevel: 'error',
+        ...(runtime.compositor ? { binariesDirectory: runtime.compositor } : {}),
       })
       await renderMedia({
         composition,
@@ -851,6 +858,7 @@ export function createPipelineService({
         outputLocation: outFile,
         browserExecutable: runtime.browser,
         concurrency,
+        ...(runtime.compositor ? { binariesDirectory: runtime.compositor } : {}),
         // 首次渲染要冷启动 Chromium 与媒体代理：默认 30s 在长片上会误判超时，
         // 触发「字幕与基础动画整体丢失」的降级。
         timeoutInMilliseconds,

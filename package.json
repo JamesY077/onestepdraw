@@ -22,6 +22,8 @@
     "prepare:runtime": "install-electron && node scripts/prepare-runtime.mjs",
     "app:pack": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && electron-builder --mac --dir",
     "app:dmg": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && electron-builder --mac",
+    "app:win": "npm run build && npm run prepare:runtime -- --target=win32:x64 && npm run prepare:pipeline -- --win && electron-builder --win --x64",
+    "app:all": "npm run build && npm run prepare:runtime && npm run prepare:pipeline -- --all && electron-builder --mac --win",
     "setup:pipeline": "node scripts/setup-animation-pipeline.mjs",
     "test:pipeline": "node scripts/test-pipeline.mjs",
     "test:pipeline:integration": "npm run bundle:film && node scripts/test-pipeline.mjs --integration",
@@ -100,29 +102,12 @@
       "!node_modules/sharp/**",
       "!node_modules/@img/**",
       "!node_modules/@napi-rs/**",
+      "!node_modules/@remotion/compositor-*/**/*",
       "!node_modules/**/*.map",
       "!node_modules/**/*.md",
       "!node_modules/puppeteer-core/src/**"
     ],
     "extraResources": [
-      {
-        "from": ".runtime/chromium",
-        "to": "chromium",
-        "filter": [
-          "**/*"
-        ]
-      },
-      {
-        "from": ".runtime/ffmpeg",
-        "to": "ffmpeg",
-        "filter": [
-          "**/*"
-        ]
-      },
-      {
-        "from": ".runtime/tools/asr/bin/stepframe-asr",
-        "to": "asr/bin/stepframe-asr"
-      },
       {
         "from": ".runtime/asr/models/stepframe-asr-v1.bin",
         "to": "asr/models/stepframe-asr-v1.bin"
@@ -137,11 +122,40 @@
       "icon": "build/icon.icns",
       "identity": "-",
       "hardenedRuntime": false,
+      "minimumSystemVersion": "13.0",
+      "extraResources": [
+        {
+          "from": ".runtime/chromium/${arch}",
+          "to": "chromium",
+          "filter": [
+            "**/*"
+          ]
+        },
+        {
+          "from": ".runtime/ffmpeg/${arch}",
+          "to": "ffmpeg",
+          "filter": [
+            "**/*"
+          ]
+        },
+        {
+          "from": ".runtime/compositor/${arch}",
+          "to": "compositor",
+          "filter": [
+            "**/*"
+          ]
+        },
+        {
+          "from": ".runtime/tools/asr/bin/stepframe-asr",
+          "to": "asr/bin/stepframe-asr"
+        }
+      ],
       "target": [
         {
           "target": "dmg",
           "arch": [
-            "arm64"
+            "arm64",
+            "x64"
           ]
         }
       ]
@@ -149,7 +163,54 @@
     "dmg": {
       "title": "Stepframe"
     },
-    "electronDist": "node_modules/electron/dist",
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "extraResources": [
+        {
+          "from": ".runtime/chromium/win32-x64",
+          "to": "chromium",
+          "filter": [
+            "**/*"
+          ]
+        },
+        {
+          "from": ".runtime/ffmpeg/win32-x64",
+          "to": "ffmpeg",
+          "filter": [
+            "**/*"
+          ]
+        },
+        {
+          "from": ".runtime/compositor/win32-x64",
+          "to": "compositor",
+          "filter": [
+            "**/*"
+          ]
+        },
+        {
+          "from": ".runtime/tools/asr/bin/win32-x64/stepframe-asr.exe",
+          "to": "asr/bin/stepframe-asr.exe"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "Stepframe"
+    },
+    "toolsets": {
+      "wine": "1.0.1"
+    },
     "npmRebuild": false,
     "artifactName": "${productName}-${version}-${arch}.${ext}",
     "electronLanguages": [

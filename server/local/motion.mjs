@@ -71,16 +71,41 @@ function toolFileName(name, platform = process.platform) {
   return platform === 'win32' ? `${name}.exe` : name
 }
 
+/**
+ * 运行时按目标平台/架构分目录：macOS 用 arm64 / x64，Windows 用 win32-x64。
+ * 同一个安装包只带本架构的原生工具，开发机上的 .runtime 则可能同时存着多套。
+ * 找不到分平台目录时回退到旧的按架构目录和平铺布局。
+ */
+export function archDirName(arch = process.arch) {
+  if (arch === 'x64') return 'x64'
+  if (arch === 'arm64') return 'arm64'
+  return arch
+}
+
+export function runtimeDirName(platform = process.platform, arch = process.arch) {
+  return platform === 'win32' ? `win32-${arch}` : archDirName(arch)
+}
+
+function archDirs(root, arch, platform = process.platform) {
+  const names = [runtimeDirName(platform, arch)]
+  if (platform !== 'win32') names.push(archDirName(arch))
+  return [...new Set([...names.map((name) => path.join(root, name)), root])]
+}
+
 /** 与 Chromium 一样，允许把 ffmpeg/ffprobe 随安装包放进 Resources/ffmpeg。 */
 export function bundledToolPath(name, {
   rootDir = MODULE_ROOT,
   resourcesPath = process.resourcesPath,
   platform = process.platform,
+  arch = process.arch,
 } = {}) {
   const file = toolFileName(name, platform)
   const roots = []
-  if (resourcesPath) roots.push(path.join(resourcesPath, 'ffmpeg'))
-  if (rootDir) roots.push(path.join(rootDir, '.runtime', 'ffmpeg'))
+  if (resourcesPath) {
+    const root = path.join(resourcesPath, 'ffmpeg')
+    roots.push(root, ...archDirs(root, arch, platform))
+  }
+  if (rootDir) roots.push(...archDirs(path.join(rootDir, '.runtime', 'ffmpeg'), arch, platform))
   for (const root of roots) {
     const candidate = path.join(root, file)
     if (fs.existsSync(candidate)) return candidate
@@ -119,16 +144,19 @@ export function bundledBrowserPath({
   rootDir = MODULE_ROOT,
   resourcesPath = process.resourcesPath,
   platform = process.platform,
+  arch = process.arch,
 } = {}) {
   const binary = platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell'
   const roots = []
   if (resourcesPath) {
-    roots.push(path.join(resourcesPath, 'chromium'))
-    roots.push(path.join(resourcesPath, 'chrome-headless-shell'))
+    const root = path.join(resourcesPath, 'chromium')
+    roots.push(root, ...archDirs(root, arch, platform), path.join(resourcesPath, 'chrome-headless-shell'))
   }
   if (rootDir) {
-    roots.push(path.join(rootDir, '.runtime', 'chromium'))
-    roots.push(path.join(rootDir, '.runtime', 'chrome-headless-shell'))
+    roots.push(
+      ...archDirs(path.join(rootDir, '.runtime', 'chromium'), arch, platform),
+      path.join(rootDir, '.runtime', 'chrome-headless-shell'),
+    )
   }
   for (const root of roots) {
     const direct = path.join(root, binary)
@@ -197,7 +225,13 @@ export function resolveMotionEsbuild({
     const packageName = `@esbuild/${platform}-${arch}`
     const platformPkg = createRequire(entry).resolve(`${packageName}/package.json`)
     const binaryName = platform === 'win32' ? 'esbuild.exe' : 'esbuild'
-    const binary = path.join(path.dirname(platformPkg), 'bin', binaryName)
+    // Windows 平台包把 esbuild.exe 放在包根目录，其他平台放在 bin/ 下。
+    const packageRoot = path.dirname(platformPkg)
+    const binaryCandidates =
+      platform === 'win32'
+        ? [path.join(packageRoot, binaryName), path.join(packageRoot, 'bin', binaryName)]
+        : [path.join(packageRoot, 'bin', binaryName), path.join(packageRoot, binaryName)]
+    const binary = binaryCandidates.find((candidate) => fs.existsSync(candidate)) || binaryCandidates[0]
     if (!fs.existsSync(binary)) {
       return { ready: false, entry, binary, reason: `缺少平台二进制 ${packageName}` }
     }
@@ -205,6 +239,30 @@ export function resolveMotionEsbuild({
   } catch (error) {
     return { ready: false, entry: '', binary: '', reason: String(error?.message || error) }
   }
+}
+
+/**
+ * Remotion 合成器（Rust 二进制 + 自带 ffmpeg/libav）。
+ *
+ * 默认情况下 @remotion/renderer 会去 node_modules 里找
+ * @remotion/compositor-<平台>-<架构>，但打包版按平台只带一套，放在
+ * Resources/compositor。不同架构最低系统不同，也不能混用。
+ */
+export function resolveCompositorBinaries({
+  rootDir = MODULE_ROOT,
+  resourcesPath = process.resourcesPath,
+  platform = process.platform,
+  arch = process.arch,
+} = {}) {
+  const binary = toolFileName('remotion', platform)
+  const candidates = []
+  if (process.env.STEPFRAME_COMPOSITOR_DIR) candidates.push(process.env.STEPFRAME_COMPOSITOR_DIR)
+  if (resourcesPath) {
+    const root = path.join(resourcesPath, 'compositor')
+    candidates.push(root, ...archDirs(root, arch, platform))
+  }
+  if (rootDir) candidates.push(...archDirs(path.join(rootDir, '.runtime', 'compositor'), arch, platform))
+  return candidates.find((dir) => fs.existsSync(path.join(dir, binary))) || ''
 }
 
 /** 渲染链路自检：CLI、esbuild、内置 Chromium、ffmpeg 是否齐全，用于打包验收和失败提示。 */

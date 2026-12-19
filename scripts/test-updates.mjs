@@ -65,6 +65,7 @@ const baseManifest = {
   downloads: {
     arm64: { url: 'https://example.com/Stepframe-1.4.0-arm64.dmg', size: 10, sha256: 'aa' },
     x64: { url: 'https://example.com/Stepframe-1.4.0-x64.dmg', size: 11, sha256: 'bb' },
+    'win32-x64': { url: 'https://example.com/Stepframe-1.4.0-x64.exe', size: 12, sha256: 'cc' },
   },
 }
 
@@ -73,6 +74,7 @@ check('清单：合法清单被归一化，notes 支持字符串', () => {
   assert.equal(manifest.version, '1.4.0')
   assert.deepEqual(manifest.notes, ['一行', '两行'])
   assert.equal(manifest.downloads.arm64.size, 10)
+  assert.equal(manifest.downloads['win32-x64'].size, 12)
   assert.equal(manifest.minSystemVersion, '13.0')
 })
 
@@ -223,6 +225,25 @@ await checkAsync('系统门槛：低于 minSystemVersion 时标记 blocked', asy
   assert.equal(state.latest?.downloadUrl, 'https://example.com/Stepframe-1.4.0-x64.dmg')
 })
 
+await checkAsync('Windows：按 win32-x64 取安装包，不受 macOS 版本门槛影响', async () => {
+  const windows = createUpdateService({
+    appVersion: '1.0.0',
+    dataDir: path.join(tempRoot, 'windows'),
+    arch: 'x64',
+    platform: 'win32',
+    packaged: true,
+    systemVersion: '10.0.22631',
+    publicKey: publicBase64,
+    defaultFeed: feed,
+    intervalMs: 0,
+  })
+  const state = await windows.check({ force: true })
+  assert.equal(state.available, true)
+  assert.equal(state.blocked, false)
+  assert.equal(state.platform, 'win32')
+  assert.equal(state.latest?.downloadUrl, 'https://example.com/Stepframe-1.4.0-x64.exe')
+})
+
 await checkAsync('节流：刚检查过时 shouldCheck 为 false，force 仍可手动检查', async () => {
   const throttled = createUpdateService({
     appVersion: '1.0.0',
@@ -287,7 +308,7 @@ await checkAsync('版本与公钥配置：package.json、.env.production、内�
   assert.equal(key.asymmetricKeyType, 'ed25519')
 })
 
-await checkAsync('发布脚本：用临时 DMG + 测试密钥生成并签名 stable / beta 清单与下载页', async () => {
+await checkAsync('发布脚本：用临时安装包 + 测试密钥生成并签名三平台 stable / beta 清单与下载页', async () => {
   const releaseRoot = path.join(tempRoot, 'release-test')
   const fakeRelease = path.join(releaseRoot, 'release')
   const releaseOut = path.join(releaseRoot, 'updates')
@@ -299,6 +320,10 @@ await checkAsync('发布脚本：用临时 DMG + 测试密钥生成并签名 sta
       Buffer.from(`fake-dmg-${arch}-${pkg.version}`),
     )
   }
+  fs.writeFileSync(
+    path.join(fakeRelease, `Stepframe-${pkg.version}-x64.exe`),
+    Buffer.from(`fake-exe-${pkg.version}`),
+  )
   const testKeys = crypto.generateKeyPairSync('ed25519')
   const testPrivate = testKeys.privateKey.export({ type: 'pkcs8', format: 'pem' })
   const testPublic = testKeys.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
@@ -341,9 +366,13 @@ await checkAsync('发布脚本：用临时 DMG + 测试密钥生成并签名 sta
     assert.equal(manifest.channel, channel)
     assert.deepEqual(manifest.notes, ['测试发布'])
     assert.equal(manifest.pageUrl, 'http://127.0.0.1:9/stepframe/')
-    assert.ok(Object.keys(manifest.downloads).length > 0)
+    assert.deepEqual(Object.keys(manifest.downloads).sort(), ['arm64', 'win32-x64', 'x64'])
     for (const [arch, entry] of Object.entries(manifest.downloads)) {
-      const file = path.join(fakeRelease, `Stepframe-${pkg.version}-${arch}.dmg`)
+      const filename =
+        arch === 'win32-x64'
+          ? `Stepframe-${pkg.version}-x64.exe`
+          : `Stepframe-${pkg.version}-${arch}.dmg`
+      const file = path.join(fakeRelease, filename)
       const expected = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
       assert.equal(entry.sha256, expected)
       assert.equal(entry.size, fs.statSync(file).size)
@@ -352,6 +381,8 @@ await checkAsync('发布脚本：用临时 DMG + 测试密钥生成并签名 sta
   }
   const html = fs.readFileSync(path.join(releaseOut, 'index.html'), 'utf8')
   assert.ok(html.includes(`Stepframe ${pkg.version}`))
+  assert.ok(html.includes('Windows 版'))
+  assert.ok(html.includes('下载安装包'))
   assert.ok(fs.existsSync(path.join(releaseOut, 'README.txt')))
 })
 
