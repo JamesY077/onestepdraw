@@ -46,7 +46,7 @@ import { isRetiredImageModel } from '@/models/image'
 import {
   BUILT_IN_MODELS,
   getModelsByMediaType,
-
+  isHiddenModelId,
   isSeedance2Model,
   pickPreferredDefaultModelId,
   SEEDANCE_2_GROUP_LABEL,
@@ -68,9 +68,10 @@ const models = ref<Model[]>([])
 const allModels = ref<Model[]>([])
 const showSeedanceNotice = ref(false)
 
-// 普通模型与 Seedance 2 系列模型分组展示。
-const seedanceModels = computed(() => models.value.filter((m) => isSeedance2Model(m.id)))
-const normalModels = computed(() => models.value.filter((m) => !isSeedance2Model(m.id)))
+// 暂时隐藏的模型不进入下拉列表；普通模型与 Seedance 2 系列分组展示的逻辑保留，后续放开即可恢复。
+const visibleModels = computed(() => models.value.filter((m) => !isHiddenModelId(m.id)))
+const seedanceModels = computed(() => visibleModels.value.filter((m) => isSeedance2Model(m.id)))
+const normalModels = computed(() => visibleModels.value.filter((m) => !isSeedance2Model(m.id)))
 
 watch(() => props.modelValue, (v) => {
   selectedModel.value = v

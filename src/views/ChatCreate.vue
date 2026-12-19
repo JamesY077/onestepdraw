@@ -978,6 +978,7 @@ import {
   getDefaultVideoDuration,
   getDefaultVideoResolution,
   getSupportedAspectRatios,
+  isHiddenModelId,
   getSupportedVideoDurations,
   getSupportedVideoResolutions,
   modelRequiresReference,
@@ -2953,7 +2954,8 @@ async function handleRegenerate(message: Message) {
       return
     }
 
-    const model = userMsg.model || settingsStore.selectedModel
+    const requestedModel = userMsg.model || settingsStore.selectedModel
+    const model = isHiddenModelId(requestedModel) ? settingsStore.selectedModel : requestedModel
     const duration = userMsg.duration || settingsStore.videoDuration
     const batchSize = userMsg.batchSize || settingsStore.batchSize
     // 新记录沿用本轮档位；旧 Seedance 记录未存档位时回退到当时的默认 720p。

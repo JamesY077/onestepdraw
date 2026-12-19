@@ -80,10 +80,13 @@ export const useSettingsStore = defineStore('settings', () => {
     const settings = saved ? JSON.parse(saved) : null
     if (settings) {
       mediaType.value = settings.mediaType || 'image'
-      // 旧版本会把已下线的图片模型写死在这里，必须迁移到当前默认模型。
-      selectedModel.value = isRetiredImageModel(settings.selectedModel)
+      // 旧版本会把已下线的图片模型或暂时隐藏的视频模型写死在这里，必须迁移到当前默认模型。
+      const savedModel = settings.selectedModel || null
+      selectedModel.value = isRetiredImageModel(savedModel)
         ? PREFERRED_DEFAULT_MODEL_IDS.image[0]
-        : settings.selectedModel || null
+        : isSeedance2Model(savedModel)
+          ? PREFERRED_DEFAULT_MODEL_IDS.video[0] || 'Kling-V2.6'
+          : savedModel
       aspectRatio.value = settings.aspectRatio || (mediaType.value === 'video' ? '16:9' : '1:1')
       videoDuration.value = settings.videoDuration || getDefaultVideoDuration(selectedModel.value)
       const parsedBatchSize = Number(settings.batchSize)

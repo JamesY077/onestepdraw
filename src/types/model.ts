@@ -116,12 +116,22 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = Object.fromEn
 
 const HIDDEN_MODEL_ALIASES = new Set(['MiniMax-Hailuo-02', 'S2V-01'].map((id) => id.toLowerCase()))
 
+// 暂时对用户隐藏的视频模型类型：只从可选列表中移除，provider 适配器与调用接口保持原样，后续放开只需删掉对应项。
+const HIDDEN_VIDEO_REQUEST_MODES = new Set<NonNullable<ModelCapability['videoRequestMode']>>(['seedance-2'])
+
+export function isHiddenModelId(modelId: string | null | undefined): boolean {
+  if (!modelId) return false
+  if (HIDDEN_MODEL_ALIASES.has(modelId.toLowerCase())) return true
+  const mode = getModelCapability(modelId)?.videoRequestMode
+  return !!mode && HIDDEN_VIDEO_REQUEST_MODES.has(mode)
+}
+
 export function isHiddenModelAlias(modelId: string | null | undefined): boolean {
-  return !!modelId && HIDDEN_MODEL_ALIASES.has(modelId.toLowerCase())
+  return isHiddenModelId(modelId)
 }
 
 export const BUILT_IN_MODELS: BuiltInModelDescriptor[] = Object.keys(MODEL_CAPABILITIES)
-  .filter((id) => !isHiddenModelAlias(id))
+  .filter((id) => !isHiddenModelId(id))
   .map((id) => ({
   id,
   mediaType: MODEL_CAPABILITIES[id].mediaType,

@@ -11,6 +11,7 @@ import { showErrorMessage } from '@/utils/errors'
 import { useGenerate } from '@/composables/useGenerate'
 import { useChatStore } from '@/stores/chatStore'
 import { imageModelModules, videoModelModules } from '@/models'
+import { isHiddenModelId, pickPreferredDefaultModelId } from '@/types/model'
 import StudioHeader from '@/components/StudioHeader.vue'
 import AppTopNav from '@/components/AppTopNav.vue'
 import AddToProjectButton from '@/components/common/AddToProjectButton.vue'
@@ -144,7 +145,10 @@ function applyAsActiveSkill() {
 const testType = ref<'image' | 'video'>('image')
 const testPrompt = ref('')
 const imageModelId = imageModelModules[0]?.id || ''
-const videoModelId = videoModelModules[0]?.id || ''
+const videoModelId = pickPreferredDefaultModelId(
+  'video',
+  videoModelModules.filter((model) => !isHiddenModelId(model.id)).map((model) => model.id),
+) || ''
 
 const testResults = computed(() =>
   chatStore.messages.filter((m) => m.type === 'assistant' && m.generateResult),
