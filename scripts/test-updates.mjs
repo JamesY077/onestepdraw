@@ -387,8 +387,15 @@ await checkAsync('发布脚本：用临时安装包 + 测试密钥生成并签�
   }
   const html = fs.readFileSync(path.join(releaseOut, 'index.html'), 'utf8')
   assert.ok(html.includes(`Stepframe ${pkg.version}`))
-  assert.ok(html.includes('Windows 版'))
-  assert.ok(html.includes('下载安装包'))
+  // 下载页必须按平台分开：macOS 按钮内再选 Apple Silicon / Intel，Windows 单独一个按钮。
+  assert.ok(html.includes('下载 macOS 版'))
+  assert.ok(html.includes('Apple Silicon（M 系列芯片）'))
+  assert.ok(html.includes('Intel 芯片'))
+  assert.ok(html.includes('下载 Windows 版'))
+  assert.ok(html.includes('https://cdn.example.com/stepframe/Stepframe-') && html.includes('-arm64.dmg'))
+  assert.ok(html.includes(`Stepframe-${pkg.version}-x64.dmg`))
+  assert.ok(html.includes(`Stepframe-${pkg.version}-x64.exe`))
+  assert.ok(html.includes('class="mac-picker"'))
   assert.ok(fs.existsSync(path.join(releaseOut, 'README.txt')))
 })
 

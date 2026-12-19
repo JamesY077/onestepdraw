@@ -258,6 +258,61 @@ const platformNotes = [
   ...(releaseWinArchs.length ? ['Windows 10 / 11（64 位）'] : []),
 ].join(' · ')
 
+const macTargets = targets.filter((target) => target.platform === 'darwin')
+const winTargets = targets.filter((target) => target.platform === 'win32')
+const macChoices = macTargets
+  .map(({ key, arch, hint }) => {
+    const item = downloads[key]
+    if (!item) return ''
+    const title = arch === 'arm64' ? 'Apple Silicon（M 系列芯片）' : 'Intel 芯片'
+    return `<a class="option" href="${escapeHtml(item.url)}">
+              <span>
+                <strong>${escapeHtml(title)}</strong>
+                <small>${escapeHtml(hint)} · ${sizeText(item.size)}</small>
+              </span>
+              <span class="go">下载 DMG</span>
+            </a>`
+  })
+  .filter(Boolean)
+  .join('\n            ')
+
+const macSection = macChoices
+  ? `<section class="platform">
+        <div class="platform-head">
+          <div>
+            <h2>macOS</h2>
+            <p>macOS ${escapeHtml(minSystemVersion)} 或更高</p>
+          </div>
+          <span class="badge">DMG</span>
+        </div>
+        <details class="mac-picker">
+          <summary class="btn">下载 macOS 版<span class="chevron" aria-hidden="true">▾</span></summary>
+          <div class="options">
+            <p class="options-title">请选择你的 Mac 芯片类型：</p>
+            ${macChoices}
+          </div>
+        </details>
+      </section>`
+  : ''
+
+const winSection = winTargets
+  .map(({ key }) => {
+    const item = downloads[key]
+    if (!item) return ''
+    return `<section class="platform">
+        <div class="platform-head">
+          <div>
+            <h2>Windows</h2>
+            <p>Windows 10 / 11（64 位） · ${sizeText(item.size)}</p>
+          </div>
+          <span class="badge">EXE</span>
+        </div>
+        <a class="btn" href="${escapeHtml(item.url)}">下载 Windows 版</a>
+      </section>`
+  })
+  .filter(Boolean)
+  .join('\n      ')
+
 /** 下载页：用户点「去下载」时在系统浏览器里打开的就是它。 */
 const html = `<!doctype html>
 <html lang="zh-CN">
@@ -275,27 +330,46 @@ const html = `<!doctype html>
       }
       main { width: min(640px, 100%); }
       h1 { margin: 0 0 6px; font-size: 30px; font-weight: 500; letter-spacing: -0.01em; }
-      .meta { margin: 0 0 26px; color: #7c7266; font-size: 13px; }
-      .card {
-        padding: 22px 24px; border: 1px solid #e3d9cb; border-radius: 16px; background: #fffdf9;
+      .meta { margin: 0 0 22px; color: #7c7266; font-size: 13px; }
+      .notes {
+        margin: 0 0 18px; padding: 14px 18px 14px 34px; border: 1px solid #e3d9cb;
+        border-radius: 14px; background: #fffdf9; color: #524a40; font-size: 14px;
+      }
+      .notes li + li { margin-top: 6px; }
+      .platforms { display: grid; gap: 14px; }
+      .platform {
+        padding: 20px 22px; border: 1px solid #e3d9cb; border-radius: 16px; background: #fffdf9;
         box-shadow: 0 12px 30px rgba(63, 47, 32, 0.07);
       }
-      ul { margin: 0 0 20px; padding-left: 18px; color: #524a40; font-size: 14px; }
-      li + li { margin-top: 6px; }
-      .row {
-        display: flex; align-items: center; justify-content: space-between; gap: 14px;
-        padding: 14px 0; border-top: 1px solid #efe7db;
+      .platform-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
+      .platform h2 { margin: 0 0 2px; font-size: 18px; font-weight: 600; }
+      .platform-head p { margin: 0; color: #8a7f71; font-size: 12px; }
+      .badge {
+        flex: none; padding: 3px 9px; border-radius: 999px; background: #f1e8da;
+        color: #7c6b56; font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
       }
-      .row:first-of-type { border-top: 0; }
-      .row strong { display: block; font-size: 14px; }
-      .row small { color: #8a7f71; font-size: 12px; }
-      a.btn {
-        flex: none; display: inline-block; padding: 9px 18px; border-radius: 999px;
-        background: #b4553a; color: #fff; text-decoration: none; font-size: 13px;
+      .btn {
+        display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+        padding: 11px 18px; border-radius: 12px; background: #b4553a; color: #fff;
+        text-decoration: none; font-size: 14px; font-weight: 500; cursor: pointer;
+        list-style: none; user-select: none;
       }
-      a.btn:hover { background: #9d4630; }
+      .btn:hover { background: #9d4630; }
+      .btn::-webkit-details-marker { display: none; }
+      .chevron { font-size: 12px; transition: transform 0.15s ease; }
+      details[open] .chevron { transform: rotate(180deg); }
+      .options { margin-top: 14px; padding-top: 12px; border-top: 1px solid #efe7db; display: grid; gap: 8px; }
+      .options-title { margin: 0 0 2px; color: #7c7266; font-size: 12px; }
+      .option {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        padding: 12px 14px; border: 1px solid #e8dfd2; border-radius: 12px;
+        background: #fffaf3; color: inherit; text-decoration: none;
+      }
+      .option:hover { border-color: #c98b76; background: #fff5ec; }
+      .option strong { display: block; font-size: 14px; }
+      .option small { color: #8a7f71; font-size: 12px; }
+      .option .go { flex: none; color: #b4553a; font-size: 13px; font-weight: 600; }
       footer { margin-top: 22px; color: #8a7f71; font-size: 12px; line-height: 1.8; }
-      code { font-family: 'SFMono-Regular', Menlo, monospace; font-size: 11px; }
     </style>
   </head>
   <body>
@@ -306,26 +380,14 @@ const html = `<!doctype html>
         ${escapeHtml(manifest.publishedAt.slice(0, 10))} ·
         ${escapeHtml(platformNotes)}
       </p>
-      <div class="card">
-        ${manifest.notes.length ? `<ul>${manifest.notes.map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul>` : ''}
-        ${targets
-          .map(({ key, label, hint, button }) => {
-            const item = downloads[key]
-            if (!item) return ''
-            return `<div class="row">
-          <div>
-            <strong>${label} 版</strong>
-            <small>${hint} · ${sizeText(item.size)}</small>
-          </div>
-          <a class="btn" href="${escapeHtml(item.url)}">${button}</a>
-        </div>`
-          })
-          .join('')}
+      ${manifest.notes.length ? `<ul class="notes">${manifest.notes.map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul>` : ''}
+      <div class="platforms">
+        ${[macSection, winSection].filter(Boolean).join('\n      ')}
       </div>
       <footer>
         macOS 下载后把 Stepframe 拖进「应用程序」即可覆盖旧版；Windows 运行安装程序按提示安装。<br />
         工程和素材都在本机数据目录里，不会被覆盖。<br />
-        <span>不确定自己的芯片？点左上角苹果菜单 → 关于本机 →「芯片」一栏。</span>
+        <span>不确定 Mac 芯片？点左上角苹果菜单 → 关于本机 →「芯片」一栏：显示 Apple M 开头选 Apple Silicon，显示 Intel 选 Intel。</span>
       </footer>
     </main>
   </body>
