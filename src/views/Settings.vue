@@ -186,35 +186,6 @@
               </button>
             </div>
 
-            <details class="advanced-block">
-              <summary>更新源与通道（高级）</summary>
-              <p class="field-hint">
-                目录里放 <code>latest.json</code>、<code>latest.json.sig</code> 和对应架构的 DMG，
-                由 <code>npm run release</code> 生成并签名。
-              </p>
-              <div class="field">
-                <label for="update-feed">更新地址</label>
-                <input
-                  id="update-feed"
-                  v-model.trim="feedDraft"
-                  class="text-input mono"
-                  placeholder="https://updates.example.com/stepframe"
-                />
-              </div>
-              <div class="field">
-                <label for="update-channel">更新通道</label>
-                <select id="update-channel" v-model="channelDraft" class="text-input">
-                  <option value="stable">稳定版（latest.json）</option>
-                  <option value="beta">测试版（beta.json）</option>
-                </select>
-              </div>
-              <div class="panel-actions">
-                <button class="btn ghost" type="button" :disabled="savingFeed" @click="saveUpdateFeed">
-                  {{ savingFeed ? '保存中…' : '保存并检查' }}
-                </button>
-              </div>
-              <p v-if="feedStatus" class="notice success">{{ feedStatus }}</p>
-            </details>
           </section>
 
           <!-- 关于 -->
@@ -808,7 +779,7 @@
 
 <script setup lang="ts">
 import { desktopHistory, getHistoryRoot, openHistoryFolder } from '@/features/history/works'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { alertDialog, confirmDialog } from '@/features/ui/dialog'
 import ApiKeyInput from '@/components/ApiKeyInput.vue'
@@ -999,13 +970,6 @@ async function openHistoryDirectory() {
 
 /* ---------------------------------- 软件更新 ---------------------------------- */
 
-const feedDraft = ref(updateStore.state?.feedUrl || '')
-const channelDraft = ref<'stable' | 'beta'>(
-  updateStore.state?.channel === 'beta' ? 'beta' : 'stable',
-)
-const savingFeed = ref(false)
-const feedStatus = ref('')
-
 const versionLabel = computed(() => {
   const current = updateStore.current || String(import.meta.env.VITE_APP_VERSION || '').trim()
   return current ? `v${current}` : 'v—'
@@ -1056,39 +1020,6 @@ async function restoreUpdate(version: string) {
     updateStore.error = reason instanceof Error ? reason.message : '恢复失败'
   }
 }
-
-async function saveUpdateFeed() {
-  savingFeed.value = true
-  feedStatus.value = ''
-  try {
-    await updateStore.saveSettings({ feedUrl: feedDraft.value, channel: channelDraft.value })
-    await updateStore.check(true)
-    feedStatus.value = updateStore.error ? '' : '已保存并完成检查。'
-    if (!updateStore.error) {
-      window.setTimeout(() => {
-        feedStatus.value = ''
-      }, 2600)
-    }
-  } catch (reason) {
-    updateStore.error = reason instanceof Error ? reason.message : '保存失败'
-  } finally {
-    savingFeed.value = false
-  }
-}
-
-// 设置页可能先于后台检查渲染，状态回来后同步输入框。
-watch(
-  () => updateStore.state?.feedUrl,
-  (value) => {
-    if (typeof value === 'string' && !savingFeed.value) feedDraft.value = value
-  },
-)
-watch(
-  () => updateStore.state?.channel,
-  (value) => {
-    if (value === 'beta' || value === 'stable') channelDraft.value = value
-  },
-)
 
 /* ---------------------------------- 分区导航 ---------------------------------- */
 
