@@ -20,10 +20,11 @@
     "app": "npm run build && electron .",
     "app:run": "electron .",
     "prepare:runtime": "install-electron && node scripts/prepare-runtime.mjs",
-    "app:pack": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && electron-builder --mac --dir",
-    "app:dmg": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && electron-builder --mac",
-    "app:win": "npm run build && npm run prepare:runtime -- --target=win32:x64 && npm run prepare:pipeline -- --win && electron-builder --win --x64",
-    "app:all": "npm run build && npm run prepare:runtime && npm run prepare:pipeline -- --all && electron-builder --mac --win",
+    "app:pack": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && node scripts/package-app.mjs --mac --dir",
+    "app:dmg": "npm run build && npm run prepare:runtime && npm run prepare:pipeline && node scripts/package-app.mjs --mac",
+    "app:win": "npm run build && npm run prepare:runtime -- --target=win32:x64 && npm run prepare:pipeline -- --win && node scripts/package-app.mjs --win --x64",
+    "app:all": "npm run build && npm run prepare:runtime && npm run prepare:pipeline -- --all && node scripts/package-app.mjs --mac --win",
+    "verify:signing": "node scripts/verify-signing.mjs",
     "setup:pipeline": "node scripts/setup-animation-pipeline.mjs",
     "test:pipeline": "node scripts/test-pipeline.mjs",
     "test:pipeline:integration": "npm run bundle:film && node scripts/test-pipeline.mjs --integration",
@@ -120,8 +121,10 @@
     "mac": {
       "category": "public.app-category.video",
       "icon": "build/icon.icns",
-      "identity": "-",
-      "hardenedRuntime": false,
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.inherit.plist",
       "minimumSystemVersion": "13.0",
       "extraResources": [
         {

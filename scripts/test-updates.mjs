@@ -330,12 +330,13 @@ await checkAsync('发布脚本：用临时安装包 + 测试密钥生成并签�
   const privateFile = path.join(releaseRoot, 'private.pem')
   fs.writeFileSync(privateFile, testPrivate)
 
-  const runRelease = (extra = []) =>
+  const runRelease = (extra = [], allowUnsigned = true) =>
     spawnSync(
       process.execPath,
       [
         path.join(rootDir, 'scripts', 'release.mjs'),
         '--skip-build',
+        ...(allowUnsigned ? ['--allow-unsigned'] : []),
         `--release-dir=${fakeRelease}`,
         `--out=${releaseOut}`,
         '--feed-url=http://127.0.0.1:9/stepframe',
@@ -353,6 +354,11 @@ await checkAsync('发布脚本：用临时安装包 + 测试密钥生成并签�
         },
       },
     )
+
+  // 默认必须拒绝未签名安装包，只有显式 --allow-unsigned 才允许内部测试发布。
+  const unsigned = runRelease([], false)
+  assert.notEqual(unsigned.status, 0, '未签名安装包不能被正式发布')
+  assert.match(`${unsigned.stdout}\n${unsigned.stderr}`, /签名校验未通过/)
 
   for (const channel of ['stable', 'beta']) {
     const result = runRelease(channel === 'beta' ? ['--channel=beta'] : [])

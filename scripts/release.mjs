@@ -61,8 +61,23 @@ if (!notes.length) {
 const channel = UPDATE_CHANNELS[flag('channel', 'stable')] ? flag('channel', 'stable') : 'stable'
 const manifestName = UPDATE_CHANNELS[channel]
 const skipBuild = args.includes('--skip-build')
+const allowUnsigned = args.includes('--allow-unsigned')
 const releaseDir = path.resolve(root, String(flag('release-dir', 'release')))
 const outDir = path.resolve(root, String(flag('out', 'release/updates')))
+const verifySigningScript = path.join(root, 'scripts', 'verify-signing.mjs')
+
+function verifySigning(dir) {
+  const verify = spawnSync(process.execPath, [verifySigningScript, `--release-dir=${dir}`], {
+    cwd: root,
+    stdio: 'inherit',
+  })
+  if (verify.status !== 0) {
+    fail(
+      '安装包签名校验未通过。正式发布需要 macOS Developer ID 签名 + 公证和 Windows Authenticode 签名；' +
+        '仅内部测试时可加 --allow-unsigned。',
+    )
+  }
+}
 
 const configuredArchs = (targets, targetName, fallback) => {
   const entry = Array.isArray(targets) ? targets.find((item) => item?.target === targetName) : null
@@ -142,10 +157,24 @@ if (skipBuild) {
   // 默认总重新打包：源码改过之后复用旧安装包会把过期安装包签进清单。
   const script = releaseWinArchs.length ? 'app:all' : 'app:dmg'
   console.log(`▶ 打包 ${targets.map((target) => target.key).join(' + ')}（npm run ${script}）…`)
-  const build = spawnSync('npm', ['run', script], { cwd: root, stdio: 'inherit' })
+  const build = spawnSync('npm', ['run', script], {
+    cwd: root,
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      STEPFRAME_REQUIRE_SIGNING: allowUnsigned ? '0' : '1',
+    },
+  })
   if (build.status !== 0) fail('打包失败，先解决构建错误再发布。')
   const still = targets.filter((target) => !fs.existsSync(target.file))
   if (still.length) fail(`打包结束后仍找不到安装包：${still[0].file}，检查 electron-builder 的输出目录。`)
+}
+
+if (allowUnsigned) {
+  console.log('! 已指定 --allow-unsigned：跳过安装包签名校验（仅限内部测试，用户下载会看到安全提示）')
+} else {
+  console.log('▶ 校验三平台安装包签名与公证…')
+  verifySigning(releaseDir)
 }
 
 function sha256(file) {

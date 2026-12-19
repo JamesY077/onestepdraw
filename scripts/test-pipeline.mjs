@@ -421,6 +421,19 @@ check('打包：本地语音模型、Remotion bundle 都随 App 分发', () => {
   const film = fs.readFileSync(new URL('../pipeline/remotion/src/Film.tsx', import.meta.url), 'utf8')
   assert.ok(!film.includes("generated/film"), 'Film.tsx 不能依赖未入库的 generated/film')
   assert.ok(fs.existsSync(new URL('../pipeline/remotion/src/defaultFilm.ts', import.meta.url)))
+  assert.equal(
+    pkg.build.mac.hardenedRuntime,
+    true,
+    '正式签名必须开启 hardened runtime 才能公证',
+  )
+  assert.ok(!('identity' in pkg.build.mac), '不能写死 ad-hoc 签名，否则会绕过 Developer ID 证书')
+  assert.ok(
+    fs.existsSync(new URL('../build/entitlements.mac.plist', import.meta.url)),
+    'macOS 公证需要 entitlements 文件',
+  )
+  assert.match(pkg.scripts['app:dmg'], /package-app\.mjs/)
+  assert.match(pkg.scripts['app:all'], /package-app\.mjs/)
+  assert.match(pkg.scripts['verify:signing'], /verify-signing\.mjs/)
 })
 
 // ---------- 渲染容错 ----------

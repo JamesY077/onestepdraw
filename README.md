@@ -118,7 +118,30 @@ macOS 安装版默认保存到 `~/Library/Application Support/Stepframe/data/his
 
 导出还依赖 FFmpeg。默认构建会把 `ffmpeg-static` 与 `@ffprobe-installer/ffprobe` 复制到 `Resources/ffmpeg/`，用户机器不需要另装 FFmpeg；也可以用 `STEPFRAME_FFMPEG_DIR=/path/to/ffmpeg-bin`（目录里同时有 `ffmpeg` 和 `ffprobe`）替换成自己的构建。未内置时才回退到系统 PATH / Homebrew，并在缺失时给出明确提示。`ffmpeg-static` 是带 x264/libpostproc 的 GPL 构建，对外分发前请确认许可证合规；需要 LGPL 构建时用 `STEPFRAME_FFMPEG_DIR` 指定。
 
-打包默认做 ad-hoc 签名（`mac.identity: "-"`），能保证 App 包内资源与签名一致，其他 Mac 上右键「打开」或在「系统设置 → 隐私与安全性」里放行即可运行。要彻底避免 Gatekeeper 提示，仍需 Apple Developer ID 签名并公证：准备好证书后用 `CSC_LINK` / `CSC_NAME` 重新执行 `npm run app:dmg`，再 `xcrun notarytool submit` + `xcrun stapler staple`。未做完这一步时，用户也可以先执行 `xattr -dr com.apple.quarantine /Applications/Stepframe.app`。
+### 代码签名与系统安全确认
+
+正式对外分发的安装包必须签名，否则用户下载后系统会拦截：
+
+- **macOS**：需要 Apple Developer Program 账号签发的 `Developer ID Application` 证书，并通过 Apple 公证（notarization）+ `stapler` 装订票据。只有 ad-hoc 签名时，其他 Mac 下载后会提示“无法验证开发者”。
+- **Windows**：需要 Authenticode 代码签名证书（`.pfx`，OV / EV 均可）或符合资格的 Microsoft Artifact Signing。未签名时会出现“Windows 已保护你的电脑”SmartScreen 提示；SmartScreen 还依赖文件与证书信誉，新证书发布后可能仍需要一定下载量才完全消失。
+
+签名凭据不要放进仓库，写到 `~/stepframe-deploy/signing.env`（或通过环境变量提供）：
+
+```bash
+# macOS Developer ID 证书与公证凭据（二选一）
+MAC_CSC_LINK=/absolute/path/DeveloperIDApplication.p12
+MAC_CSC_KEY_PASSWORD=证书密码
+APPLE_API_KEY=/absolute/path/AuthKey_XXXXXXXXXX.p8
+APPLE_API_KEY_ID=XXXXXXXXXX
+APPLE_API_ISSUER=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+# 或者：APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID
+
+# Windows Authenticode 证书
+WIN_CSC_LINK=/absolute/path/windows-codesign.pfx
+WIN_CSC_KEY_PASSWORD=证书密码
+```
+
+然后执行 `npm run release`（会自动走签名、公证、校验；没有凭据会直接失败，避免误发未签名包）。本地临时打包可用 `npm run app:dmg` / `npm run app:win`，缺少证书时会回退 ad-hoc 签名并打印警告；`npm run verify:signing -- --release-dir=release` 可单独校验签名状态。内部测试确需发布未签名包时，才加 `--allow-unsigned`。
 
 打包产物约 800MB（Electron + 依赖 + 内置 Chromium + 190MB 语音模型），DMG 约 430MB。
 
