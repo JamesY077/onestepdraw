@@ -124,14 +124,48 @@
 
           <!-- 提示词条 -->
           <div class="prompt-card" :class="{ 'is-expand': isExpandMode }">
+            <div v-if="referencedMentions.length" class="referenced-mentions" aria-label="已引用素材">
+              <span class="referenced-mentions-label">已引用</span>
+              <span
+                v-for="item in referencedMentions"
+                :key="item.url"
+                class="referenced-chip"
+              >
+                <span class="referenced-chip-dot" aria-hidden="true" />
+                {{ item.refLabel }}
+              </span>
+            </div>
             <div class="prompt-field">
+              <div
+                v-if="showMentionMenu && mentionCandidates.length"
+                ref="mentionMenuRef"
+                class="mention-menu"
+                :style="mentionMenuStyle"
+                role="listbox"
+                aria-label="选择参考素材"
+              >
+                <button
+                  v-for="(item, index) in mentionCandidates"
+                  :key="item.url"
+                  type="button"
+                  class="mention-item"
+                  :class="{ active: index === activeMentionIndex }"
+                  @mousedown.prevent="insertMentionReference(item)"
+                  @mouseenter="activeMentionIndex = index"
+                >
+                  <span class="mention-item-tag">{{ item.refLabel || item.name }}</span>
+                  <span class="mention-item-name">{{ item.name }}</span>
+                </button>
+              </div>
               <textarea
                 ref="promptInputRef"
                 v-model="inputText"
                 class="prompt-input"
                 :placeholder="promptPlaceholder"
                 rows="1"
-                @input="autoGrow"
+                @input="handlePromptInput"
+                @keyup="handlePromptKeyup"
+                @click="handlePromptInput"
                 @keydown="onPromptKeydown"
               />
               <div class="prompt-buttons">
@@ -338,7 +372,7 @@
                 <span class="upload-hint">{{ IMAGE_FORMAT_HINT }}</span>
               </button>
               <p v-if="allowsMultiReference" class="rail-hint">
-                最多 {{ referenceLimit }} 张，可点缩略图把 @图片N 插入提示词。
+                最多 {{ referenceLimit }} 张，输入 @ 或点缩略图把 @图片N 插入提示词。
               </p>
               <button v-if="referenceFiles.length" class="rail-text-btn" type="button" @click="clearUploadedReference()">
                 移除全部{{ isExpandMode ? '原图' : '参考图' }}
@@ -528,6 +562,13 @@ const uploadHighlight = ref(false)
 const expandHint = ref(false)
 let uploadHighlightTimer: number | null = null
 const promptInputRef = ref<HTMLTextAreaElement | null>(null)
+// @ 引用菜单状态（与视频页一致：输入 @ 展示已上传参考图）
+const showMentionMenu = ref(false)
+const mentionAtIndex = ref(-1)
+const mentionQuery = ref('')
+const activeMentionIndex = ref(0)
+const mentionMenuRef = ref<HTMLElement | null>(null)
+const mentionMenuStyle = ref<Record<string, string>>({})
 const isPolishing = ref(false)
 // 分层布局默认关闭：开启后会多一次文本模型布局规划，失败时退回普通出图。
 const mossLayoutEnabled = ref(false)
@@ -589,6 +630,30 @@ const allowsMultiReference = computed(
   () => isMultiReferenceModel.value && imageMode.value === 'image2image',
 )
 const referenceFiles = computed(() => uploadedFiles.value)
+
+/** 只有多图参考模式支持在提示词里用 @图片N 引用素材。 */
+const mentionableAssets = computed<UploadedFile[]>(() =>
+  allowsMultiReference.value ? [...uploadedFiles.value] : [],
+)
+
+/** 菜单里实际显示的候选：按 @ 后面的筛选词过滤标签和文件名。 */
+const mentionCandidates = computed<UploadedFile[]>(() => {
+  const query = mentionQuery.value.trim().toLowerCase()
+  if (!query) return mentionableAssets.value
+  return mentionableAssets.value.filter((item) =>
+    [item.refLabel, item.name].some((value) => value ? value.toLowerCase().includes(query) : false),
+  )
+})
+
+/** 当前文本中真正被 @ 引用、且与已上传参考图匹配的素材列表（去重、保持出现顺序）。 */
+const referencedMentions = computed<UploadedFile[]>(() => {
+  if (!allowsMultiReference.value || !inputText.value) return []
+  const referencedLabels = new Set(
+    Array.from(inputText.value.matchAll(/@图片\d+/g)).map((match) => match[0].slice(1)),
+  )
+  return mentionableAssets.value.filter((item) => referencedLabels.has(item.refLabel || ''))
+})
+
 const supportsImageReferenceMode = computed(
   () => !!modelCapability.value?.localUploadInputs?.includes('image'),
 )
@@ -779,15 +844,122 @@ function autoGrow() {
   el.style.height = `${Math.min(180, Math.max(46, el.scrollHeight))}px`
 }
 
+function closeMentionMenu() {
+  showMentionMenu.value = false
+  mentionAtIndex.value = -1
+  mentionQuery.value = ''
+}
+
+/**
+ * 输入框键盘处理：
+ * - ⌘ / Ctrl + Enter：发送；
+ * - 当 @ 引用菜单打开时：↑/↓ 切换高亮项，Enter/Tab 选中当前项，Esc 关闭菜单；
+ * - 其余情况：Enter 仅作为普通换行。
+ */
 function onPromptKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Enter' || event.isComposing) return
+  if (event.isComposing) return
   // Enter 换行；⌘ / Ctrl + Enter 才发送，和其他对话框保持一致。
-  if (!event.metaKey && !event.ctrlKey) return
-  event.preventDefault()
-  if (canSend.value) handleSend()
+  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault()
+    if (canSend.value) void handleSend()
+    return
+  }
+  if (!showMentionMenu.value || !mentionCandidates.value.length) return
+
+  const total = mentionCandidates.value.length
+  switch (event.key) {
+    case 'ArrowDown':
+      event.preventDefault()
+      activeMentionIndex.value = (activeMentionIndex.value + 1) % total
+      break
+    case 'ArrowUp':
+      event.preventDefault()
+      activeMentionIndex.value = (activeMentionIndex.value - 1 + total) % total
+      break
+    case 'Enter':
+    case 'Tab': {
+      event.preventDefault()
+      const item = mentionCandidates.value[activeMentionIndex.value]
+      if (item) insertMentionReference(item)
+      break
+    }
+    case 'Escape':
+      event.preventDefault()
+      closeMentionMenu()
+      break
+    default:
+      break
+  }
+}
+
+function handlePromptKeyup(event: KeyboardEvent) {
+  if (event.key === 'Escape') return
+  handlePromptInput()
+}
+
+/** 监听输入与光标移动，检测光标前尚未结束的 @ 以触发引用菜单。 */
+function handlePromptInput(event?: Event) {
+  autoGrow()
+  if (!allowsMultiReference.value || !mentionableAssets.value.length) {
+    closeMentionMenu()
+    return
+  }
+
+  const textarea = promptInputRef.value
+  const currentValue =
+    (event?.target as HTMLTextAreaElement | undefined)?.value ??
+    textarea?.value ??
+    inputText.value
+  const caret = textarea ? textarea.selectionStart : inputText.value.length
+  const textBefore = currentValue.slice(0, caret)
+  const atIndex = textBefore.lastIndexOf('@')
+  if (atIndex >= 0 && !/\s/.test(textBefore.slice(atIndex + 1))) {
+    mentionAtIndex.value = atIndex
+    mentionQuery.value = textBefore.slice(atIndex + 1)
+    if (!showMentionMenu.value || activeMentionIndex.value >= mentionCandidates.value.length) {
+      activeMentionIndex.value = 0
+    }
+    showMentionMenu.value = mentionCandidates.value.length > 0
+    if (showMentionMenu.value) void positionMentionMenu()
+  } else {
+    closeMentionMenu()
+  }
+}
+
+/** 将 @ 引用菜单定位到输入框附近，避免被父容器的 overflow/backdrop-filter 裁切。 */
+async function positionMentionMenu() {
+  await nextTick()
+  const textarea = promptInputRef.value
+  const menu = mentionMenuRef.value
+  if (!textarea || !menu) return
+
+  const rect = textarea.getBoundingClientRect()
+  const gap = 8
+  const viewportWidth = window.innerWidth
+  const viewportHeight = window.innerHeight
+  const menuWidth = Math.max(menu.offsetWidth || 180, 180)
+  const menuHeight = Math.min(menu.scrollHeight || 44, 220)
+  const availableBelow = viewportHeight - rect.bottom - gap
+  const availableAbove = rect.top - gap
+  const maxHeight = Math.max(96, Math.min(220, Math.max(availableBelow, availableAbove) - gap))
+  const placeBelow = availableBelow >= Math.min(menuHeight, maxHeight) || availableBelow >= availableAbove
+  const left = Math.min(Math.max(8, rect.left), Math.max(8, viewportWidth - menuWidth - 8))
+  const top = placeBelow
+    ? rect.bottom + gap
+    : Math.max(8, rect.top - Math.min(menuHeight, maxHeight) - gap)
+
+  mentionMenuStyle.value = {
+    position: 'fixed',
+    top: `${top}px`,
+    left: `${left}px`,
+    bottom: 'auto',
+    width: `${menuWidth}px`,
+    maxHeight: `${maxHeight}px`,
+  }
 }
 
 function applyQuickPrompt(text: string) {
+  closeMentionMenu()
   inputText.value = text
   nextTick(() => {
     autoGrow()
@@ -796,6 +968,7 @@ function applyQuickPrompt(text: string) {
 }
 
 function reusePrompt(batch: ImageBatch) {
+  closeMentionMenu()
   inputText.value = batch.prompt
   nextTick(() => {
     autoGrow()
@@ -837,6 +1010,7 @@ function ensureSupportedImageResolution() {
 
 function setImageMode(mode: ImageMode) {
   if (imageMode.value === mode) return
+  closeMentionMenu()
   if (mode === 'image2image' && !supportsImageReferenceMode.value) return
   if (mode === 'expand' && !uploadedFile.value) {
     // 不弹通用错误：直接切到图生图，并把用户视线引到上传卡。
@@ -918,21 +1092,37 @@ function removeReferenceFile(index: number) {
 
 /** 在提示词光标处插入 @图片N，多图融合时用来精确指定素材。 */
 function insertReferenceMention(item: UploadedFile) {
+  insertReferenceAt(item, false)
+}
+
+/** 从 @ 引用菜单选择素材：替换正在输入的 @筛选词。 */
+function insertMentionReference(item: UploadedFile) {
+  insertReferenceAt(item, true)
+}
+
+function insertReferenceAt(item: UploadedFile, replaceActiveQuery: boolean) {
   const label = item.refLabel || item.name
   const textarea = promptInputRef.value
+  const insertText = `@${label} `
+  let caretPosition = inputText.value.length + insertText.length
   if (!textarea) {
-    inputText.value += `@${label} `
-    return
+    inputText.value += insertText
+  } else {
+    const currentValue = textarea.value ?? inputText.value
+    const start = replaceActiveQuery && mentionAtIndex.value >= 0
+      ? mentionAtIndex.value
+      : textarea.selectionStart
+    const end = textarea.selectionEnd
+    const before = currentValue.slice(0, start)
+    const after = currentValue.slice(end)
+    caretPosition = before.length + insertText.length
+    inputText.value = `${before}${insertText}${after}`
   }
-  const start = textarea.selectionStart ?? inputText.value.length
-  const end = textarea.selectionEnd ?? start
-  const before = inputText.value.slice(0, start)
-  const after = inputText.value.slice(end)
-  inputText.value = `${before}@${label} ${after}`
+  closeMentionMenu()
   void nextTick(() => {
-    textarea.focus()
-    const caret = before.length + label.length + 2
-    textarea.setSelectionRange(caret, caret)
+    const el = promptInputRef.value
+    el?.focus()
+    el?.setSelectionRange(caretPosition, caretPosition)
     autoGrow()
   })
 }
@@ -1151,6 +1341,7 @@ async function handleLayerRegenerate(layout: MossLayout) {
 }
 
 async function handlePolish() {
+  closeMentionMenu()
   const prompt = inputText.value.trim()
   if (!prompt) {
     showErrorMessage('先写一点内容，再让 AI 润色。')
@@ -1266,6 +1457,7 @@ async function handleSend() {
     }
     expandHint.value = false
     const ratio = settingsStore.aspectRatio
+    closeMentionMenu()
     inputText.value = ''
     clearUploadedFile()
     paramsOpen.value = false
@@ -1281,6 +1473,7 @@ async function handleSend() {
     files.length && allowsMultiReference.value && files.length > 1 ? files : files[0] || null
   const batchSize = effectiveBatchSize.value
 
+  closeMentionMenu()
   inputText.value = ''
   clearUploadedFile()
   paramsOpen.value = false
@@ -1355,6 +1548,7 @@ async function regenerate(batch: ImageBatch) {
 watch(
   () => settingsStore.selectedModel,
   () => {
+    closeMentionMenu()
     ensureSupportedAspectRatio()
     ensureSupportedImageResolution()
     enforceReferenceLimit()
@@ -1364,6 +1558,10 @@ watch(
     }
   },
 )
+
+watch(imageMode, () => {
+  closeMentionMenu()
+})
 
 onMounted(async () => {
   settingsStore.loadFromStorage()
@@ -1657,6 +1855,96 @@ onBeforeUnmount(() => {
   border-color: rgba(36, 31, 25, 0.3);
   color: var(--sf-ink);
   cursor: pointer;
+}
+
+/* @ 引用菜单与已引用素材标签（与视频页保持一致） */
+.referenced-mentions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.referenced-mentions-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(36, 31, 25, 0.6);
+}
+
+.referenced-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--sf-ink);
+  color: var(--sf-surface);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow: 0 4px 12px rgba(36, 31, 25, 0.16);
+}
+
+.referenced-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.28);
+}
+
+.mention-menu {
+  position: fixed;
+  z-index: 60;
+  max-height: 220px;
+  min-width: 180px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid var(--sf-line);
+  background: var(--sf-surface);
+  box-shadow: 0 18px 40px rgba(36, 31, 25, 0.16);
+}
+
+.mention-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.mention-item:hover,
+.mention-item.active {
+  background: rgba(36, 31, 25, 0.10);
+}
+
+.mention-item-tag {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--sf-surface);
+  background: var(--sf-ink);
+}
+
+.mention-item-name {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: rgba(36, 31, 25, 0.86);
 }
 
 /* ---------- 结果区 ---------- */
@@ -2179,7 +2467,7 @@ onBeforeUnmount(() => {
   transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
-.chip:hover:not(:disabled) {
+.chip:hover:not(:disabled):not(.active) {
   border-color: rgba(36, 31, 25, 0.3);
   color: var(--sf-ink);
 }
@@ -2221,7 +2509,7 @@ onBeforeUnmount(() => {
   transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
 }
 
-.ratio-chip:hover {
+.ratio-chip:hover:not(.active) {
   border-color: rgba(36, 31, 25, 0.3);
   color: var(--sf-ink);
 }

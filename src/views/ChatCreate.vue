@@ -474,10 +474,11 @@
                 </div>
 
                 <div v-else-if="videoMode === 'referenceImage2video'" class="multimodal-panel">
-                  <p class="multimodal-note">
-                    参考生视频
-                    <small>上传参考图片（多图主体，最多 {{ klingReferenceImageLimit }} 张），模型会参考图中的主体生成视频。上传后可在文本中输入 <b>@</b> 精确指定素材位置，例如「让 @图片1 中的角色走进 @图片2 的场景」。支持常见格式：图片 PNG / JPG / WebP。</small>
-                  </p>
+                  <div class="multimodal-head">
+                    <span class="multimodal-title">参考生视频</span>
+                    <span class="multimodal-cap">最多 {{ klingReferenceImageLimit }} 张 · 输入 @ 引用</span>
+                  </div>
+                  <p class="multimodal-hint">模型会参考上传图片中的主体生成视频，支持 PNG / JPG / WebP。</p>
                   <div class="multimodal-group">
                     <div class="multimodal-group-head">
                       <span class="multimodal-group-title">参考图片</span>
@@ -492,10 +493,11 @@
                       <button
                         v-if="multimodalImages.length < klingReferenceImageLimit"
                         class="multimodal-add-btn"
+                        :class="{ 'is-empty': !multimodalImages.length }"
                         type="button"
                         aria-label="添加参考图"
                         @click="multimodalImageInput?.click()"
-                      >+</button>
+                      ><span class="multimodal-add-icon">+</span><span v-if="!multimodalImages.length" class="multimodal-add-label">添加参考图</span></button>
                     </div>
                     <input ref="multimodalImageInput" type="file" :accept="IMAGE_FILE_ACCEPT" multiple class="file-input" @change="handleMultimodalFileChange($event, 'image')" />
                   </div>
@@ -598,11 +600,11 @@
                 </div>
 
                 <div v-else-if="isMultimodalReferenceMode" class="multimodal-panel">
-                  <p class="multimodal-note">
-                    多模态参考
-                    <small>可任意组合图片（0~9）、视频（0~3）、音频（0~3）作为参考；不支持「纯音频」或「文本+音频」。上传后可在文本中输入 <b>@</b> 精确指定素材位置。支持常见格式：图片 PNG / JPG / WebP，视频 MP4 / MOV / WebM。</small>
-                  </p>
-
+                  <div class="multimodal-head">
+                    <span class="multimodal-title">多模态参考</span>
+                    <span class="multimodal-cap">输入 @ 引用素材</span>
+                  </div>
+                  <p class="multimodal-hint">图片、视频、音频可任意组合，不支持纯音频或文本+音频；支持 PNG / JPG / WebP、MP4 / MOV / WebM。</p>
 
                   <div class="multimodal-groups">
 
@@ -620,10 +622,11 @@
                         <button
                           v-if="multimodalImages.length < MULTIMODAL_LIMITS.image"
                           class="multimodal-add-btn"
+                          :class="{ 'is-empty': !multimodalImages.length }"
                           type="button"
                           aria-label="添加图片"
                           @click="multimodalImageInput?.click()"
-                        >+</button>
+                        ><span class="multimodal-add-icon">+</span><span v-if="!multimodalImages.length" class="multimodal-add-label">添加图片</span></button>
                       </div>
                       <input ref="multimodalImageInput" type="file" :accept="IMAGE_FILE_ACCEPT" multiple class="file-input" @change="handleMultimodalFileChange($event, 'image')" />
                     </div>
@@ -642,10 +645,11 @@
                         <button
                           v-if="multimodalVideos.length < MULTIMODAL_LIMITS.video"
                           class="multimodal-add-btn"
+                          :class="{ 'is-empty': !multimodalVideos.length }"
                           type="button"
                           aria-label="添加视频"
                           @click="multimodalVideoInput?.click()"
-                        >+</button>
+                        ><span class="multimodal-add-icon">+</span><span v-if="!multimodalVideos.length" class="multimodal-add-label">添加视频</span></button>
                       </div>
                       <input ref="multimodalVideoInput" type="file" :accept="VIDEO_FILE_ACCEPT" multiple class="file-input" @change="handleMultimodalFileChange($event, 'video')" />
                     </div>
@@ -664,10 +668,11 @@
                         <button
                           v-if="multimodalAudios.length < MULTIMODAL_LIMITS.audio"
                           class="multimodal-add-btn"
+                          :class="{ 'is-empty': !multimodalAudios.length }"
                           type="button"
                           aria-label="添加音频"
                           @click="openAudioPicker"
-                        >+</button>
+                        ><span class="multimodal-add-icon">+</span><span v-if="!multimodalAudios.length" class="multimodal-add-label">添加音频</span></button>
                       </div>
                       <input ref="multimodalAudioInput" type="file" accept="audio/*" multiple class="file-input" @change="handleMultimodalFileChange($event, 'audio')" />
                     </div>
@@ -676,10 +681,11 @@
               </template>
 
               <div v-else-if="isImageMultiReferenceMode" class="multimodal-panel image-multimodal-panel">
-                <p class="multimodal-note">
-                  多图参考
-                  <small>最多 {{ imageReferenceLimit }} 张。上传后可在文本中输入 <b>@</b> 精确指定素材位置，例如「把 @图片1 的商品放进 @图片2 的场景」。支持 PNG / JPG / WebP 等格式。</small>
-                </p>
+                <div class="multimodal-head">
+                  <span class="multimodal-title">多图参考</span>
+                  <span class="multimodal-cap">最多 {{ imageReferenceLimit }} 张 · 输入 @ 引用</span>
+                </div>
+                <p class="multimodal-hint">可精确指定素材位置，例如「把 @图片1 的商品放进 @图片2 的场景」；支持 PNG / JPG / WebP。</p>
                 <div class="multimodal-groups">
                   <div class="multimodal-group">
                     <div class="multimodal-group-head">
@@ -695,10 +701,11 @@
                       <button
                         v-if="multimodalImages.length < imageReferenceLimit"
                         class="multimodal-add-btn"
+                        :class="{ 'is-empty': !multimodalImages.length }"
                         type="button"
                         aria-label="添加参考图片"
                         @click="multimodalImageInput?.click()"
-                      >+</button>
+                      ><span class="multimodal-add-icon">+</span><span v-if="!multimodalImages.length" class="multimodal-add-label">添加参考图片</span></button>
                     </div>
                     <input ref="multimodalImageInput" type="file" :accept="IMAGE_FILE_ACCEPT" multiple class="file-input" @change="handleMultimodalFileChange($event, 'image')" />
                   </div>
@@ -4011,13 +4018,16 @@ async function handleRegenerate(message: Message) {
 
 .frame-upload-grid {
   width: 100%;
+  min-width: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
 .frame-upload-card {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   justify-content: flex-start;
 }
 
@@ -4026,6 +4036,39 @@ async function handleRegenerate(message: Message) {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  padding: 12px;
+}
+
+.multimodal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.multimodal-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(36, 31, 25, 0.9);
+}
+
+.multimodal-cap {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 600;
+  color: rgba(36, 31, 25, 0.45);
+  white-space: nowrap;
+}
+
+.multimodal-hint {
+  margin: -2px 0 0;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: rgba(36, 31, 25, 0.5);
+}
+
+.multimodal-hint b {
+  color: var(--color-accent-strong);
 }
 
 .multimodal-note {
@@ -4049,49 +4092,57 @@ async function handleRegenerate(message: Message) {
 
 .multimodal-groups {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: 1fr;
+  gap: 8px;
 }
 
 .multimodal-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 10px 10px;
-  border: 1px solid rgba(148, 163, 184, 0.34);
-  border-radius: 16px;
-  background: rgba(248, 250, 252, 0.86);
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 12px;
+  background: rgba(248, 250, 252, 0.82);
 }
 
 .multimodal-group-head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+  min-width: 0;
 }
 
 .multimodal-group-title {
   font-size: 11px;
-  font-weight: 800;
-  color: rgba(51, 65, 85, 0.9);
+  font-weight: 700;
+  color: rgba(36, 31, 25, 0.86);
+  white-space: nowrap;
 }
 
 .multimodal-group-count {
   font-size: 10px;
-  font-weight: 700;
-  color: rgba(71, 85, 105, 0.66);
+  font-weight: 600;
+  color: rgba(36, 31, 25, 0.45);
+  font-variant-numeric: tabular-nums;
 }
 
 .multimodal-thumb-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 36px;
 }
 
 .multimodal-thumb {
   position: relative;
-  width: 52px;
-  height: 52px;
-  border-radius: 12px;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
   overflow: hidden;
   border: 1px solid rgba(148, 163, 184, 0.4);
   background: rgba(255, 255, 255, 0.7);
@@ -4110,7 +4161,7 @@ async function handleRegenerate(message: Message) {
 }
 
 .multimodal-file-icon {
-  font-size: 20px;
+  font-size: 18px;
 }
 
 .multimodal-thumb-tag {
@@ -4119,7 +4170,7 @@ async function handleRegenerate(message: Message) {
   bottom: 2px;
   padding: 0 4px;
   border-radius: 6px;
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 800;
   color: var(--sf-ink);
   background: rgba(255, 255, 255, 0.92);
@@ -4148,22 +4199,37 @@ async function handleRegenerate(message: Message) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 52px;
-  height: 52px;
-  border: 1px dashed var(--sf-line-strong);
-  border-radius: 12px;
-  background: var(--sf-surface-2);
-  color: rgba(36, 31, 25, 0.90);
+  gap: 4px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px dashed rgba(36, 31, 25, 0.24);
+  border-radius: 11px;
+  background: transparent;
+  color: rgba(36, 31, 25, 0.62);
+  font: inherit;
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1;
   cursor: pointer;
   transition: background var(--transition-base), border-color var(--transition-base), color var(--transition-base);
 }
 
+.multimodal-add-btn.is-empty {
+  width: 100%;
+  height: 36px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.multimodal-add-icon,
+.multimodal-add-label {
+  line-height: 1;
+}
+
 .multimodal-add-btn:hover {
   border-color: rgba(36, 31, 25, 0.48);
-  background: rgba(36, 31, 25, 0.12);
+  background: rgba(36, 31, 25, 0.07);
   color: var(--sf-ink);
 }
 
@@ -4209,7 +4275,7 @@ async function handleRegenerate(message: Message) {
   border-radius: 6px;
   font-size: 10px;
   font-weight: 800;
-  color: var(--sf-ink);
+  color: var(--sf-surface);
   background: var(--sf-ink);
 }
 
@@ -4355,7 +4421,7 @@ async function handleRegenerate(message: Message) {
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.02em;
-  color: var(--sf-ink);
+  color: var(--sf-surface);
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
 }
 
@@ -6677,7 +6743,7 @@ async function handleRegenerate(message: Message) {
 
 /* 两张以上素材卡时上下排列，避免窄栏里挤成一团 */
 .frame-upload-grid {
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -6747,46 +6813,70 @@ async function handleRegenerate(message: Message) {
   line-height: 1.6;
 }
 
-/* 多模态参考：三组素材位统一成虚线槽 */
+/* 多模态参考：轻量分组行，缩略图与添加入口共用一行 */
 .multimodal-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+  grid-template-columns: 1fr;
+  gap: 8px;
 }
 
 .multimodal-group {
-  padding: 10px;
-  border: 1px dashed rgba(36, 31, 25, 0.16);
-  border-radius: 14px;
-  background: rgba(36, 31, 25, 0.03);
+  grid-template-columns: 46px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: rgba(36, 31, 25, 0.035);
+  box-shadow: none;
 }
 
 .multimodal-group-title {
   color: rgba(36, 31, 25, 0.86);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .multimodal-group-count {
-  color: rgba(36, 31, 25, 0.5);
+  color: rgba(36, 31, 25, 0.45);
   font-size: 10px;
 }
 
+.multimodal-thumb-row {
+  gap: 6px;
+  min-height: 36px;
+}
+
+.multimodal-thumb {
+  width: 44px;
+  height: 44px;
+  border-color: rgba(36, 31, 25, 0.14);
+  border-radius: 11px;
+  background: rgba(36, 31, 25, 0.04);
+}
+
 .multimodal-add-btn {
-  width: 52px;
-  height: 52px;
-  border: 1px dashed rgba(36, 31, 25, 0.22);
-  border-radius: 12px;
-  background: rgba(36, 31, 25, 0.05);
-  color: var(--sf-ink);
-  font-size: 20px;
-  font-weight: 400;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px dashed rgba(36, 31, 25, 0.24);
+  border-radius: 11px;
+  background: transparent;
+  color: rgba(36, 31, 25, 0.62);
+  font-size: 18px;
+  font-weight: 500;
   line-height: 1;
 }
 
+.multimodal-add-btn.is-empty {
+  width: 100%;
+  height: 36px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .multimodal-add-btn:hover {
-  border-color: rgba(36, 31, 25, 0.5);
-  background: rgba(36, 31, 25, 0.14);
+  border-color: rgba(36, 31, 25, 0.48);
+  background: rgba(36, 31, 25, 0.07);
   color: var(--sf-ink);
 }
 
@@ -7913,7 +8003,7 @@ async function handleRegenerate(message: Message) {
   transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
-.chip:hover:not(:disabled) {
+.chip:hover:not(:disabled):not(.active) {
   border-color: rgba(36, 31, 25, 0.07);
   color: var(--sf-ink);
 }
@@ -7955,7 +8045,7 @@ async function handleRegenerate(message: Message) {
   transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
 }
 
-.ratio-chip:hover:not(:disabled) {
+.ratio-chip:hover:not(:disabled):not(.active) {
   border-color: rgba(36, 31, 25, 0.07);
   color: var(--sf-ink);
 }
