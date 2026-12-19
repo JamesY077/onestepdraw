@@ -120,6 +120,48 @@
 .btn--on-dark:hover { background: rgba(255, 255, 255, 0.22); }
 
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-sm); }
+
+/* 首页下载：macOS / Windows 分开，macOS 按钮点开选择芯片类型。 */
+.dl-actions { align-items: flex-start; }
+.dl-picker { position: relative; display: inline-block; }
+.dl-picker > summary { list-style: none; user-select: none; }
+.dl-picker > summary::-webkit-details-marker { display: none; }
+.dl-caret { margin-left: 6px; font-size: 11px; line-height: 1; transition: transform 160ms var(--ease-out); }
+.dl-picker[open] .dl-caret { transform: rotate(180deg); }
+.dl-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 10px);
+  left: 50%;
+  display: grid;
+  gap: 4px;
+  width: min(340px, calc(100vw - 32px));
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 16px;
+  background: rgba(28, 28, 30, 0.96);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+  color: var(--on-dark);
+  text-align: left;
+  transform: translateX(-50%);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.dl-picker--up .dl-menu { top: auto; bottom: calc(100% + 10px); }
+.dl-menu a {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 160ms var(--ease-out);
+}
+.dl-menu a:hover,
+.dl-menu a:focus-visible { background: rgba(255, 255, 255, 0.12); }
+.dl-menu strong { font-size: 14px; font-weight: 600; line-height: 1.35; }
+.dl-menu small { font-size: 12px; line-height: 1.45; color: rgba(255, 255, 255, 0.68); }
 .text-link { color: var(--blue); }
 .text-link:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 .text-link--on-dark { color: var(--blue-on-dark); }

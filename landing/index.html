@@ -11,7 +11,7 @@
     <link rel="icon" type="image/svg+xml" href="./images/app-icon.svg?v=2" />
     <link rel="icon" type="image/png" sizes="32x32" href="./images/favicon-32.png?v=2" />
     <link rel="apple-touch-icon" href="./images/apple-touch-icon.png?v=2" />
-    <link rel="stylesheet" href="./landing.css?v=9" />
+    <link rel="stylesheet" href="./landing.css?v=10" />
     <script>
       document.documentElement.classList.replace('no-js', 'js');
     </script>
@@ -59,21 +59,28 @@
         </div>
 
         <div class="container hero__bottom">
-          <div class="actions">
-            <a
-              class="btn btn--primary"
-              data-arch="arm64"
-              href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg"
-              >下载 Stepframe</a
-            >
+          <div class="actions dl-actions">
+            <details class="dl-picker dl-picker--up">
+              <summary class="btn btn--primary">下载 macOS 版<span class="dl-caret" aria-hidden="true">▾</span></summary>
+              <div class="dl-menu" aria-label="选择 Mac 芯片类型">
+                <a data-arch="arm64" href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg">
+                  <strong>Apple Silicon（M 系列芯片）</strong>
+                  <small>M1 / M2 / M3 / M4 及之后 · <span data-size="arm64">478 MB</span></small>
+                </a>
+                <a data-arch="x64" href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.dmg">
+                  <strong>Intel 芯片</strong>
+                  <small>Intel 芯片的 Mac · <span data-size="x64">518 MB</span></small>
+                </a>
+              </div>
+            </details>
             <a
               class="btn btn--on-dark"
-              data-arch="x64"
-              href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.dmg"
-              >下载 Intel 版</a
+              data-arch="win32-x64"
+              href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.exe"
+              >下载 Windows 版</a
             >
           </div>
-          <p class="hero__meta" data-role="meta">版本 1.2.0</p>
+          <p class="hero__meta" data-role="meta">版本 1.2.0 · 支持 macOS 与 Windows</p>
           <p class="hero__scroll" aria-hidden="true">向下滚动，看它怎样工作 ↓</p>
         </div>
       </section>
@@ -769,20 +776,28 @@
           <p class="eyebrow reveal">下载 Stepframe</p>
           <h2 id="close-head" class="reveal">下一步，做你的片子。</h2>
           <p class="lead reveal">把文案、配音、动画、图片、视频、3D 与剪辑，装进一个工作台，从一句话开始。</p>
-          <div class="actions close reveal">
-            <a
-              class="btn btn--primary"
-              data-arch="arm64"
-              href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg"
-              >下载 Stepframe</a
-            >
+          <div class="actions close dl-actions reveal">
+            <details class="dl-picker">
+              <summary class="btn btn--primary">下载 macOS 版<span class="dl-caret" aria-hidden="true">▾</span></summary>
+              <div class="dl-menu" aria-label="选择 Mac 芯片类型">
+                <a data-arch="arm64" href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg">
+                  <strong>Apple Silicon（M 系列芯片）</strong>
+                  <small>M1 / M2 / M3 / M4 及之后 · <span data-size="arm64">478 MB</span></small>
+                </a>
+                <a data-arch="x64" href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.dmg">
+                  <strong>Intel 芯片</strong>
+                  <small>Intel 芯片的 Mac · <span data-size="x64">518 MB</span></small>
+                </a>
+              </div>
+            </details>
             <a
               class="btn btn--ghost"
-              data-arch="x64"
-              href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.dmg"
-              >下载 Intel 版</a
+              data-arch="win32-x64"
+              href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.exe"
+              >下载 Windows 版</a
             >
           </div>
+          <p class="close__note reveal">不确定 Mac 芯片？点左上角苹果菜单 → 关于本机 →「芯片」：显示 Apple M 开头选 Apple Silicon，显示 Intel 选 Intel。</p>
         </div>
       </section>
     </main>
@@ -804,17 +819,9 @@
           <div>
             <h4>下载</h4>
             <ul>
-              <li>
-                <a data-arch="arm64" href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg"
-                  >下载 Stepframe</a
-                >
-              </li>
-              <li>
-                <a data-arch="x64" href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.dmg"
-                  >下载 Intel 版</a
-                >
-              </li>
-              <li><a href="/stepframe-updates/">更新说明与下载页</a></li>
+              <li><a data-arch="arm64" href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-arm64.dmg">macOS 版（Apple Silicon / M 系列）</a></li>
+              <li><a data-arch="x64" href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.dmg">macOS 版（Intel 芯片）</a></li>
+              <li><a data-arch="win32-x64" href="https://art-agent-1314455608.cos.ap-beijing.myqcloud.com/stepframe/1.2.0/Stepframe-1.2.0-x64.exe">Windows 版（64 位）</a></li>
             </ul>
           </div>
           <div>
@@ -833,6 +840,6 @@
       </div>
     </footer>
 
-    <script src="./landing.js?v=2" defer></script>
+    <script src="./landing.js?v=3" defer></script>
   </body>
 </html>

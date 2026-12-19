@@ -10,22 +10,50 @@
       const response = await fetch('/stepframe-updates/latest.json', { cache: 'no-store' });
       if (!response.ok) return;
       const manifest = await response.json();
-      let size = 0;
-      for (const arch of ['arm64', 'x64']) {
-        const item = manifest.downloads?.[arch];
+      for (const key of ['arm64', 'x64', 'win32-x64']) {
+        const item = manifest.downloads?.[key];
         if (!item?.url) continue;
-        document.querySelectorAll(`[data-arch="${arch}"]`).forEach((link) => {
+        document.querySelectorAll(`[data-arch="${key}"]`).forEach((link) => {
           link.href = item.url;
         });
-        if (arch === 'arm64') size = Number(item.size) || 0;
+        if (item.size) {
+          const mb = `${Math.round(Number(item.size) / 1048576)} MB`;
+          document.querySelectorAll(`[data-size="${key}"]`).forEach((node) => {
+            node.textContent = mb;
+          });
+        }
       }
       if (meta && manifest.version) {
-        const mb = size ? `，${Math.round(size / 1048576)} MB` : '';
-        meta.textContent = `版本 ${manifest.version}${mb}`;
+        const mac = manifest.minSystemVersion ? `macOS ${manifest.minSystemVersion}+` : 'macOS';
+        meta.textContent = `版本 ${manifest.version} · ${mac} · Windows 10 / 11（64 位）`;
       }
     } catch {
       /* 离线或清单不可读：保留默认版本 */
     }
+  })();
+
+  /* macOS 下载选择器：点开选芯片，点空白或按 Esc 收起，且同时只开一个。 */
+  (() => {
+    const pickers = [...document.querySelectorAll('.dl-picker')];
+    if (!pickers.length) return;
+    pickers.forEach((picker) => {
+      picker.addEventListener('toggle', () => {
+        if (!picker.open) return;
+        pickers.forEach((other) => {
+          if (other !== picker) other.open = false;
+        });
+      });
+      picker.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || !picker.open) return;
+        picker.open = false;
+        picker.querySelector('summary')?.focus();
+      });
+    });
+    document.addEventListener('click', (event) => {
+      pickers.forEach((picker) => {
+        if (picker.open && !picker.contains(event.target)) picker.open = false;
+      });
+    });
   })();
 
   /* 滚动进入时逐个浮现；关掉动效或脚本没跑时，内容本来就是可见的。 */

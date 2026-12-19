@@ -308,7 +308,7 @@ await checkAsync('版本与公钥配置：package.json、.env.production、内�
   assert.equal(key.asymmetricKeyType, 'ed25519')
 })
 
-await checkAsync('发布脚本：用临时安装包 + 测试密钥生成并签名三平台 stable / beta 清单与下载页', async () => {
+await checkAsync('发布脚本：用临时安装包 + 测试密钥生成并签名三平台 stable / beta 清单（官网首页为下载入口）', async () => {
   const releaseRoot = path.join(tempRoot, 'release-test')
   const fakeRelease = path.join(releaseRoot, 'release')
   const releaseOut = path.join(releaseRoot, 'updates')
@@ -371,7 +371,7 @@ await checkAsync('发布脚本：用临时安装包 + 测试密钥生成并签�
     assert.equal(manifest.version, pkg.version)
     assert.equal(manifest.channel, channel)
     assert.deepEqual(manifest.notes, ['测试发布'])
-    assert.equal(manifest.pageUrl, 'http://127.0.0.1:9/stepframe/')
+    assert.equal(manifest.pageUrl, 'http://127.0.0.1:9/')
     assert.deepEqual(Object.keys(manifest.downloads).sort(), ['arm64', 'win32-x64', 'x64'])
     for (const [arch, entry] of Object.entries(manifest.downloads)) {
       const filename =
@@ -385,17 +385,19 @@ await checkAsync('发布脚本：用临时安装包 + 测试密钥生成并签�
       assert.ok(entry.url.startsWith('https://cdn.example.com/stepframe/'))
     }
   }
-  const html = fs.readFileSync(path.join(releaseOut, 'index.html'), 'utf8')
-  assert.ok(html.includes(`Stepframe ${pkg.version}`))
-  // 下载页必须按平台分开：macOS 按钮内再选 Apple Silicon / Intel，Windows 单独一个按钮。
-  assert.ok(html.includes('下载 macOS 版'))
-  assert.ok(html.includes('Apple Silicon（M 系列芯片）'))
-  assert.ok(html.includes('Intel 芯片'))
-  assert.ok(html.includes('下载 Windows 版'))
-  assert.ok(html.includes('https://cdn.example.com/stepframe/Stepframe-') && html.includes('-arm64.dmg'))
-  assert.ok(html.includes(`Stepframe-${pkg.version}-x64.dmg`))
-  assert.ok(html.includes(`Stepframe-${pkg.version}-x64.exe`))
-  assert.ok(html.includes('class="mac-picker"'))
+  // 不再单独生成下载页：App 的更新地址直接打开官网首页下载区。
+  assert.equal(fs.existsSync(path.join(releaseOut, 'index.html')), false)
+  const landingHtml = fs.readFileSync(path.join(rootDir, 'landing', 'index.html'), 'utf8')
+  const landingJs = fs.readFileSync(path.join(rootDir, 'landing', 'landing.js'), 'utf8')
+  assert.ok(landingHtml.includes('下载 macOS 版'))
+  assert.ok(landingHtml.includes('Apple Silicon（M 系列芯片）'))
+  assert.ok(landingHtml.includes('Intel 芯片'))
+  assert.ok(landingHtml.includes('下载 Windows 版'))
+  for (const key of ['arm64', 'x64', 'win32-x64']) {
+    assert.ok(landingHtml.includes(`data-arch="${key}"`), `首页缺少 ${key} 下载入口`)
+  }
+  assert.ok(landingJs.includes("'win32-x64'"), '首页脚本需要跟随清单更新 Windows 下载地址')
+  assert.equal(landingHtml.includes('/stepframe-updates/'), false, '首页不再链接到独立下载页')
   assert.ok(fs.existsSync(path.join(releaseOut, 'README.txt')))
 })
 

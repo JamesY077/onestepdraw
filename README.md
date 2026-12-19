@@ -94,7 +94,7 @@ npm run app:dmg         # 打包成 release/Stepframe-<version>-arm64.dmg
 
 桌面版在「设置 → 软件更新」中检查新版本：读取更新目录里的签名清单（`latest.json` 或测试版 `beta.json`），校验 ed25519 签名后只提示有新版本，并用系统浏览器打开下载页，不会在后台静默替换安装包。应用内版本号统一取自 `package.json`，更新状态保存在统一数据目录的 `generated/updates/` 下。
 
-发版前先更新 `package.json` 的版本号，再运行 `npm run release -- --note="本次更新说明"` 生成签名清单与下载页；只重签已有安装包可加 `--skip-build`。签名私钥与上传脚本位于项目外的 `~/stepframe-deploy/`。
+发版前先更新 `package.json` 的版本号，再运行 `npm run release -- --note="本次更新说明"` 生成签名清单；只重签已有安装包可加 `--skip-build`。官网首页（`landing/`）是唯一下载入口，App 的「去下载」会打开首页下载区，不再单独生成下载页；清单里的 `pageUrl` 默认指向官网首页。签名私钥与上传脚本位于项目外的 `~/stepframe-deploy/`。
 
 macOS 安装版默认保存到 `~/Library/Application Support/Stepframe/data/history/`。通过 `npm run app` 启动的开发版在其用户数据目录下使用 `data/history-dev/`。安装包只包含应用资源，新安装用户从空作品库开始。
 
