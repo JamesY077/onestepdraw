@@ -20,6 +20,7 @@ import {
   verifyManifestSignature,
 } from '../server/local/updates.mjs'
 import { UPDATE_PUBLIC_KEY } from '../server/local/updateConfig.mjs'
+import { formatUpdateTargetLabel } from '../src/utils/platform.ts'
 import {
   buildMacInstallScript,
   buildWindowsInstallerArgs,
@@ -272,6 +273,25 @@ await checkAsync('Windows：按 win32-x64 取安装包，不受 macOS 版本门�
   assert.equal(state.blocked, false)
   assert.equal(state.platform, 'win32')
   assert.equal(state.latest?.downloadUrl, 'https://example.com/Stepframe-1.4.0-x64.exe')
+})
+
+check('安装包文案：Windows 显示 Windows 64 位，macOS 才显示芯片与系统版本', () => {
+  assert.equal(
+    formatUpdateTargetLabel({ platform: 'win32', arch: 'x64', systemVersion: '10.0.22631' }),
+    'Windows 64 位（x64）',
+  )
+  assert.equal(
+    formatUpdateTargetLabel({ platform: 'win32', arch: 'arm64', systemVersion: '10.0.22631' }),
+    'Windows ARM64',
+  )
+  assert.equal(
+    formatUpdateTargetLabel({ platform: 'darwin', arch: 'arm64', systemVersion: '15.6' }),
+    'Apple Silicon · macOS 15.6',
+  )
+  assert.equal(
+    formatUpdateTargetLabel({ platform: 'darwin', arch: 'x64', systemVersion: '13.0' }),
+    'Intel · macOS 13.0',
+  )
 })
 
 await checkAsync('节流：刚检查过时 shouldCheck 为 false，force 仍可手动检查', async () => {

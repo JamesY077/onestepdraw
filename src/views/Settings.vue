@@ -842,7 +842,7 @@ import { BUILTIN_AGENT_NAME, useLocalAgentStore } from '@/stores/localAgentStore
 import { useUpdateStore } from '@/stores/updateStore'
 import { DEFAULT_QUALITY_SKILLS } from '@/features/skill/builtin'
 import { maskApiKey } from '@/utils/format'
-import { SESSION_SCOPE, STORAGE_SCOPE } from '@/utils/platform'
+import { SESSION_SCOPE, STORAGE_SCOPE, formatUpdateTargetLabel } from '@/utils/platform'
 import { testConnectionWithDetail } from '@/api/stepframe'
 import { getErrorEntriesByCategory } from '@/features/errors/codes'
 import { normalizeApiKeyInput } from '@/features/auth/access'
@@ -1017,12 +1017,11 @@ const versionLabel = computed(() => {
   return current ? `v${current}` : 'v—'
 })
 
-const archLabel = computed(() => {
-  const arch = updateStore.state?.arch
-  const system = updateStore.state?.systemVersion
-  const chip = arch === 'arm64' ? 'Apple Silicon' : arch === 'x64' ? 'Intel' : '未知架构'
-  return system ? `${chip} · macOS ${system}` : chip
-})
+const archLabel = computed(() => formatUpdateTargetLabel({
+  platform: updateStore.state?.platform,
+  arch: updateStore.state?.arch,
+  systemVersion: updateStore.state?.systemVersion,
+}))
 
 const checkedAtText = computed(() => {
   const value = updateStore.state?.checkedAt
