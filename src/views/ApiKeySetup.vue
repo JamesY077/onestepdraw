@@ -135,6 +135,13 @@
             </button>
         </form>
 
+        <button type="button" class="cancel-button" :disabled="isLoading" @click="handleCancel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 12H5M11 6l-6 6 6 6" />
+          </svg>
+          暂不登录，返回
+        </button>
+
         <div class="card-links">
           <p class="privacy-note">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -166,6 +173,7 @@ import { useReducedMotion } from '@/composables/useReducedMotion'
 import { useApiStore } from '@/stores/apiStore'
 import { ACCOUNT_API_BASE_URL } from '@/api/config'
 import { normalizeApiKeyInput } from '@/features/auth/access'
+import { resolveLoginCancelTarget } from '@/features/auth/returnTarget'
 import { SESSION_SCOPE } from '@/utils/platform'
 
 const router = useRouter()
@@ -213,6 +221,14 @@ function resolveRedirectTarget(): string {
   if (!raw || !raw.startsWith('/')) return '/chat'
   if (raw.startsWith('/login') || raw.startsWith('/setup')) return '/chat'
   return raw
+}
+
+/** 不想登录时回到未登录也能访问的页面，避免被困在登录页或再次被门禁拦回。 */
+function handleCancel() {
+  if (isLoading.value) return
+  const historyBack = typeof window !== 'undefined' ? (window.history.state as { back?: unknown } | null)?.back : undefined
+  const target = resolveLoginCancelTarget({ redirect: route.query.redirect, historyBack })
+  void router.replace(target)
 }
 
 /**
@@ -707,6 +723,50 @@ async function handleSubmit() {
   to {
     transform: rotate(360deg);
   }
+}
+
+.cancel-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 42px;
+  margin-top: 10px;
+  border: 1px solid var(--sf-line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--sf-ink-2);
+  font-family: var(--sf-font-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition:
+    background var(--sf-dur-1) var(--sf-ease-out),
+    border-color var(--sf-dur-1) var(--sf-ease-out),
+    color var(--sf-dur-1) var(--sf-ease-out);
+}
+
+.cancel-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.cancel-button:hover:not(:disabled) {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-surface-2);
+  color: var(--sf-ink);
+}
+
+.cancel-button:focus-visible {
+  outline: none;
+  box-shadow: var(--sf-focus-ring);
+}
+
+.cancel-button:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .card-links {

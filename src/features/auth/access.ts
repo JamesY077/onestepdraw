@@ -14,7 +14,7 @@ import { useLocalAgentStore } from '@/stores/localAgentStore'
  * 本机 CLI Agent 不依赖账号，未登录也可以继续处理普通对话与动效工程。
  */
 
-export const OPEN_AREA_PREFIXES = ['/chat', '/edit', '/templates', '/settings'] as const
+export const OPEN_AREA_PREFIXES = ['/chat', '/edit', '/templates', '/settings', '/history'] as const
 export const LOCKED_AREA_PREFIXES = ['/skill', '/image', '/video', '/voice', '/model3d'] as const
 
 export type AuthGateReason = 'agent' | 'media' | 'locked' | 'expired'

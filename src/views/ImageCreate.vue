@@ -54,6 +54,7 @@
                     <span v-if="currentBatch.aspectRatio">{{ currentBatch.aspectRatio }}</span>
                     <span v-if="currentBatch.imageResolution">{{ currentBatch.imageResolution }}</span>
                     <span v-if="currentBatch.results.length">{{ currentBatch.results.length }} 张</span>
+                    <span v-if="currentBatch.local" class="batch-local-tag">本机存档</span>
                     <span>{{ formatTime(currentBatch.createdAt) }}</span>
                   </div>
                 </div>
@@ -418,7 +419,14 @@
             <button class="history-close" type="button" aria-label="关闭历史" @click="historyOpen = false">✕</button>
           </header>
 
-          <p v-if="!batches.length" class="history-empty">还没有生成记录，先写下第一句提示词吧。</p>
+          <div class="history-links">
+            <RouterLink v-if="desktopHistory()" to="/history?source=image">查看本机作品 →</RouterLink>
+            <button v-if="desktopHistory()" type="button" class="history-folder-btn" @click="openImageFolder">打开{{ sourceLabels.image }}目录</button>
+          </div>
+
+          <p v-if="localHistoryError" class="history-empty" role="alert">{{ localHistoryError }}</p>
+          <p v-else-if="!batches.length && localHistoryLoading" class="history-empty">正在读取本机历史…</p>
+          <p v-else-if="!batches.length" class="history-empty">还没有生成记录，先写下第一句提示词吧。</p>
 
           <ul v-else class="history-list">
             <li
@@ -471,6 +479,8 @@
 </template>
 
 <script setup lang="ts">
+import { desktopHistory, openHistoryFolder, sourceLabels } from '@/features/history/works'
+import { useLocalHistory } from '@/features/history/useLocalHistory'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import StudioHeader from '@/components/StudioHeader.vue'
@@ -529,6 +539,8 @@ interface ImageBatch {
   batchSize?: number
   uploadedFile?: UploadedFile
   uploadedFiles?: UploadedFile[]
+  /** 来自本机历史归档、而非当前会话消息。 */
+  local?: boolean
 }
 
 interface LayerEditorState {
@@ -548,6 +560,8 @@ const route = useRoute()
 const settingsStore = useSettingsStore()
 const chatStore = useChatStore()
 const skillStore = useSkillStore()
+const localHistory = useLocalHistory('image')
+const { loading: localHistoryLoading, error: localHistoryError } = localHistory
 const { generate } = useGenerate()
 
 const inputText = ref('')
@@ -719,7 +733,41 @@ const canSend = computed(() => {
   return true
 })
 
-/** 从消息流里还原出「一轮生成」：user 提示词 + 下一条图片 assistant 结果。 */
+/** 把本机归档的图片作品还原成同一套批次结构，刷新或重启后仍可浏览。 */
+const localBatches = computed<ImageBatch[]>(() => {
+  const sessionAssistantIds = new Set(chatStore.messages.map((message) => message.id))
+  const result: ImageBatch[] = []
+  for (const work of localHistory.works.value) {
+    if (work.key && sessionAssistantIds.has(work.key)) continue
+    const files = work.files.filter((file) => file.kind === 'image')
+    if (!files.length) continue
+    result.push({
+      id: `local-${work.id}`,
+      assistantId: work.key || `local-${work.id}`,
+      prompt: work.prompt || '',
+      createdAt: work.createdAt,
+      status: 'completed',
+      progress: 100,
+      results: files.map((file) => ({
+        type: 'image' as const,
+        url: file.url,
+        model: work.model || '',
+        cost: 0,
+        aspectRatio: work.aspectRatio,
+        createdAt: work.createdAt,
+      })),
+      aspectRatio: work.aspectRatio,
+      model: work.model,
+      imageMode: work.variant === 'image2image' ? 'image2image' : 'text2image',
+      imageResolution: work.resolution,
+      batchSize: files.length,
+      local: true,
+    })
+  }
+  return result
+})
+
+/** 从消息流里还原出「一轮生成」：user 提示词 + 下一条图片 assistant 结果；再合并本机历史。 */
 const batches = computed<ImageBatch[]>(() => {
   const list = chatStore.messages
   const result: ImageBatch[] = []
@@ -751,7 +799,7 @@ const batches = computed<ImageBatch[]>(() => {
       uploadedFiles: message.uploadedFiles,
     })
   }
-  return result.reverse()
+  return [...result, ...localBatches.value].sort((a, b) => b.createdAt - a.createdAt)
 })
 
 const activeImageBatches = computed(() =>
@@ -1194,6 +1242,11 @@ function openHistory() {
   historyOpen.value = true
 }
 
+async function openImageFolder() {
+  try { await openHistoryFolder({ source: 'image' }) }
+  catch { showErrorMessage('无法打开本机作品目录。', undefined, 'SF-5002') }
+}
+
 function selectBatch(id: string) {
   selectedBatchId.value = id
   historyOpen.value = false
@@ -1525,7 +1578,8 @@ async function regenerate(batch: ImageBatch) {
   settingsStore.saveToStorage()
 
   const savedLayout = batch.results.find((item) => item.layout)?.layout || null
-  imageMode.value = batch.imageMode === 'image2image' ? 'image2image' : 'text2image'
+  // 本机历史不保存原始参考图，缺失参考图时退回文生图，避免卡在图生图模式无法生成。
+  imageMode.value = batch.imageMode === 'image2image' && source ? 'image2image' : 'text2image'
   selectedBatchId.value = null
 
   await generate(
@@ -2827,6 +2881,50 @@ onBeforeUnmount(() => {
   color: rgba(36, 31, 25, 0.4);
   font-size: 12px;
   line-height: 1.7;
+}
+
+.history-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 12px;
+}
+
+.history-links a {
+  color: var(--sf-terra);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.history-folder-btn {
+  padding: 6px 10px;
+  border: 1px solid rgba(36, 31, 25, 0.14);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sf-ink-2);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.history-folder-btn:hover {
+  border-color: rgba(36, 31, 25, 0.3);
+  background: rgba(36, 31, 25, 0.04);
+}
+
+.batch-local-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid rgba(36, 31, 25, 0.12);
+  border-radius: 999px;
+  background: rgba(36, 31, 25, 0.04);
+  color: var(--sf-ink-2);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
 }
 
 .history-list {

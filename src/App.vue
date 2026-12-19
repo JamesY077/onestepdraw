@@ -24,11 +24,15 @@
       </main>
     </ClickSpark>
     <AddToProjectDialog />
+    <RouterLink v-if="failedWorks.length && $route.path !== '/history'" class="history-error" to="/history" role="status">
+      {{ failedWorks.length }} 条作品保存失败，查看并重试
+    </RouterLink>
     <AppDialog />
   </div>
 </template>
 
 <script setup lang="ts">
+import { failedWorks } from '@/features/history/works'
 import AddToProjectDialog from '@/components/common/AddToProjectDialog.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
 import ClickSpark from '@/components/bits/ClickSpark.vue'
@@ -38,6 +42,8 @@ const reduced = useReducedMotion()
 </script>
 
 <style>
+.history-error { position: fixed; z-index: 100; right: 20px; bottom: 20px; padding: 10px 16px; border-radius: 9px; color: white; background: #824530; }
+
 #app {
   min-height: 100vh;
   min-height: 100dvh;

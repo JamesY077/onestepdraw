@@ -1,3 +1,4 @@
+import { archiveWork, desktopHistory } from '@/features/history/works'
 import { generateImage, generateVideo } from '@/api/stepframe'
 import { withAccountGenerationSlot } from '@/features/generate/concurrency'
 import { useChatStore } from '@/stores/chatStore'
@@ -511,6 +512,21 @@ export function useGenerate() {
       showErrorMessage(errorMessage, '生成失败，请重试')
     } finally {
       chatStore.finishGenerating(assistantId)
+      if (desktopHistory()) {
+        const message = chatStore.messages.find((item) => item.id === assistantId)
+        const results = message?.generateResults || (message?.generateResult ? [message.generateResult] : [])
+        if (message && results.length) {
+          await archiveWork({
+            source: generateType, key: assistantId, createdAt: message.timestamp, prompt,
+            model: results[0]?.model || model || '', aspectRatio,
+            variant: generateType === 'image'
+              ? (options.imageMode || (ioType === 'image2image' ? 'image2image' : 'text2image'))
+              : (options.videoGenerationMode || ioType),
+            duration: results[0]?.duration, resolution: generateType === 'image' ? options.imageResolution : videoResolution || undefined,
+            assets: results.map((item) => ({ kind: item.type, url: item.url, ext: item.type === 'image' ? 'png' : 'mp4' })),
+          })
+        }
+      }
     }
   }
 

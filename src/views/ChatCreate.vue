@@ -54,6 +54,7 @@
                     <span v-if="currentVideoBatch.duration">{{ currentVideoBatch.duration === -1 ? '智能时长' : `${currentVideoBatch.duration}s` }}</span>
                     <span v-if="currentVideoBatch.videoResolution">{{ formatVideoResolution(currentVideoBatch.videoResolution) }}</span>
                     <span v-if="currentVideoBatch.results.length">{{ currentVideoBatch.results.length }} 条</span>
+                    <span v-if="currentVideoBatch.local" class="batch-local-tag">本机存档</span>
                     <span>{{ formatTime(currentVideoBatch.createdAt) }}</span>
                   </div>
                 </div>
@@ -818,7 +819,14 @@
             <button class="history-close" type="button" aria-label="关闭历史" @click="historyOpen = false">✕</button>
           </header>
 
-          <p v-if="!videoBatches.length" class="history-empty">还没有生成记录，先写下第一句镜头描述吧。</p>
+          <div class="history-links">
+            <RouterLink v-if="desktopHistory()" to="/history?source=video">查看本机作品 →</RouterLink>
+            <button v-if="desktopHistory()" type="button" class="history-folder-btn" @click="openVideoFolder">打开{{ sourceLabels.video }}目录</button>
+          </div>
+
+          <p v-if="localHistoryError" class="history-empty" role="alert">{{ localHistoryError }}</p>
+          <p v-else-if="!videoBatches.length && localHistoryLoading" class="history-empty">正在读取本机历史…</p>
+          <p v-else-if="!videoBatches.length" class="history-empty">还没有生成记录，先写下第一句镜头描述吧。</p>
 
           <ul v-else class="history-list">
             <li
@@ -969,6 +977,8 @@
 </template>
 
 <script setup lang="ts">
+import { desktopHistory, openHistoryFolder, sourceLabels } from '@/features/history/works'
+import { useLocalHistory } from '@/features/history/useLocalHistory'
 import { ref, nextTick, onMounted, computed, watch, onBeforeUnmount } from 'vue'
 import { alertDialog } from '@/features/ui/dialog'
 import { useRoute } from 'vue-router'
@@ -1121,7 +1131,12 @@ interface VideoBatch {
   duration?: number
   videoResolution?: string
   batchSize?: number
+  /** 来自本机历史归档、而非当前会话消息。 */
+  local?: boolean
 }
+
+const localHistory = useLocalHistory('video')
+const { loading: localHistoryLoading, error: localHistoryError } = localHistory
 
 const historyOpen = ref(false)
 const paramsOpen = ref(false)
@@ -1129,7 +1144,42 @@ const selectedBatchId = ref('')
 const previewOpen = ref(false)
 const previewIndex = ref(0)
 
-/** 从消息流里还原「一轮视频生成」：user 提示词 + 下一条视频 assistant 结果。 */
+/** 把本机归档的视频作品还原成批次结构，刷新或重启后仍可播放。 */
+const localVideoBatches = computed<VideoBatch[]>(() => {
+  const sessionAssistantIds = new Set(chatStore.messages.map((message) => message.id))
+  const result: VideoBatch[] = []
+  for (const work of localHistory.works.value) {
+    if (work.key && sessionAssistantIds.has(work.key)) continue
+    const files = work.files.filter((file) => file.kind === 'video')
+    if (!files.length) continue
+    result.push({
+      id: `local-${work.id}`,
+      assistantId: work.key || `local-${work.id}`,
+      prompt: work.prompt || '',
+      createdAt: work.createdAt,
+      status: 'completed',
+      progress: 100,
+      results: files.map((file) => ({
+        type: 'video' as const,
+        url: file.url,
+        model: work.model || '',
+        cost: 0,
+        aspectRatio: work.aspectRatio,
+        createdAt: work.createdAt,
+        duration: work.duration,
+      })),
+      aspectRatio: work.aspectRatio,
+      model: work.model,
+      duration: work.duration,
+      videoResolution: work.resolution,
+      batchSize: files.length,
+      local: true,
+    })
+  }
+  return result
+})
+
+/** 从消息流里还原「一轮视频生成」：user 提示词 + 下一条视频 assistant 结果；再合并本机历史。 */
 const videoBatches = computed<VideoBatch[]>(() => {
   const list = chatStore.messages
   const result: VideoBatch[] = []
@@ -1159,7 +1209,7 @@ const videoBatches = computed<VideoBatch[]>(() => {
       batchSize: message.batchSize,
     })
   }
-  return result.reverse()
+  return [...result, ...localVideoBatches.value].sort((a, b) => b.createdAt - a.createdAt)
 })
 
 const activeVideoBatches = computed(() =>
@@ -1205,6 +1255,11 @@ function openHistory() {
   historyOpen.value = true
 }
 
+async function openVideoFolder() {
+  try { await openHistoryFolder({ source: 'video' }) }
+  catch { showErrorMessage('无法打开本机作品目录。', undefined, 'SF-5002') }
+}
+
 function selectBatch(id: string) {
   selectedBatchId.value = id
   historyOpen.value = false
@@ -1228,8 +1283,40 @@ function reusePrompt(batch: VideoBatch) {
 }
 
 function regenerateBatch(batch: VideoBatch) {
+  if (batch.local) {
+    void regenerateLocalBatch(batch)
+    return
+  }
   const message = chatStore.messages.find((item) => item.id === batch.assistantId)
   if (message) void handleRegenerate(message)
+}
+
+async function regenerateLocalBatch(batch: VideoBatch) {
+  selectedBatchId.value = ''
+  const archivedModel = batch.model && !isHiddenModelId(batch.model) ? batch.model : ''
+  const model = archivedModel || settingsStore.selectedModel
+  const aspectRatio = batch.aspectRatio || settingsStore.aspectRatio
+  const duration = batch.duration && batch.duration > 0 ? batch.duration : settingsStore.videoDuration
+  if (archivedModel) settingsStore.selectedModel = archivedModel
+  settingsStore.aspectRatio = aspectRatio
+  settingsStore.videoDuration = duration
+  if (batch.videoResolution) settingsStore.videoResolution = batch.videoResolution
+  settingsStore.saveToStorage()
+  videoMode.value = 'text2video'
+  await generate(
+    batch.prompt,
+    'text2video',
+    model,
+    null,
+    aspectRatio,
+    duration,
+    false,
+    skillStore.videoSkillContents,
+    batch.videoResolution || settingsStore.videoResolution,
+    batch.batchSize || 1,
+    { videoGenerationMode: 'text2video' },
+  )
+  settingsStore.saveToStorage()
 }
 
 function regenerateCurrent() {
@@ -8166,6 +8253,50 @@ async function handleRegenerate(message: Message) {
   color: rgba(36, 31, 25, 0.4);
   font-size: 12px;
   line-height: 1.7;
+}
+
+.history-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 12px;
+}
+
+.history-links a {
+  color: var(--sf-terra);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.history-folder-btn {
+  padding: 6px 10px;
+  border: 1px solid rgba(36, 31, 25, 0.14);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sf-ink-2);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.history-folder-btn:hover {
+  border-color: rgba(36, 31, 25, 0.3);
+  background: rgba(36, 31, 25, 0.04);
+}
+
+.batch-local-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid rgba(36, 31, 25, 0.12);
+  border-radius: 999px;
+  background: rgba(36, 31, 25, 0.04);
+  color: var(--sf-ink-2);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
 }
 
 .history-list {

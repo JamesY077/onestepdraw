@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteLocation } from 'vue-router'
 import { hasActiveApiSession, invalidateExpiredApiSession } from '@/api/config'
+import { rememberOpenLocation } from '@/features/auth/returnTarget'
 
 const routes = [
   {
@@ -97,6 +98,12 @@ const routes = [
     redirect: '/image',
   },
   {
+    path: '/history',
+    name: 'WorkHistory',
+    component: () => import('@/views/WorkHistory.vue'),
+    meta: { openArea: true },
+  },
+  {
     path: '/settings',
     name: 'Settings',
     component: () => import('@/views/Settings.vue'),
@@ -128,6 +135,10 @@ router.beforeEach((to, _from, next) => {
   }
 
   next()
+})
+
+router.afterEach((to) => {
+  if (!to.meta.requiresAuth) rememberOpenLocation(to.fullPath)
 })
 
 export default router

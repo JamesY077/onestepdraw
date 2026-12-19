@@ -687,6 +687,8 @@
               <span class="studio-kicker">History · 06</span>
               <h2 class="studio-panel-title">历史任务</h2>
             </div>
+            <RouterLink v-if="desktopHistory()" class="link-btn" to="/history?source=model3d">本机作品</RouterLink>
+            <button v-if="desktopHistory()" class="link-btn" type="button" @click="openModel3DFolder">目录</button>
             <button v-if="historyEntries.length" class="link-btn" type="button" @click="historyEntries = clearHistory()">清空</button>
           </header>
 
@@ -1047,11 +1049,13 @@
 </template>
 
 <script setup lang="ts">
+import { archiveWork, desktopHistory, openHistoryFolder } from '@/features/history/works'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import StudioHeader from '@/components/StudioHeader.vue'
 import AppTopNav from '@/components/AppTopNav.vue'
 import RailPager from '@/components/RailPager.vue'
+import { alertDialog } from '@/features/ui/dialog'
 import {
   DEFAULT_MODEL3D_ID,
   MODEL3D_OPTIONS,
@@ -1942,6 +1946,22 @@ async function handleResult(result: MeshTaskResult | MotionTaskResult) {
   elapsedMs.value = Date.now() - taskStartedAt
   historyEntries.value = updateHistoryStatus(result.task_uuid, 'COMPLETED')
 
+  if (desktopHistory()) {
+    const entry = historyEntries.value.find((item) => item.taskId === result.task_uuid)
+    const assets = taskKind.value === 'motion'
+      ? collectMotionAssets(result as MotionTaskResult)
+      : collectMeshAssets(result as MeshTaskResult)
+    void archiveWork({
+      source: 'model3d', key: result.task_uuid, createdAt: entry?.createdAt || Date.now(),
+      prompt: entry?.prompt, model: entry?.modelId,
+      title: entry?.name, variant: taskKind.value,
+      assets: assets.map((asset) => ({
+        url: asset.url, ext: asset.ext,
+        kind: asset.kind === 'image' || asset.kind === 'audio' || asset.kind === 'video' ? asset.kind : 'file',
+      })),
+    })
+  }
+
   if (taskKind.value === 'motion') {
     const list = collectMotionAssets(result as MotionTaskResult)
     const clip = list.find((asset) => asset.kind === 'video')
@@ -2359,6 +2379,11 @@ async function copyTaskId() {
 }
 
 /* ------------------------------------------------------------- 历史 */
+
+async function openModel3DFolder() {
+  try { await openHistoryFolder({ source: 'model3d' }) }
+  catch { await alertDialog({ title: '无法打开目录', message: '请检查本机作品目录是否可访问。' }) }
+}
 
 function restoreTask(entry: Model3DHistoryEntry) {
   if (isRunning.value) stopPolling(false)

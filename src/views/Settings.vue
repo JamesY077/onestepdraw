@@ -102,6 +102,17 @@
                 <span class="detail-label">阶段</span>
                 <span class="detail-value">测试版（BETA），功能与模型随时调整</span>
               </div>
+              <div v-if="desktopHistory()" class="detail-row detail-row--history">
+                <span class="detail-label">生成历史</span>
+                <div class="history-entry">
+                  <p class="history-entry-desc">图片、视频、配音与 3D 作品自动保存在本机，按「类型 / 年 / 月 / 日」分目录归档，刷新或重启后仍可回看。</p>
+                  <p v-if="historyRootPath" class="history-entry-path" :title="historyRootPath">{{ historyRootPath }}</p>
+                  <div class="history-entry-actions">
+                    <RouterLink class="history-entry-link" to="/history">打开生成历史 →</RouterLink>
+                    <button class="history-entry-btn" type="button" @click="openHistoryDirectory">打开储存目录</button>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div class="danger-block">
@@ -660,9 +671,10 @@
 </template>
 
 <script setup lang="ts">
+import { desktopHistory, getHistoryRoot, openHistoryFolder } from '@/features/history/works'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { confirmDialog } from '@/features/ui/dialog'
+import { alertDialog, confirmDialog } from '@/features/ui/dialog'
 import ApiKeyInput from '@/components/ApiKeyInput.vue'
 import AppTopNav from '@/components/AppTopNav.vue'
 import TextReveal from '@/components/ui/TextReveal.vue'
@@ -840,6 +852,12 @@ async function removeCustomAgent() {
 }
 
 const maskedKeyText = computed(() => (apiStore.apiKey ? maskApiKey(apiStore.apiKey) : '未设置'))
+const historyRootPath = ref('')
+
+async function openHistoryDirectory() {
+  try { await openHistoryFolder() }
+  catch { await alertDialog({ title: '无法打开目录', message: '请检查本机作品目录是否可访问。' }) }
+}
 
 /* ---------------------------------- 分区导航 ---------------------------------- */
 
@@ -915,6 +933,7 @@ onMounted(() => {
   skillStore.loadFromStorage()
   pipelineStore.loadFromStorage()
   localAgentStore.ensureScanned()
+  if (desktopHistory()) void getHistoryRoot().then((path) => { historyRootPath.value = path })
   setupSectionObserver()
   if (window.location.hash === '#agents') {
     window.setTimeout(() => scrollToSection('agents'), 120)
@@ -1347,6 +1366,81 @@ function resetTranslationModel() {
 
 .detail-row + .detail-row {
   border-top: 1px solid var(--sf-surface-3);
+}
+
+.detail-row--history {
+  align-items: flex-start;
+  padding: 14px;
+}
+
+.history-entry {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  text-align: right;
+}
+
+.history-entry-desc {
+  max-width: 520px;
+  margin: 0;
+  color: var(--sf-ink-2);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.history-entry-path {
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 8px;
+  overflow: hidden;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 7px;
+  background: var(--sf-surface-2);
+  color: var(--sf-ink-3);
+  font-family: var(--sf-font-mono);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.history-entry-link {
+  color: var(--sf-terra);
+  font-size: 12.5px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.history-entry-link:hover {
+  text-decoration: underline;
+}
+
+.history-entry-btn {
+  padding: 5px 11px;
+  border: 1px solid var(--sf-line);
+  border-radius: 999px;
+  background: var(--sf-surface);
+  color: var(--sf-ink-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 620;
+  cursor: pointer;
+}
+
+.history-entry-btn:hover {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-surface-2);
+  color: var(--sf-ink);
 }
 
 .detail-label {

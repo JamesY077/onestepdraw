@@ -320,6 +320,8 @@
             <header class="control-result-head">
               <span class="studio-kicker">History</span>
               <span class="studio-panel-meta">{{ history.length ? `共 ${history.length} 条` : '暂无记录' }}</span>
+              <RouterLink v-if="desktopHistory()" class="ghost-btn" to="/history?source=voice">本机作品</RouterLink>
+              <button v-if="desktopHistory()" class="ghost-btn" type="button" @click="openVoiceFolder">打开目录</button>
               <button v-if="history.length" class="ghost-btn" type="button" @click="clearHistory">清空</button>
             </header>
             <div class="result-body">
@@ -1525,6 +1527,7 @@
 </template>
 
 <script setup lang="ts">
+import { archiveWork, desktopHistory, openHistoryFolder } from '@/features/history/works'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { confirmDialog, alertDialog } from '@/features/ui/dialog'
@@ -2442,6 +2445,13 @@ async function pushHistory(generated: SpeechResult, voiceName: string, sourceTex
     blob: generated.blob,
   }
 
+  if (desktopHistory()) void archiveWork({
+    source: 'voice', key: item.id, createdAt: item.createdAt, prompt: sourceText,
+    model: item.model, title: item.title || voiceName, variant: item.format,
+    duration: item.durationMs / 1000,
+    assets: [{ kind: 'audio', blob: item.blob, ext: item.format }],
+  })
+
   const next = [item, ...history.value]
   next.slice(VOICE_LIBRARY_LIMIT).forEach((dropped) => revokeUrl(dropped.audioUrl))
   history.value = next.slice(0, VOICE_LIBRARY_LIMIT)
@@ -2465,6 +2475,11 @@ async function pushHistory(generated: SpeechResult, voiceName: string, sourceTex
   // 新生成的内容在第 1 页最前面。
   historyPage.value = 1
   return saved
+}
+
+async function openVoiceFolder() {
+  try { await openHistoryFolder({ source: 'voice' }) }
+  catch { await alertDialog({ title: '无法打开目录', message: '请检查本机作品目录是否可访问。' }) }
 }
 
 async function clearHistory() {

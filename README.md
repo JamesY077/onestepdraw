@@ -88,6 +88,10 @@ npm run app:pack        # 打包成 release/mac-arm64/Stepframe.app
 npm run app:dmg         # 打包成 release/Stepframe-<version>-arm64.dmg
 ```
 
+桌面版生成的图片、视频、配音和 3D 素材会自动保存到本机。打开「设置 → 关于与数据 → 生成历史」或工作台各页面的历史入口，可以按媒体类型、日期和提示词查找、离线预览、下载，并一键打开总目录、类型目录、当日目录或单条作品文件夹。作品按 `类型 / 年 / 月 / 日 / 作品` 分层存放（`image`、`video`、`voice`、`model3d`、`agent`），每条记录的 `record.json` 与媒体文件保存在一起，备份时复制整个历史目录即可；旧版扁平目录仍保持可读与可重试归档。
+
+macOS 安装版默认保存到 `~/Library/Application Support/Stepframe/data/history/`。通过 `npm run app` 启动的开发版在其用户数据目录下使用 `data/history-dev/`。安装包只包含应用资源，新安装用户从空作品库开始。
+
 桌面版把同一套本地服务跑在 Electron 主进程里，窗口打开的是 `http://127.0.0.1:<随机端口>`，所以 `/api` 反代、对话、剪辑台和网页版完全一致。区别有三处：
 
 - **素材不再经过浏览器存储**：上传的原文件直接写进 `~/Library/Application Support/Stepframe/data/generated/uploads/`，项目里只记地址，因此没有体积门槛，只受磁盘空间限制（`ONESTEP_UPLOAD_LIMIT_BYTES` 可以按需设上限）。

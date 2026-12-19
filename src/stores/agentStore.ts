@@ -1,3 +1,4 @@
+import { archiveWork, desktopHistory } from '@/features/history/works'
 import { computed, reactive, ref } from 'vue'
 import { defineStore } from 'pinia'
 import {
@@ -1569,7 +1570,7 @@ export const useAgentStore = defineStore('agent', () => {
   }
 
   /** 普通错误最多自动重试 2 次；鉴权失败直接停，避免无意义重复请求。 */
-  async function executeGenerationWithRetry(generation: AgentGeneration) {
+  async function executeGenerationWithRetry(generation: AgentGeneration, conversation: AgentConversation) {
     generation.maxAttempts = AGENT_GENERATION_MAX_ATTEMPTS
     generation.autoRetryCount = 0
     generation.autoRetrying = false
@@ -1594,6 +1595,17 @@ export const useAgentStore = defineStore('agent', () => {
         generation.error = `${generation.error || '生成失败'}；正在自动重试（${attempt + 1}/${AGENT_GENERATION_MAX_ATTEMPTS}）`
         persistNow()
       }
+    }
+    if (generation.status === 'succeeded' && desktopHistory()) {
+      const urls = generation.kind === 'image' ? generation.images || [] : [generation.videoUrl || ''].filter(Boolean)
+      await archiveWork({
+        source: 'agent', key: generation.id, createdAt: generation.createdAt, prompt: generation.prompt,
+        model: generation.model, aspectRatio: generation.aspectRatio, resolution: generation.resolution,
+        variant: generation.kind,
+        duration: generation.duration, projectId: conversation.projectId,
+        project: useEditProjectStore().getProject(conversation.projectId)?.name || conversation.title,
+        assets: urls.map((url) => ({ kind: generation.kind, url, ext: generation.kind === 'image' ? 'png' : 'mp4' })),
+      })
     }
     generation.autoRetrying = false
     if (generation.status === 'failed' && (generation.autoRetryCount || 0) > 0) {
@@ -1801,7 +1813,7 @@ export const useAgentStore = defineStore('agent', () => {
     conversation.updatedAt = Date.now()
     persistNow()
 
-    await executeGenerationWithRetry(generation)
+    await executeGenerationWithRetry(generation, conversation)
     if (!deferProjectAttach) {
       if (generation.intent === 'edit' && generation.targetClipId) {
         if (!generation.intermediate) applyCompletedGeneration(conversation, generation)
@@ -2123,7 +2135,7 @@ export const useAgentStore = defineStore('agent', () => {
         generation.targetClipName = `${shot.id} 分镜参考图`
         generation.intent = 'edit'
       }
-      await executeGenerationWithRetry(generation)
+      await executeGenerationWithRetry(generation, conversation)
       const image = generation.status === 'succeeded' ? generation.images?.[0] : undefined
       shot.referenceStatus = image ? 'ready' : 'failed'
       shot.referenceImage = image
@@ -3211,7 +3223,7 @@ export const useAgentStore = defineStore('agent', () => {
       setMessageGeneration(message, generation)
       conversation.updatedAt = Date.now()
       persistNow()
-      await executeGenerationWithRetry(generation)
+      await executeGenerationWithRetry(generation, conversation)
       attachGenerationToProject(conversation, generation)
     }
 
@@ -4595,6 +4607,12 @@ export const useAgentStore = defineStore('agent', () => {
     const uploaded = await uploadLocalBlob(result.blob, `voiceover-${Date.now()}.mp3`)
     const voiceName = system.find((voice) => voice.voiceId === voiceId)?.name || voiceId
     const durationSeconds = Math.max(0.2, result.durationMs / 1000)
+    if (desktopHistory()) void archiveWork({
+      source: 'agent', key: uploaded.path, createdAt: Date.now(), prompt: text, model: voiceName,
+      variant: 'voice',
+      projectId: conversation.projectId, project: useEditProjectStore().getProject(conversation.projectId)?.name || conversation.title,
+      duration: durationSeconds, assets: [{ kind: 'audio', blob: result.blob, ext: 'mp3' }],
+    })
     // 记在会话上：模型漏传 audio 时，流水线会自动沿用这份最新旁白。
     conversation.voiceover = {
       path: uploaded.path,

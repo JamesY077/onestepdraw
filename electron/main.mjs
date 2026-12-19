@@ -2,12 +2,13 @@
  * Stepframe 桌面版入口。
  *
  * 思路：把现有的本地服务直接跑在主进程里（同一份 server/local/server.mjs），
- * 窗口加载 http://127.0.0.1:<随机端口>。
+ * 窗口加载 http://127.0.0.1:<本地服务端口>。
  * 这样 /api 反代、/local/upload、素材磁盘存储和浏览器版完全一致，
  * 不需要为 App 再写一套协议。
  */
 import { app, BrowserWindow, Menu, dialog, screen, shell, ipcMain } from 'electron'
 import fs from 'node:fs'
+import { createHistory } from '../server/local/workHistory.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -40,6 +41,10 @@ app.setAboutPanelOptions({
 /** 素材落到用户数据目录，不写进 .app 包体（升级不会丢，也不会被签名校验拦下）。 */
 process.env.ONESTEP_DATA_DIR = path.join(app.getPath('userData'), 'data')
 process.env.ONESTEP_UPLOAD_LIMIT_BYTES = process.env.ONESTEP_UPLOAD_LIMIT_BYTES || '0'
+
+const historyDir = path.join(process.env.ONESTEP_DATA_DIR, app.isPackaged ? 'history' : 'history-dev')
+process.env.STEPFRAME_HISTORY_DIR = historyDir
+const history = createHistory(historyDir, () => serverHandle.url)
 
 let mainWindow = null
 let serverHandle = null
@@ -128,7 +133,7 @@ async function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
-      // 只用于系统目录选择面板，不暴露其他 Node 能力。
+      // 通过受限 IPC 访问目录选择与本机作品。
       preload: path.join(__dirname, 'preload.cjs'),
     },
   })
@@ -144,13 +149,13 @@ async function createWindow() {
   mainWindow.once('ready-to-show', () => mainWindow?.show())
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith(serverHandle.url)) return { action: 'allow' }
+    if (URL.parse(url)?.origin === serverHandle.url) return { action: 'allow' }
     openExternal(url)
     return { action: 'deny' }
   })
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (url.startsWith(serverHandle.url)) return
+    if (URL.parse(url)?.origin === serverHandle.url) return
     event.preventDefault()
     openExternal(url)
   })
@@ -202,6 +207,59 @@ async function createWindow() {
 
   await mainWindow.loadURL(serverHandle.url)
 }
+
+function historyHandler(action) {
+  return (event, ...args) => {
+    const frame = event.senderFrame
+    const page = frame && URL.parse(frame.url)
+    if (!mainWindow || event.sender !== mainWindow.webContents || frame !== event.sender.mainFrame ||
+        page?.origin !== serverHandle?.url || !/^\/(chat|edit|settings|image|video|voice|model3d|history|templates|login|skill)(\/|$)/.test(page.pathname)) {
+      throw new Error('仅能从步帧工作台访问本机作品')
+    }
+    return action(...args)
+  }
+}
+
+/** 解析要打开的本机作品目录：总目录、分类目录、日期目录或单条作品目录。 */
+async function resolveHistoryFolder(target) {
+  const root = path.resolve(historyDir)
+  if (!target) return root
+  const request = typeof target === 'string' ? { id: target } : target
+  if (!request || typeof request !== 'object') throw new Error('作品目录无效')
+  if (request.id !== undefined) {
+    const work = (await history.list()).find((item) => item.id === request.id)
+    if (!work?.dir) throw new Error('作品目录不存在')
+    const folder = path.resolve(root, work.dir)
+    if (!folder.startsWith(root + path.sep)) throw new Error('作品目录不存在')
+    return folder
+  }
+  let folder = root
+  if (request.source !== undefined) {
+    if (typeof request.source !== 'string' || !/^(image|video|voice|model3d|agent)$/.test(request.source)) {
+      throw new Error('作品目录无效')
+    }
+    folder = path.join(folder, request.source)
+  }
+  if (request.date !== undefined) {
+    if (!request.source || typeof request.date !== 'string' || !/^\d{4}(?:-\d{2})?(?:-\d{2})?$/.test(request.date)) {
+      throw new Error('作品目录无效')
+    }
+    folder = path.join(folder, ...request.date.split('-'))
+  }
+  if (!folder.startsWith(root)) throw new Error('作品目录无效')
+  await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 })
+  return folder
+}
+
+ipcMain.handle('stepframe:history-save', historyHandler((record) => history.save(record)))
+ipcMain.handle('stepframe:history-list', historyHandler(() => history.list()))
+ipcMain.handle('stepframe:history-folder', historyHandler(async (target) => {
+  await fs.promises.mkdir(historyDir, { recursive: true })
+  const folder = await resolveHistoryFolder(target)
+  const error = await shell.openPath(folder)
+  if (error) throw new Error('无法打开作品文件夹')
+}))
+ipcMain.handle('stepframe:history-root', historyHandler(() => historyDir))
 
 // 工作区目录：交给系统原生面板，取消返回 null。
 ipcMain.handle('stepframe:choose-directory', async (_event, options = {}) => {
@@ -307,7 +365,12 @@ if (!gotLock) {
     if (process.platform !== 'darwin') app.quit()
   })
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
+    if (history.busy) {
+      event.preventDefault()
+      void history.drain().then(() => app.quit())
+      return
+    }
     if (quitting) return
     quitting = true
     void serverHandle?.close?.()

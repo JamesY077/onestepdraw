@@ -4,7 +4,9 @@
  * 桌面 App 里走系统自带的目录面板（Electron 原生 dialog），
  * 浏览器环境下没有这个能力，返回 null 由调用方退回手动输入。
  */
-interface DesktopBridge {
+import type { HistoryBridge } from '@/features/history/works'
+
+interface DesktopBridge extends HistoryBridge {
   chooseDirectory: (options?: { title?: string; defaultPath?: string }) => Promise<string | null>
 }
 

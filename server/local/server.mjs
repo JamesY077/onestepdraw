@@ -809,6 +809,40 @@ const server = http.createServer((req, res) => {
 
   const safePath = path.normalize(pathname).replace(/^(\.\.[/\\])+/, '')
 
+
+  if (pathname.startsWith('/local/history-media/')) {
+    const root = process.env.STEPFRAME_HISTORY_DIR
+    const file = pathname.slice('/local/history-media/'.length)
+    const workId = '\\d{4}-\\d{2}-\\d{2}-[a-f0-9]{24}'
+    // 新目录按「类型/年/月/日/作品」分层；旧版「分组/作品」扁平目录继续可读。
+    const permitted = new RegExp(
+      '^(?:(?:image|video|voice|model3d|agent)/\\d{4}/\\d{2}/\\d{2}/' + workId +
+      '|(?:image|video|voice|model3d|agent|project-[a-f0-9]{24})/' + workId +
+      ')/output-\\d+\\.[a-z0-9]{1,5}$',
+    )
+    if (!root || !permitted.test(file) || req.headers.host !== new URL(currentBaseUrl()).host ||
+        req.headers['sec-fetch-site'] === 'cross-site') {
+      res.writeHead(404)
+      res.end()
+      return
+    }
+    const target = path.join(root, file)
+    let realRoot = ''
+    let realTarget = ''
+    try {
+      realRoot = fs.realpathSync(root)
+      realTarget = fs.realpathSync(target)
+    } catch { /* 文件或根目录不存在时统一按 404 处理。 */ }
+    if (!realRoot || realTarget !== path.join(realRoot, file)) {
+      res.writeHead(404)
+      res.end()
+      return
+    }
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
+    sendFile(res, realTarget)
+    return
+  }
+
   // 本地环境信息：设置页用它展示项目在磁盘上的真实路径。
   if (pathname === '/local/info') {
     const homeDir = os.homedir()
