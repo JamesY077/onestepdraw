@@ -11,4 +11,13 @@ contextBridge.exposeInMainWorld('stepframeDesktop', {
   historyRoot: () => ipcRenderer.invoke('stepframe:history-root'),
   /** 打开系统目录选择面板；取消时返回 null。 */
   chooseDirectory: (options) => ipcRenderer.invoke('stepframe:choose-directory', options || {}),
+  /** 确认安装已经下载并校验过的更新；成功后会退出应用并自动重开新版。 */
+  installUpdate: async () => {
+    try {
+      return await ipcRenderer.invoke('stepframe:update-install')
+    } catch (error) {
+      const message = String(error?.message || error || '安装更新失败')
+      return { ok: false, error: message.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '') }
+    }
+  },
 })

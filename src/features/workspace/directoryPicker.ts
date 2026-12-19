@@ -6,8 +6,15 @@
  */
 import type { HistoryBridge } from '@/features/history/works'
 
+export interface UpdateInstallResult {
+  ok: boolean
+  mode?: string
+  error?: string
+}
+
 interface DesktopBridge extends HistoryBridge {
   chooseDirectory: (options?: { title?: string; defaultPath?: string }) => Promise<string | null>
+  installUpdate?: () => Promise<UpdateInstallResult>
 }
 
 declare global {

@@ -20,6 +20,13 @@ import {
   verifyManifestSignature,
 } from '../server/local/updates.mjs'
 import { UPDATE_PUBLIC_KEY } from '../server/local/updateConfig.mjs'
+import {
+  buildMacInstallScript,
+  buildWindowsInstallerArgs,
+  findMacAppBundle,
+  startUpdateInstall,
+  verifyArtifactDigest,
+} from '../electron/updateInstaller.mjs'
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'))
@@ -115,7 +122,14 @@ const dataDir = path.join(tempRoot, 'data')
 fs.mkdirSync(dataDir, { recursive: true })
 
 const served = new Map()
+const servedFiles = new Map()
 const server = http.createServer((req, res) => {
+  const file = servedFiles.get(req.url || '/')
+  if (file) {
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': file.length })
+    res.end(file)
+    return
+  }
   const payload = served.get(req.url || '/')
   if (!payload) {
     res.writeHead(404)
@@ -127,6 +141,7 @@ const server = http.createServer((req, res) => {
 })
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const feed = `http://127.0.0.1:${server.address().port}/stepframe`
+const fileBase = `http://127.0.0.1:${server.address().port}/files`
 
 function publish(manifest, options = {}) {
   const body = Buffer.from(JSON.stringify(manifest, null, 2))
@@ -152,6 +167,7 @@ const service = createUpdateService({
   publicKey: publicBase64,
   defaultFeed: '',
   intervalMs: 6 * 60 * 60 * 1000,
+  autoDownload: false,
 })
 
 await checkAsync('初始状态：没有配置地址时不发起请求', async () => {
@@ -228,6 +244,7 @@ await checkAsync('系统门槛：低于 minSystemVersion 时标记 blocked', asy
     publicKey: publicBase64,
     defaultFeed: feed,
     intervalMs: 0,
+    autoDownload: false,
   })
   const state = await strict.check({ force: true })
   assert.equal(state.available, true)
@@ -248,6 +265,7 @@ await checkAsync('Windows：按 win32-x64 取安装包，不受 macOS 版本门�
     publicKey: publicBase64,
     defaultFeed: feed,
     intervalMs: 0,
+    autoDownload: false,
   })
   const state = await windows.check({ force: true })
   assert.equal(state.available, true)
@@ -263,6 +281,7 @@ await checkAsync('节流：刚检查过时 shouldCheck 为 false，force 仍可�
     publicKey: publicBase64,
     defaultFeed: feed,
     intervalMs: 60 * 60 * 1000,
+    autoDownload: false,
   })
   await throttled.check({ force: true })
   assert.equal(throttled.state().shouldCheck, false)
@@ -278,6 +297,7 @@ await checkAsync('未内置公钥：默认拒绝未签名清单', async () => {
     defaultFeed: feed,
     intervalMs: 0,
     allowUnsigned: false,
+    autoDownload: false,
   })
   const state = await unsigned.check({ force: true })
   assert.equal(state.ok, false)
@@ -297,11 +317,12 @@ await checkAsync('清单不存在（开发阶段）：按「未发布」处理�
   publish(baseManifest)
 })
 
-await checkAsync('设置变更会清掉旧的检查结果', async () => {
-  service.updateSettings({ feedUrl: feed })
+await checkAsync('设置变更：切换更新源会清掉旧的检查结果', async () => {
+  service.updateSettings({ feedUrl: 'http://127.0.0.1:9/other-feed' })
   const state = service.state()
   assert.equal(state.latest, null)
   assert.equal(state.checkedAt, 0)
+  assert.equal(state.download, null)
 })
 
 await checkAsync('版本与公钥配置：package.json、.env.production、内置公钥一致', async () => {
@@ -413,9 +434,350 @@ await checkAsync('发布脚本：用临时安装包 + 测试密钥生成并签�
   assert.ok(fs.existsSync(path.join(releaseOut, 'README.txt')))
 })
 
-await checkAsync('本地 HTTP 接口：/local/updates 路由、统一储存状态文件、静态隔离与写入来源校验', async () => {
+await checkAsync('自动下载：检查到新版本后下载到本机缓存，校验大小与 SHA-256，完成后生成安装包路径', async () => {
+  const binary = crypto.randomBytes(256 * 1024)
+  servedFiles.set('/files/Stepframe-1.4.0-arm64.dmg', binary)
+  const digest = crypto.createHash('sha256').update(binary).digest('hex')
+  publish({
+    ...baseManifest,
+    downloads: {
+      arm64: {
+        url: `${fileBase}/Stepframe-1.4.0-arm64.dmg`,
+        size: binary.length,
+        sha256: digest,
+      },
+      x64: {
+        url: `${fileBase}/Stepframe-1.4.0-x64.dmg`,
+        size: binary.length,
+        sha256: digest,
+      },
+    },
+  })
+  const downloadDir = path.join(tempRoot, 'download-test')
+  const downloading = createUpdateService({
+    appVersion: '1.0.0',
+    dataDir: downloadDir,
+    arch: 'arm64',
+    packaged: true,
+    systemVersion: '13.6',
+    publicKey: publicBase64,
+    defaultFeed: feed,
+    intervalMs: 0,
+    autoDownload: true,
+  })
+  downloading.updateSettings({ feedUrl: feed })
+  const started = await downloading.check({ force: true })
+  assert.equal(started.available, true)
+  assert.equal(started.download?.status, 'downloading')
+  await downloading.waitForDownload()
+  const ready = downloading.state()
+  assert.equal(ready.download?.status, 'ready')
+  assert.equal(ready.download?.progress, 100)
+  assert.equal(ready.download?.downloadedBytes, binary.length)
+  assert.equal(ready.download?.totalBytes, binary.length)
+  const artifact = downloading.downloadArtifact()
+  assert.equal(artifact.version, '1.4.0')
+  assert.equal(artifact.sha256, digest)
+  assert.equal(fs.statSync(artifact.filePath).size, binary.length)
+  assert.ok(artifact.filePath.startsWith(path.join(downloadDir, 'generated', 'updates', 'downloads', '1.4.0')))
+  assert.deepEqual(fs.readFileSync(artifact.filePath), binary)
+  await verifyArtifactDigest(artifact.filePath, digest)
+  await assert.rejects(() => verifyArtifactDigest(artifact.filePath, '0'.repeat(64)), /SHA-256/)
+
+  // 已下载完成后再次 check 不会重复下载
+  const again = await downloading.check({ force: true })
+  assert.equal(again.download?.status, 'ready')
+
+  // 手动跳过会删掉已下载安装包并取消提示
+  const skipped = downloading.skip('1.4.0')
+  assert.equal(skipped.available, false)
+  assert.equal(skipped.download, null)
+  assert.equal(fs.existsSync(artifact.filePath), false)
+  assert.throws(() => downloading.downloadArtifact(), /还没有下载完成/)
+})
+
+await checkAsync('自动下载：校验值不一致时标记失败，强制重试可恢复；autoDownload=false 时手动下载仍可用', async () => {
+  const binary = crypto.randomBytes(64 * 1024)
+  const digest = crypto.createHash('sha256').update(binary).digest('hex')
+  servedFiles.set('/files/bad.dmg', binary)
+  publish({
+    ...baseManifest,
+    version: '1.6.0',
+    downloads: {
+      arm64: { url: `${fileBase}/bad.dmg`, size: binary.length, sha256: 'f'.repeat(64) },
+      x64: { url: `${fileBase}/bad.dmg`, size: binary.length, sha256: 'f'.repeat(64) },
+    },
+  })
+  const retryDir = path.join(tempRoot, 'download-retry')
+  const retrying = createUpdateService({
+    appVersion: '1.0.0',
+    dataDir: retryDir,
+    arch: 'arm64',
+    packaged: true,
+    systemVersion: '13.6',
+    publicKey: publicBase64,
+    defaultFeed: feed,
+    intervalMs: 0,
+    autoDownload: true,
+  })
+  retrying.updateSettings({ feedUrl: feed })
+  await retrying.check({ force: true })
+  await retrying.waitForDownload()
+  const failed = retrying.state()
+  assert.equal(failed.download?.status, 'error')
+  assert.match(failed.download?.error || '', /校验失败/)
+  assert.equal(fs.existsSync(path.join(retryDir, 'generated', 'updates', 'downloads', '1.6.0', 'bad.dmg')), false)
+  assert.throws(() => retrying.downloadArtifact(), /还没有下载完成/)
+
+  // 清单修正后强制重试
+  publish({
+    ...baseManifest,
+    version: '1.6.0',
+    downloads: {
+      arm64: { url: `${fileBase}/bad.dmg`, size: binary.length, sha256: digest },
+      x64: { url: `${fileBase}/bad.dmg`, size: binary.length, sha256: digest },
+    },
+  })
+  const rechecked = await retrying.check({ force: true })
+  assert.equal(rechecked.download?.status, 'error')
+  const retried = retrying.download({ force: true })
+  assert.equal(retried.download?.status, 'downloading')
+  await retrying.waitForDownload()
+  assert.equal(retrying.state().download?.status, 'ready')
+
+  const manual = createUpdateService({
+    appVersion: '1.0.0',
+    dataDir: path.join(tempRoot, 'download-manual'),
+    arch: 'arm64',
+    packaged: true,
+    systemVersion: '13.6',
+    publicKey: publicBase64,
+    defaultFeed: feed,
+    intervalMs: 0,
+    autoDownload: false,
+  })
+  manual.updateSettings({ feedUrl: feed })
+  const checked = await manual.check({ force: true })
+  assert.equal(checked.available, true)
+  assert.equal(checked.download, null)
+  manual.download()
+  await manual.waitForDownload()
+  assert.equal(manual.state().download?.status, 'ready')
+})
+
+await checkAsync('更新公告：升级后首次启动自动带出当前版本 notes，确认后持久化不再重复展示', async () => {
+  // 旧版本已经检查过 1.4.0（notes 存在状态里），此时升级到 1.4.0 首次启动
+  const upgradeDir = path.join(tempRoot, 'announcement-upgrade')
+  publish({ ...baseManifest, version: '1.4.0', notes: ['新增离线公告', '优化下载'] })
+  const oldVersion = createUpdateService({
+    appVersion: '1.0.0',
+    dataDir: upgradeDir,
+    arch: 'arm64',
+    packaged: true,
+    systemVersion: '13.6',
+    publicKey: publicBase64,
+    defaultFeed: feed,
+    intervalMs: 60 * 60 * 1000,
+    autoDownload: false,
+  })
+  oldVersion.updateSettings({ feedUrl: feed })
+  await oldVersion.check({ force: true })
+
+  const upgraded = createUpdateService({
+    appVersion: '1.4.0',
+    dataDir: upgradeDir,
+    arch: 'arm64',
+    packaged: true,
+    systemVersion: '13.6',
+    publicKey: publicBase64,
+    defaultFeed: feed,
+    intervalMs: 60 * 60 * 1000,
+    autoDownload: false,
+  })
+  const first = upgraded.state()
+  assert.equal(first.available, false)
+  assert.equal(first.announcement?.version, '1.4.0')
+  assert.deepEqual(first.announcement?.notes, ['新增离线公告', '优化下载'])
+  const acked = upgraded.ackAnnouncement('1.4.0')
+  assert.equal(acked.announcement, null)
+  const reopened = createUpdateService({
+    appVersion: '1.4.0',
+    dataDir: upgradeDir,
+    arch: 'arm64',
+    packaged: true,
+    systemVersion: '13.6',
+    publicKey: publicBase64,
+    defaultFeed: feed,
+    intervalMs: 60 * 60 * 1000,
+    autoDownload: false,
+  })
+  assert.equal(reopened.state().announcement, null)
+
+  // 从官网手动安装新版（本机没有旧清单缓存）时，首次启动主动拉清单展示公告
+  const freshDir = path.join(tempRoot, 'announcement-fresh')
+  const fresh = createUpdateService({
+    appVersion: '1.4.0',
+    dataDir: freshDir,
+    arch: 'arm64',
+    packaged: true,
+    systemVersion: '13.6',
+    publicKey: publicBase64,
+    defaultFeed: feed,
+    intervalMs: 60 * 60 * 1000,
+    autoDownload: false,
+  })
+  await fresh.check({ force: true })
+  const freshState = fresh.state()
+  assert.equal(freshState.announcement?.version, '1.4.0')
+  assert.deepEqual(freshState.announcement?.notes, ['新增离线公告', '优化下载'])
+})
+
+await checkAsync('更新公告：手动安装新版（本机缓存还是旧版本清单）时，跳过常规间隔并主动拉取当前版本公告', async () => {
+  const edgeDir = path.join(tempRoot, 'announcement-stale-cache')
+  publish({ ...baseManifest, version: '1.3.0', notes: ['旧版本说明'] })
+  const stale = createUpdateService({
+    appVersion: '1.0.0',
+    dataDir: edgeDir,
+    arch: 'arm64',
+    packaged: true,
+    systemVersion: '13.6',
+    publicKey: publicBase64,
+    defaultFeed: feed,
+    intervalMs: 60 * 60 * 1000,
+    autoDownload: false,
+  })
+  stale.updateSettings({ feedUrl: feed, autoCheck: false })
+  // 模拟本机缓存里只有旧版本清单，且刚检查过（60 秒内）
+  const stateFile = path.join(edgeDir, 'generated', 'updates', 'state.json')
+  const saved = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+  saved.latest = parseManifest(JSON.stringify({ ...baseManifest, version: '1.3.0', notes: ['旧版本说明'] }))
+  saved.lastCheckAt = Date.now()
+  saved.lastAttemptAt = Date.now()
+  fs.writeFileSync(stateFile, JSON.stringify(saved, null, 2))
+
+  publish({ ...baseManifest, version: '1.4.0', notes: ['新版特性一', '新版特性二'] })
+  const upgraded = createUpdateService({
+    appVersion: '1.4.0',
+    dataDir: edgeDir,
+    arch: 'arm64',
+    packaged: true,
+    systemVersion: '13.6',
+    publicKey: publicBase64,
+    defaultFeed: feed,
+    intervalMs: 60 * 60 * 1000,
+    autoDownload: false,
+  })
+  const pending = upgraded.state()
+  assert.equal(pending.announcement, null)
+  assert.equal(pending.available, false)
+  assert.equal(pending.shouldCheck, true, '缓存是旧版本清单时应主动拉当前版本清单')
+  const checked = await upgraded.check()
+  assert.equal(checked.announcement?.version, '1.4.0')
+  assert.deepEqual(checked.announcement?.notes, ['新版特性一', '新版特性二'])
+  const acked = upgraded.ackAnnouncement('1.4.0')
+  assert.equal(acked.announcement, null)
+  assert.equal(acked.shouldCheck, false)
+  // 恢复发布清单，避免影响后续用例
+  publish(baseManifest)
+})
+
+await checkAsync('安装器：平台命令与 macOS 安装脚本可生成且无语法错误，Windows 调用静默升级参数', async () => {
+  assert.equal(findMacAppBundle('/Applications/Stepframe.app/Contents/MacOS/Stepframe'), '/Applications/Stepframe.app')
+  assert.equal(findMacAppBundle('/tmp/not-an-app/binary'), '')
+  assert.deepEqual(buildWindowsInstallerArgs(), ['/S', '--updated', '--force-run'])
+
+  const script = buildMacInstallScript({
+    artifactPath: '/tmp/Stepframe 1.2.1-arm64.dmg',
+    targetAppPath: '/Applications/Stepframe.app',
+    parentPid: 42,
+    logFile: '/tmp/stepframe update.log',
+  })
+  assert.match(script, /hdiutil attach -nobrowse -readonly -noautoopen/)
+  assert.match(script, /ditto "\$SRC"/)
+  assert.match(script, /osascript/)
+  assert.match(script, /update-backup/)
+  assert.match(script, /PARENT_PID=42/)
+  assert.match(script, /\/Applications\/Stepframe\.app/)
+  const scriptPath = path.join(tempRoot, 'install-test.sh')
+  fs.writeFileSync(scriptPath, script)
+  const syntax = spawnSync('bash', ['-n', scriptPath], { encoding: 'utf8' })
+  assert.equal(syntax.status, 0, syntax.stderr)
+
+  const artifactFile = path.join(tempRoot, 'fake-installer.exe')
+  const binary = Buffer.from('fake-installer-bytes')
+  fs.writeFileSync(artifactFile, binary)
+  const digest = crypto.createHash('sha256').update(binary).digest('hex')
+  await verifyArtifactDigest(artifactFile, digest)
+  await assert.rejects(() => verifyArtifactDigest(artifactFile, '1'.repeat(64)), /SHA-256/)
+
+  const calls = []
+  const fakeChild = { pid: 777, unref() { calls.push('unref') } }
+  const spawnImpl = (command, args, options) => {
+    calls.push({ command, args, options })
+    return fakeChild
+  }
+  const winResult = await startUpdateInstall({
+    platform: 'win32',
+    execPath: 'C:\\Users\\me\\AppData\\Local\\Programs\\Stepframe\\Stepframe.exe',
+    artifact: { filePath: artifactFile, version: '1.5.0', sha256: digest },
+    userDataDir: path.join(tempRoot, 'installer-data'),
+    packaged: true,
+    spawnImpl,
+  })
+  assert.equal(winResult.ok, true)
+  assert.equal(winResult.mode, 'windows-nsis')
+  assert.equal(calls[0].command, artifactFile)
+  assert.deepEqual(calls[0].args, ['/S', '--updated', '--force-run'])
+  assert.equal(calls[0].options.detached, true)
+  assert.ok(calls.includes('unref'))
+
+  const macCalls = []
+  const macSpawn = (command, args, options) => {
+    macCalls.push({ command, args, options })
+    return fakeChild
+  }
+  const macResult = await startUpdateInstall({
+    platform: 'darwin',
+    execPath: '/Applications/Stepframe.app/Contents/MacOS/Stepframe',
+    artifact: { filePath: artifactFile, version: '1.5.0', sha256: digest },
+    userDataDir: path.join(tempRoot, 'installer-data'),
+    packaged: true,
+    spawnImpl: macSpawn,
+    preflight: async () => {},
+  })
+  assert.equal(macResult.ok, true)
+  assert.equal(macResult.mode, 'mac-dmg')
+  assert.equal(macResult.target, '/Applications/Stepframe.app')
+  assert.equal(macCalls[0].command, '/bin/bash')
+  assert.ok(fs.existsSync(macResult.scriptPath))
+  assert.match(fs.readFileSync(macResult.scriptPath, 'utf8'), /Stepframe\.app/)
+  await assert.rejects(
+    () => startUpdateInstall({ platform: 'darwin', artifact: { filePath: artifactFile }, packaged: false }),
+    /开发模式/,
+  )
+  await assert.rejects(
+    () => startUpdateInstall({ platform: 'linux', artifact: { filePath: artifactFile }, packaged: true }),
+    /不支持/,
+  )
+})
+
+await checkAsync('本地 HTTP 接口：/local/updates 路由、自动下载、公告确认、统一储存状态文件、静态隔离与写入来源校验', async () => {
   const [major, minor] = pkg.version.split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0)
-  publish({ ...baseManifest, version: `${major}.${minor + 1}.0` })
+  const nextVersion = `${major}.${minor + 1}.0`
+  const binary = crypto.randomBytes(128 * 1024)
+  const digest = crypto.createHash('sha256').update(binary).digest('hex')
+  servedFiles.set('/files/http-update.dmg', binary)
+  servedFiles.set('/files/http-update.exe', binary)
+  publish({
+    ...baseManifest,
+    version: nextVersion,
+    downloads: {
+      arm64: { url: `${fileBase}/http-update.dmg`, size: binary.length, sha256: digest },
+      x64: { url: `${fileBase}/http-update.dmg`, size: binary.length, sha256: digest },
+      'win32-x64': { url: `${fileBase}/http-update.exe`, size: binary.length, sha256: digest },
+      any: { url: `${fileBase}/http-update.dmg`, size: binary.length, sha256: digest },
+    },
+  })
   const appData = path.join(tempRoot, 'app-data')
   const appStorage = path.join(tempRoot, 'app-storage')
   process.env.ONESTEP_DATA_DIR = appData
@@ -454,7 +816,26 @@ await checkAsync('本地 HTTP 接口：/local/updates 路由、统一储存状�
     assert.equal(checked.body.ok, true)
     assert.equal(checked.body.available, true)
     assert.equal(checked.body.notify, true)
-    assert.equal(checked.body.latest.version, `${major}.${minor + 1}.0`)
+    assert.equal(checked.body.latest.version, nextVersion)
+    assert.equal(checked.body.download?.status, 'downloading')
+
+    // 等待后台下载完成并校验落盘
+    let readyState = null
+    for (let i = 0; i < 100; i += 1) {
+      const current = await request('/local/updates/state')
+      if (current.body.download?.status === 'ready') {
+        readyState = current.body
+        break
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.ok(readyState, '自动下载应在本地 HTTP 测试中完成')
+    assert.equal(readyState.download.version, nextVersion)
+    assert.equal(readyState.download.downloadedBytes, binary.length)
+    const artifact = app.updateService.downloadArtifact()
+    assert.equal(artifact.version, nextVersion)
+    assert.equal(artifact.sha256, digest)
+    assert.deepEqual(fs.readFileSync(artifact.filePath), binary)
 
     const stateFile = path.join(appStorage, 'generated', 'updates', 'state.json')
     assert.ok(fs.existsSync(stateFile))
@@ -480,6 +861,34 @@ await checkAsync('本地 HTTP 接口：/local/updates 路由、统一储存状�
     const dismissed = await post('/local/updates/dismiss', { version: checked.body.latest.version })
     assert.equal(dismissed.body.available, true)
     assert.equal(dismissed.body.notify, false)
+
+    // 手动下载接口：恢复跳过后重新下载，完成后保持 ready
+    const manualDownload = await post('/local/updates/download', {})
+    assert.equal(manualDownload.response.status, 200)
+    assert.ok(['downloading', 'ready'].includes(manualDownload.body.download?.status))
+    await app.updateService.waitForDownload()
+    const manualReady = await request('/local/updates/state')
+    assert.equal(manualReady.body.download?.status, 'ready')
+    const manualAgain = await post('/local/updates/download', {})
+    assert.equal(manualAgain.body.download?.status, 'ready')
+
+    // 当前版本清单用于首次启动公告：ack 后持久化不再展示
+    publish({
+      ...baseManifest,
+      version: pkg.version,
+      notes: ['本版本更新公告 A', '本版本更新公告 B'],
+      downloads: {},
+    })
+    const currentChecked = await post('/local/updates/check', { force: true })
+    assert.equal(currentChecked.response.status, 200)
+    assert.equal(currentChecked.body.available, false)
+    assert.equal(currentChecked.body.announcement?.version, pkg.version)
+    assert.deepEqual(currentChecked.body.announcement?.notes, ['本版本更新公告 A', '本版本更新公告 B'])
+    const acked = await post('/local/updates/announcement', { version: pkg.version })
+    assert.equal(acked.response.status, 200)
+    assert.equal(acked.body.announcement, null)
+    const again = await request('/local/updates/state')
+    assert.equal(again.body.announcement, null)
 
     const invalidJson = await fetch(app.url + '/local/updates/settings', {
       method: 'POST',

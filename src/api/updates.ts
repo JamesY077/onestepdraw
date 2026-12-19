@@ -1,8 +1,8 @@
 /**
  * 版本更新（/local/updates）客户端。
  *
- * 只有「检查 + 提示 + 打开下载页」三步：真正下载和安装交给系统浏览器，
- * 所以这里不需要处理进度、签名安装包之类的逻辑。
+ * 检查、下载、校验与公告状态都在本地服务里完成；桌面端确认安装时再通过
+ * preload 暴露的 IPC 交给主进程执行安装并重启。浏览器版没有 IPC 时退回官网下载。
  */
 
 export interface UpdateLatest {
@@ -17,11 +17,29 @@ export interface UpdateLatest {
   downloadSha256: string
 }
 
+export interface UpdateDownload {
+  version: string
+  status: 'downloading' | 'ready' | 'error'
+  /** 0-100；下载中最多 99，完成后 100。 */
+  progress: number
+  downloadedBytes: number
+  totalBytes: number
+  error: string
+  completedAt: number
+}
+
+export interface UpdateAnnouncement {
+  version: string
+  publishedAt: string
+  notes: string[]
+}
+
 export interface UpdateState {
   ok: boolean
   /** 当前运行的版本。 */
   current: string
   arch: string
+  platform: string
   packaged: boolean
   systemVersion: string
   feedConfigured: boolean
@@ -41,6 +59,9 @@ export interface UpdateState {
   error: string
   shouldCheck: boolean
   latest: UpdateLatest | null
+  download: UpdateDownload | null
+  /** 当前版本首次启动时待展示的更新公告。 */
+  announcement: UpdateAnnouncement | null
   code?: string
 }
 
@@ -82,4 +103,13 @@ export function unskipUpdateVersion(version: string): Promise<UpdateState> {
 
 export function dismissUpdate(version: string): Promise<UpdateState> {
   return request<UpdateState>('/local/updates/dismiss', { version })
+}
+
+/** force=true 用于下载失败后重试；普通下载只是确保后台下载已经启动。 */
+export function downloadUpdate(force = false): Promise<UpdateState> {
+  return request<UpdateState>('/local/updates/download', { force })
+}
+
+export function ackUpdateAnnouncement(version: string): Promise<UpdateState> {
+  return request<UpdateState>('/local/updates/announcement', { version })
 }

@@ -9,6 +9,7 @@
 import { app, BrowserWindow, Menu, dialog, screen, shell, ipcMain } from 'electron'
 import fs from 'node:fs'
 import { createHistory } from '../server/local/workHistory.mjs'
+import { verifyArtifactDigest, startUpdateInstall } from './updateInstaller.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -50,6 +51,7 @@ const history = createHistory(historyDir, () => serverHandle.url)
 let mainWindow = null
 let serverHandle = null
 let quitting = false
+let updateInstalling = false
 
 /**
  * 固定端口。
@@ -261,6 +263,34 @@ ipcMain.handle('stepframe:history-folder', historyHandler(async (target) => {
   if (error) throw new Error('无法打开作品文件夹')
 }))
 ipcMain.handle('stepframe:history-root', historyHandler(() => historyDir))
+
+// 应用内更新安装：只接受来自工作台页面的请求，安装包必须已通过清单签名与 SHA-256 校验。
+ipcMain.handle('stepframe:update-install', async (event) => {
+  const frame = event.senderFrame
+  const page = frame && URL.parse(frame.url)
+  if (!mainWindow || event.sender !== mainWindow.webContents || frame !== event.sender.mainFrame ||
+      page?.origin !== serverHandle?.url) {
+    throw new Error('仅能从步帧工作台安装更新')
+  }
+  if (!serverHandle?.updateService) throw new Error('更新服务尚未就绪')
+  if (updateInstalling) return { ok: true, mode: 'already-started' }
+  const artifact = serverHandle.updateService.downloadArtifact()
+  await verifyArtifactDigest(artifact.filePath, artifact.sha256)
+  const result = await startUpdateInstall({
+    platform: process.platform,
+    execPath: process.execPath,
+    artifact,
+    version: artifact.version,
+    userDataDir: app.getPath('userData'),
+    packaged: app.isPackaged,
+  })
+  if (result?.ok) {
+    updateInstalling = true
+    // 先让 IPC 返回给界面显示「正在安装」，再退出当前进程交给辅助安装流程。
+    setTimeout(() => app.quit(), 450)
+  }
+  return result
+})
 
 // 工作区目录：交给系统原生面板，取消返回 null。
 ipcMain.handle('stepframe:choose-directory', async (_event, options = {}) => {

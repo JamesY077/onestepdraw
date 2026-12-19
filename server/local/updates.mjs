@@ -1,9 +1,9 @@
 /**
  * 版本更新检查（/local/updates）。
  *
- * 只做「检查 → 提示 → 打开下载页」，不在应用内替换安装包：
- * 用户点「去下载」时交给系统浏览器，安装仍是拖进「应用程序」这一套，
- * 和现在的分发方式一致，也不需要 Developer ID 才能生效。
+ * 流程：检查清单 → 自动下载当前架构安装包（校验大小与 SHA-256）→
+ * 下载完成后提示「有新版本更新，是否安装」→ 用户确认后由桌面端拉起安装程序。
+ * 安装包只从清单里的下载地址获取，落盘前必须通过签名清单里的校验值校验。
  *
  * 清单放在自有静态托管上，文件名由通道决定（latest.json / beta.json），
  * 旁边放同名 `.sig`（ed25519 签名，base64）。公钥内置在 App 里，
@@ -29,6 +29,8 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { Readable, Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 
 import {
   DEFAULT_UPDATE_FEED,
@@ -188,19 +190,23 @@ export function createUpdateService({
   allowUnsigned = process.env.ONESTEP_UPDATE_ALLOW_UNSIGNED === '1',
   intervalMs = UPDATE_CHECK_INTERVAL_MS,
   fetchImpl = (...args) => fetch(...args),
+  autoDownload = true,
   now = () => Date.now(),
 } = {}) {
   if (!appVersion) throw new Error('createUpdateService 需要 appVersion')
   const stateFile = path.join(dataDir, 'generated', 'updates', 'state.json')
+  const downloadRoot = path.join(dataDir, 'generated', 'updates', 'downloads')
 
   const emptyState = () => ({
     settings: { feedUrl: '', channel: 'stable', autoCheck: true },
     skipped: [],
     dismissedVersion: '',
+    announcedVersion: '',
     lastAttemptAt: 0,
     lastCheckAt: 0,
     lastError: '',
     latest: null,
+    download: null,
   })
 
   function readState() {
@@ -220,10 +226,29 @@ export function createUpdateService({
       state.skipped = saved.skipped.filter((item) => typeof item === 'string').slice(0, 50)
     }
     if (typeof saved.dismissedVersion === 'string') state.dismissedVersion = saved.dismissedVersion
+    if (typeof saved.announcedVersion === 'string') state.announcedVersion = saved.announcedVersion
     state.lastAttemptAt = Number(saved.lastAttemptAt) || 0
     state.lastCheckAt = Number(saved.lastCheckAt) || 0
     state.lastError = typeof saved.lastError === 'string' ? saved.lastError : ''
     state.latest = saved.latest && typeof saved.latest === 'object' ? saved.latest : null
+    if (saved.download && typeof saved.download === 'object') {
+      const item = saved.download
+      const version = String(item.version || '').trim()
+      const fileName = String(item.fileName || '').trim()
+      const status = item.status === 'ready' || item.status === 'error' ? item.status : ''
+      const safeName = /^[A-Za-z0-9._-]+$/.test(fileName) && !fileName.startsWith('.')
+      if (version && status && (status === 'error' || (fileName && safeName))) {
+        state.download = {
+          version,
+          status,
+          fileName,
+          size: Number(item.size) || 0,
+          sha256: String(item.sha256 || '').trim().toLowerCase(),
+          completedAt: Number(item.completedAt) || 0,
+          error: typeof item.error === 'string' ? item.error : '',
+        }
+      }
+    }
     return state
   }
 
@@ -244,6 +269,32 @@ export function createUpdateService({
     return entry ? { ...entry } : null
   }
 
+  function availableFor(latest, state) {
+    return !!latest && compareVersions(latest.version, appVersion) > 0 &&
+      !state.skipped.includes(latest.version)
+  }
+
+  function blockedFor(latest) {
+    // minSystemVersion 目前只约束 macOS；Windows 的具体系统要求写进清单备注即可。
+    return !!(platform === 'darwin' && latest && latest.minSystemVersion &&
+      compareVersions(systemVersion, latest.minSystemVersion) < 0)
+  }
+
+  let activeDownload = null
+  let downloadTask = null
+
+  /**
+   * 是否需要在常规检查间隔之外主动拉一次清单来展示更新公告：
+   * 当前版本还没公告过，且本机缓存里没有当前版本的清单（没缓存，或缓存的还是更旧的版本）。
+   * 若缓存里已有更新版本（正在等待升级），不需要提前拉；若缓存正是当前版本，直接就能展示公告。
+   */
+  function needsAnnouncementFetch(state) {
+    if (state.announcedVersion === appVersion) return false
+    const latest = state.latest
+    if (latest && compareVersions(latest.version, appVersion) >= 0) return false
+    return true
+  }
+
   function view(state) {
     let feedUrl = ''
     let feedError = ''
@@ -253,18 +304,74 @@ export function createUpdateService({
       feedError = error.message
     }
     const latest = state.latest
-    const available = !!latest && compareVersions(latest.version, appVersion) > 0 &&
-      !state.skipped.includes(latest.version)
-    // minSystemVersion 目前只约束 macOS；Windows 的具体系统要求写进清单备注即可。
-    const blocked = !!(platform === 'darwin' && latest && latest.minSystemVersion &&
-      compareVersions(systemVersion, latest.minSystemVersion) < 0)
-    const download = latest ? resolveDownload(latest) : null
+    const available = availableFor(latest, state)
+    const blocked = blockedFor(latest)
+    const downloadEntry = latest ? resolveDownload(latest) : null
     const since = state.lastCheckAt || 0
     const sinceAttempt = state.lastAttemptAt || 0
     // 成功过就按常规间隔；失败后 15 分钟内不再打扰。
     const gap = now() - (state.lastError ? sinceAttempt : since)
     const wait = state.lastError ? ERROR_RETRY_MS : intervalMs
-    const shouldCheck = state.settings.autoCheck && !!feedUrl && gap > wait
+    // 刚升级到新版本但还没展示过更新公告时，即使没到常规检查间隔或关了自动检查也要拉一次清单拿公告内容。
+    const shouldCheck = !!feedUrl && ((state.settings.autoCheck && gap > wait) || needsAnnouncementFetch(state))
+
+    let downloadState = null
+    const newerThanCurrent = !!latest && compareVersions(latest.version, appVersion) > 0
+    if (latest && newerThanCurrent && activeDownload && activeDownload.version === latest.version) {
+      const total = activeDownload.totalBytes || 0
+      downloadState = {
+        version: latest.version,
+        status: 'downloading',
+        progress: total > 0
+          ? Math.min(99, Math.floor((activeDownload.downloadedBytes / total) * 100))
+          : 0,
+        downloadedBytes: activeDownload.downloadedBytes || 0,
+        totalBytes: total,
+        error: '',
+        completedAt: 0,
+      }
+    } else if (latest && newerThanCurrent && state.download && state.download.version === latest.version) {
+      const saved = state.download
+      if (saved.status === 'ready') {
+        const filePath = path.join(downloadRoot, saved.version, saved.fileName)
+        try {
+          const stat = fs.statSync(filePath)
+          if (stat.isFile() && (!saved.size || stat.size === saved.size)) {
+            downloadState = {
+              version: saved.version,
+              status: 'ready',
+              progress: 100,
+              downloadedBytes: stat.size,
+              totalBytes: stat.size,
+              error: '',
+              completedAt: saved.completedAt,
+            }
+          }
+        } catch {
+          // 文件已不在磁盘上：不展示 ready，下次检查会重新下载。
+        }
+      } else if (saved.status === 'error') {
+        const total = Number(downloadEntry?.size) || saved.size || 0
+        downloadState = {
+          version: saved.version,
+          status: 'error',
+          progress: 0,
+          downloadedBytes: 0,
+          totalBytes: total,
+          error: saved.error || '下载失败',
+          completedAt: 0,
+        }
+      }
+    }
+
+    const announcement = latest && latest.version === appVersion && latest.notes.length &&
+      state.announcedVersion !== latest.version
+      ? {
+          version: latest.version,
+          publishedAt: latest.publishedAt,
+          notes: [...latest.notes],
+        }
+      : null
 
     return {
       ok: true,
@@ -296,12 +403,209 @@ export function createUpdateService({
             minSystemVersion: latest.minSystemVersion,
             notes: latest.notes,
             pageUrl: latest.pageUrl,
-            downloadUrl: download?.url || '',
-            downloadSize: download?.size || 0,
-            downloadSha256: download?.sha256 || '',
+            downloadUrl: downloadEntry?.url || '',
+            downloadSize: downloadEntry?.size || 0,
+            downloadSha256: downloadEntry?.sha256 || '',
           }
         : null,
+      download: downloadState,
+      announcement,
     }
+  }
+
+  function safeDownloadName(entry, manifest) {
+    let name = ''
+    try {
+      name = decodeURIComponent(path.basename(new URL(entry.url).pathname))
+    } catch {
+      name = ''
+    }
+    name = name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '')
+    if (!name) {
+      const extension = platform === 'win32' ? 'exe' : 'dmg'
+      const targetArch = platform === 'win32' ? 'x64' : arch
+      name = `Stepframe-${manifest.version}-${targetArch}.${extension}`
+    }
+    return name
+  }
+
+  function pruneOldDownloads(keepVersion) {
+    try {
+      for (const entry of fs.readdirSync(downloadRoot, { withFileTypes: true })) {
+        if (entry.name === keepVersion) continue
+        fs.rmSync(path.join(downloadRoot, entry.name), { recursive: true, force: true })
+      }
+    } catch {
+      // 目录还不存在或清理失败都不影响当前下载。
+    }
+  }
+
+  function clearDownloads() {
+    try {
+      for (const entry of fs.readdirSync(downloadRoot, { withFileTypes: true })) {
+        fs.rmSync(path.join(downloadRoot, entry.name), { recursive: true, force: true })
+      }
+    } catch {
+      // 目录还不存在或清理失败都不影响检查更新。
+    }
+  }
+
+  function hasReadyFile(record) {
+    if (!record || record.status !== 'ready') return false
+    try {
+      const filePath = path.join(downloadRoot, record.version, record.fileName)
+      const stat = fs.statSync(filePath)
+      return stat.isFile() && (!record.size || stat.size === record.size)
+    } catch {
+      return false
+    }
+  }
+
+  function canStartDownload(state) {
+    const latest = state.latest
+    if (!latest || !availableFor(latest, state) || blockedFor(latest)) return false
+    const entry = resolveDownload(latest)
+    if (!entry?.sha256 || !entry?.size) return false
+    if (activeDownload?.version === latest.version) return false
+    if (hasReadyFile(state.download) && state.download.version === latest.version) return false
+    if (state.download?.version === latest.version && state.download.status === 'error') return false
+    return true
+  }
+
+  function shouldAutoDownload(state) {
+    return autoDownload && canStartDownload(state)
+  }
+
+  function startDownload(manifest, { retry = false } = {}) {
+    const latest = manifest || readState().latest
+    if (!latest) return null
+    if (compareVersions(latest.version, appVersion) <= 0) return null
+    const entry = resolveDownload(latest)
+    if (!entry) throw new Error('更新清单里没有适合这台电脑的安装包。')
+    if (!entry.sha256 || !/^[a-f0-9]{64}$/i.test(entry.sha256)) {
+      throw new Error('更新清单缺少有效的安装包校验值，已停止下载。')
+    }
+    if (!entry.size) throw new Error('更新清单缺少安装包大小，已停止下载。')
+    if (activeDownload?.version === latest.version) return activeDownload
+    if (activeDownload) {
+      activeDownload.controller.abort()
+      activeDownload = null
+    }
+    if (!retry) {
+      const current = readState()
+      if (current.download?.version === latest.version && hasReadyFile(current.download)) return null
+      if (current.download?.version === latest.version && current.download.status === 'error') return null
+    }
+    pruneOldDownloads(latest.version)
+    const dir = path.join(downloadRoot, latest.version)
+    fs.mkdirSync(dir, { recursive: true })
+    const fileName = safeDownloadName(entry, latest)
+    const targetPath = path.join(dir, fileName)
+    const tempPath = `${targetPath}.part`
+    try { fs.rmSync(tempPath, { force: true }) } catch { /* 忽略清理失败 */ }
+
+    const controller = new AbortController()
+    const task = {
+      version: latest.version,
+      fileName,
+      targetPath,
+      tempPath,
+      url: entry.url,
+      expectedSize: Number(entry.size) || 0,
+      expectedSha256: entry.sha256.toLowerCase(),
+      totalBytes: Number(entry.size) || 0,
+      downloadedBytes: 0,
+      controller,
+    }
+    activeDownload = task
+
+    const savedBefore = readState()
+    if (savedBefore.download?.version === latest.version) {
+      savedBefore.download = null
+      writeState(savedBefore)
+    }
+
+    const promise = (async () => {
+      try {
+        const response = await fetchImpl(entry.url, {
+          redirect: 'follow',
+          signal: controller.signal,
+          headers: { Accept: 'application/octet-stream, */*' },
+        })
+        if (!response.ok) {
+          const error = new Error(`下载安装包失败（HTTP ${response.status}）`)
+          error.status = response.status
+          throw error
+        }
+        if (!response.body) throw new Error('下载安装包失败：没有响应内容。')
+        const headerLength = Number(response.headers?.get?.('content-length')) || 0
+        if (!task.totalBytes) task.totalBytes = headerLength
+        const hash = crypto.createHash('sha256')
+        const meter = new Transform({
+          transform(chunk, _encoding, callback) {
+            if (controller.signal.aborted) {
+              callback(new Error('已取消下载'))
+              return
+            }
+            const buffer = Buffer.from(chunk)
+            task.downloadedBytes += buffer.length
+            if (task.expectedSize && task.downloadedBytes > task.expectedSize) {
+              callback(new Error('安装包大小与清单不一致。'))
+              return
+            }
+            hash.update(buffer)
+            callback(null, buffer)
+          },
+        })
+        await pipeline(Readable.fromWeb(response.body), meter, fs.createWriteStream(tempPath))
+        if (controller.signal.aborted) throw new Error('已取消下载')
+        const digest = hash.digest('hex')
+        if (task.expectedSize && task.downloadedBytes !== task.expectedSize) {
+          throw new Error(`安装包大小与清单不一致（期望 ${task.expectedSize}，实际 ${task.downloadedBytes}）。`)
+        }
+        if (digest !== task.expectedSha256) {
+          throw new Error('安装包校验失败（SHA-256 不一致），请重试。')
+        }
+        try { fs.rmSync(targetPath, { force: true }) } catch { /* 忽略清理失败 */ }
+        await fs.promises.rename(tempPath, targetPath)
+        const current = readState()
+        if (current.latest?.version === latest.version && !current.skipped.includes(latest.version)) {
+          current.download = {
+            version: latest.version,
+            status: 'ready',
+            fileName,
+            size: task.downloadedBytes,
+            sha256: digest,
+            completedAt: now(),
+            error: '',
+          }
+          writeState(current)
+        }
+        if (activeDownload === task) activeDownload = null
+      } catch (error) {
+        try { fs.rmSync(tempPath, { force: true }) } catch { /* 忽略清理失败 */ }
+        if (activeDownload === task) activeDownload = null
+        if (!controller.signal.aborted) {
+          const current = readState()
+          if (current.latest?.version === latest.version && !current.skipped.includes(latest.version)) {
+            current.download = {
+              version: latest.version,
+              status: 'error',
+              fileName,
+              size: task.expectedSize,
+              sha256: task.expectedSha256,
+              completedAt: 0,
+              error: String(error?.message || error || '下载失败'),
+            }
+            writeState(current)
+          }
+        }
+      } finally {
+        if (downloadTask === promise) downloadTask = null
+      }
+    })()
+    downloadTask = promise
+    return task
   }
 
   async function fetchText(url) {
@@ -344,7 +648,7 @@ export function createUpdateService({
           error: '还没有配置更新地址。发布前把地址填进设置里的「更新地址」即可。',
         }
       }
-      if (!force && state.lastAttemptAt && now() - state.lastAttemptAt < 60_000) {
+      if (!force && state.lastAttemptAt && now() - state.lastAttemptAt < 60_000 && !needsAnnouncementFetch(state)) {
         return view(state)
       }
 
@@ -402,7 +706,29 @@ export function createUpdateService({
         if (state.dismissedVersion && state.dismissedVersion !== manifest.version) {
           state.dismissedVersion = ''
         }
+        // 已经升级到清单里的版本：旧安装包缓存不再需要，顺手清掉释放空间。
+        if (compareVersions(manifest.version, appVersion) <= 0) {
+          cancelActiveDownload()
+          state.download = null
+          clearDownloads()
+        }
         writeState(state)
+        if (shouldAutoDownload(state)) {
+          try {
+            startDownload(manifest)
+          } catch (error) {
+            state.download = {
+              version: manifest.version,
+              status: 'error',
+              fileName: '',
+              size: resolveDownload(manifest)?.size || 0,
+              sha256: resolveDownload(manifest)?.sha256 || '',
+              completedAt: 0,
+              error: String(error?.message || error || '下载失败'),
+            }
+            writeState(state)
+          }
+        }
         return view(state)
       } catch (error) {
         // 目录里还没有清单（开发阶段很常见）：不当成故障，安静地等一下次。
@@ -425,20 +751,34 @@ export function createUpdateService({
     return inFlight
   }
 
+  function cancelActiveDownload(version = '') {
+    if (!activeDownload) return
+    if (version && activeDownload.version !== version) return
+    activeDownload.controller.abort()
+    activeDownload = null
+  }
+
   function updateSettings(payload = {}) {
     const state = readState()
+    const prevFeed = state.settings.feedUrl
+    const prevChannel = state.settings.channel
     if (typeof payload.feedUrl === 'string') {
       const value = payload.feedUrl.trim()
       state.settings.feedUrl = value ? normalizeFeed(value) : ''
     }
     if (UPDATE_CHANNELS[payload.channel]) state.settings.channel = payload.channel
     if (typeof payload.autoCheck === 'boolean') state.settings.autoCheck = payload.autoCheck
-    // 地址或通道变了，旧的检查结果不再可信。
-    state.latest = null
-    state.lastError = ''
-    state.lastCheckAt = 0
-    state.lastAttemptAt = 0
-    state.dismissedVersion = ''
+    const sourceChanged = state.settings.feedUrl !== prevFeed || state.settings.channel !== prevChannel
+    if (sourceChanged) {
+      // 地址或通道变了，旧的检查结果与下载都不再可信。
+      cancelActiveDownload()
+      state.latest = null
+      state.lastError = ''
+      state.lastCheckAt = 0
+      state.lastAttemptAt = 0
+      state.dismissedVersion = ''
+      state.download = null
+    }
     writeState(state)
     return view(state)
   }
@@ -448,6 +788,9 @@ export function createUpdateService({
     const value = String(version || '').trim()
     if (value && !state.skipped.includes(value)) {
       state.skipped = [...state.skipped, value].slice(-50)
+      if (state.download?.version === value) state.download = null
+      cancelActiveDownload(value)
+      try { fs.rmSync(path.join(downloadRoot, value), { recursive: true, force: true }) } catch { /* 忽略清理失败 */ }
       writeState(state)
     }
     return view(state)
@@ -469,6 +812,96 @@ export function createUpdateService({
     return view(state)
   }
 
+  function ackAnnouncement(version) {
+    const state = readState()
+    const value = String(version || '').trim()
+    if (value && (value === appVersion || state.latest?.version === value)) {
+      state.announcedVersion = value
+      writeState(state)
+    }
+    return view(state)
+  }
+
+  function download({ force = false } = {}) {
+    const state = readState()
+    const latest = state.latest
+    if (!latest) {
+      return { ...view(state), ok: false, error: '还没有可用的更新清单。', code: 'no-manifest' }
+    }
+    if (compareVersions(latest.version, appVersion) <= 0) {
+      return { ...view(state), ok: false, error: '当前已经是最新版本。', code: 'not-available' }
+    }
+    if (state.skipped.includes(latest.version)) {
+      return { ...view(state), ok: false, error: '这个版本已被跳过。', code: 'skipped' }
+    }
+    if (blockedFor(latest)) {
+      return { ...view(state), ok: false, error: '当前系统版本不满足更新要求。', code: 'blocked' }
+    }
+    try {
+      if (force) {
+        const alreadyReady = hasReadyFile(state.download) && state.download.version === latest.version
+        if (!alreadyReady && activeDownload?.version !== latest.version) {
+          startDownload(latest, { retry: true })
+        }
+      } else if (canStartDownload(state)) {
+        // 手动点「下载更新」不受 autoDownload 开关限制。
+        startDownload(latest)
+      }
+    } catch (error) {
+      const message = String(error?.message || error || '下载失败')
+      const current = readState()
+      current.download = {
+        version: latest.version,
+        status: 'error',
+        fileName: '',
+        size: resolveDownload(latest)?.size || 0,
+        sha256: resolveDownload(latest)?.sha256 || '',
+        completedAt: 0,
+        error: message,
+      }
+      writeState(current)
+      return { ...view(current), ok: false, error: message, code: 'download-failed' }
+    }
+    return view(readState())
+  }
+
+  /** 返回已校验、可交给桌面端安装的安装包；只允许当前清单版本。 */
+  function downloadArtifact() {
+    const state = readState()
+    const latest = state.latest
+    const saved = state.download
+    if (!latest || !saved || saved.status !== 'ready' || saved.version !== latest.version) {
+      throw new Error('更新安装包还没有下载完成。')
+    }
+    if (compareVersions(latest.version, appVersion) <= 0) {
+      throw new Error('当前已经是最新版本。')
+    }
+    if (state.skipped.includes(latest.version)) {
+      throw new Error('这个版本已被跳过。')
+    }
+    const entry = resolveDownload(latest)
+    if (!entry) throw new Error('更新清单里没有适合这台电脑的安装包。')
+    if (!saved.fileName || !hasReadyFile(saved)) {
+      throw new Error('更新安装包不存在或已损坏，请重新下载。')
+    }
+    const dir = path.resolve(downloadRoot, latest.version)
+    const filePath = path.resolve(dir, saved.fileName)
+    if (!filePath.startsWith(dir + path.sep)) throw new Error('更新安装包路径不合法。')
+    if (entry.size && fs.statSync(filePath).size !== entry.size) {
+      throw new Error('更新安装包大小与清单不一致，请重新下载。')
+    }
+    if (entry.sha256 && saved.sha256 !== entry.sha256) {
+      throw new Error('更新安装包校验信息与清单不一致，请重新下载。')
+    }
+    return {
+      version: latest.version,
+      filePath,
+      fileName: saved.fileName,
+      size: entry.size || saved.size,
+      sha256: entry.sha256 || saved.sha256,
+    }
+  }
+
   return {
     state: () => view(readState()),
     check,
@@ -476,6 +909,10 @@ export function createUpdateService({
     skip,
     unskip,
     dismiss,
+    ackAnnouncement,
+    download,
+    downloadArtifact,
+    waitForDownload: () => downloadTask || Promise.resolve(),
     systemVersion,
   }
 }

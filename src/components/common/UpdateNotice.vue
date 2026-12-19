@@ -1,13 +1,16 @@
 <template>
   <!-- 右下角浮层：有新版本时出现，不打断当前操作 -->
   <transition name="sf-update-pop">
-    <aside v-if="store.canNotify && !store.promptOpen" class="update-pop" aria-live="polite">
-      <span class="update-pop__dot" aria-hidden="true" />
+    <aside v-if="store.canNotify && !store.promptOpen && !store.installPromptOpen && !store.announcementOpen" class="update-pop" aria-live="polite">
+      <span class="update-pop__dot" :class="{ busy: downloadStatus === 'downloading' }" aria-hidden="true" />
       <div class="update-pop__copy">
-        <strong>新版本 v{{ store.latest?.version }} 已发布</strong>
-        <small>{{ summary }}</small>
+        <strong>{{ popTitle }}</strong>
+        <small>{{ popSummary }}</small>
+        <span v-if="downloadStatus === 'downloading'" class="update-progress update-progress--mini" aria-hidden="true">
+          <span :style="{ width: `${downloadProgress}%` }" />
+        </span>
       </div>
-      <button class="update-btn tiny solid" type="button" @click="store.promptOpen = true">查看</button>
+      <button class="update-btn tiny solid" type="button" @click="openFromPop">{{ popAction }}</button>
       <button class="update-pop__close" type="button" aria-label="稍后再说" @click="store.dismiss()">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
           <path d="m5.5 5.5 9 9m0-9-9 9" />
@@ -16,8 +19,8 @@
     </aside>
   </transition>
 
-  <!-- 更新说明弹窗 -->
-  <div v-if="store.promptOpen && store.latest" class="update-overlay" @click.self="close">
+  <!-- 更新详情 / 下载进度弹窗 -->
+  <div v-if="store.promptOpen && store.latest" class="update-overlay" @click.self="closeDetails">
     <div class="update-dialog" role="dialog" aria-modal="true" aria-labelledby="update-title">
       <header class="update-dialog__head">
         <span class="update-dialog__badge">新版本</span>
@@ -29,8 +32,20 @@
         </p>
       </header>
 
-      <ul v-if="store.latest.notes.length" class="update-notes">
-        <li v-for="(note, index) in store.latest.notes" :key="index">{{ note }}</li>
+      <div v-if="downloadStatus" class="update-download">
+        <div class="update-download__row">
+          <span>{{ downloadLabel }}</span>
+          <span v-if="downloadStatus === 'downloading'">{{ downloadProgress }}%</span>
+        </div>
+        <span v-if="downloadStatus === 'downloading'" class="update-progress" aria-hidden="true">
+          <span :style="{ width: `${downloadProgress}%` }" />
+        </span>
+        <p v-if="downloadStatus === 'error'" class="update-download__error">{{ store.download?.error || '下载失败' }}</p>
+      </div>
+
+      <p class="update-dialog__section">本次更新内容</p>
+      <ul v-if="notes.length" class="update-notes">
+        <li v-for="(note, index) in notes" :key="index">{{ note }}</li>
       </ul>
       <p v-else class="update-dialog__empty">这个版本主要是稳定性与细节改进。</p>
 
@@ -38,18 +53,78 @@
         该版本需要 macOS {{ store.latest.minSystemVersion }} 或更高；这台电脑是 macOS
         {{ store.state?.systemVersion }}，暂时无法安装。
       </p>
+      <p v-if="store.installError" class="notice error">{{ store.installError }}</p>
 
       <footer class="update-dialog__actions">
-        <button class="update-btn ghost" type="button" @click="store.skip()">跳过此版本</button>
-        <button class="update-btn ghost" type="button" @click="store.dismiss()">稍后</button>
+        <button v-if="store.available" class="update-btn ghost" type="button" @click="store.skip()">跳过此版本</button>
+        <button v-if="store.available" class="update-btn ghost" type="button" @click="store.dismiss()">稍后</button>
+        <button class="update-btn ghost" type="button" @click="closeDetails">关闭</button>
         <button
+          v-if="store.available"
           class="update-btn solid"
           type="button"
-          :disabled="!canDownload"
-          :title="canDownload ? '' : '当前系统版本不满足要求'"
-          @click="download"
+          :disabled="primaryDisabled"
+          :title="primaryTitle"
+          @click="primaryAction"
         >
-          去下载
+          {{ primaryLabel }}
+        </button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- 下载完成后的安装确认：先展示更新内容，再由用户决定是否安装 -->
+  <div v-if="showInstallPrompt" class="update-overlay" role="presentation">
+    <div class="update-dialog" role="dialog" aria-modal="true" aria-labelledby="update-install-title">
+      <header class="update-dialog__head">
+        <span class="update-dialog__badge">安装更新</span>
+        <h2 id="update-install-title">有新版本更新，是否安装？</h2>
+        <p>
+          步帧 v{{ store.latest?.version }} 安装包已下载并校验完成
+          <template v-if="sizeText"> · {{ sizeText }}</template>
+        </p>
+      </header>
+
+      <p class="update-dialog__section">v{{ store.latest?.version }} 更新公告</p>
+      <ul v-if="notes.length" class="update-notes">
+        <li v-for="(note, index) in notes" :key="index">{{ note }}</li>
+      </ul>
+      <p v-else class="update-dialog__empty">这个版本主要是稳定性与细节改进。</p>
+
+      <p v-if="store.installError" class="notice error">{{ store.installError }}</p>
+
+      <footer class="update-dialog__actions">
+        <button class="update-btn ghost" type="button" :disabled="store.installing" @click="store.laterInstall()">
+          稍后
+        </button>
+        <button class="update-btn solid" type="button" :disabled="store.installing" @click="store.install()">
+          {{ store.installing ? '正在安装并重启…' : '立即安装' }}
+        </button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- 安装新版后首次启动的更新公告 -->
+  <div v-if="showAnnouncement" class="update-overlay" role="presentation">
+    <div class="update-dialog" role="dialog" aria-modal="true" aria-labelledby="update-announcement-title">
+      <header class="update-dialog__head">
+        <span class="update-dialog__badge">更新公告</span>
+        <h2 id="update-announcement-title">步帧 v{{ store.announcement?.version }} 已更新</h2>
+        <p>
+          感谢更新
+          <template v-if="announcementDate"> · {{ announcementDate }}</template>
+        </p>
+      </header>
+
+      <p class="update-dialog__section">这个版本带来的变化</p>
+      <ul v-if="announcementNotes.length" class="update-notes">
+        <li v-for="(note, index) in announcementNotes" :key="index">{{ note }}</li>
+      </ul>
+      <p v-else class="update-dialog__empty">这个版本主要是稳定性与细节改进。</p>
+
+      <footer class="update-dialog__actions">
+        <button class="update-btn solid" type="button" @click="store.acknowledgeAnnouncement()">
+          知道了
         </button>
       </footer>
     </div>
@@ -62,39 +137,136 @@ import { useUpdateStore } from '@/stores/updateStore'
 
 const store = useUpdateStore()
 
-const canDownload = computed(() => !!store.downloadUrl && !store.blocked)
+const downloadStatus = computed(() => store.download?.status || '')
+const downloadProgress = computed(() => {
+  if (!store.download) return 0
+  if (store.download.status === 'ready') return 100
+  const value = Number(store.download.progress) || 0
+  return Math.max(0, Math.min(99, value))
+})
+const notes = computed(() => store.latest?.notes || [])
+const announcementNotes = computed(() => store.announcement?.notes || [])
+const showInstallPrompt = computed(
+  () => store.installPromptOpen &&
+    !!store.latest &&
+    store.download?.status === 'ready' &&
+    store.download.version === store.latest.version,
+)
+const showAnnouncement = computed(
+  () => store.announcementOpen &&
+    !!store.announcement &&
+    store.announcement.version === store.current,
+)
 
-const summary = computed(() => {
+const popTitle = computed(() => {
+  if (downloadStatus.value === 'downloading') return `正在下载新版本 v${store.latest?.version}`
+  if (downloadStatus.value === 'ready') return `新版本 v${store.latest?.version} 已下载`
+  if (downloadStatus.value === 'error') return `新版本 v${store.latest?.version} 下载失败`
+  return `新版本 v${store.latest?.version} 已发布`
+})
+
+const popSummary = computed(() => {
   const system = store.latest?.minSystemVersion
   if (store.blocked && system) return `需要 macOS ${system}`
+  if (downloadStatus.value === 'downloading') {
+    return `${downloadProgress.value}% · ${byteText(store.download?.downloadedBytes || 0)} / ${byteText(store.download?.totalBytes || store.latest?.downloadSize || 0)}`
+  }
+  if (downloadStatus.value === 'ready') return '安装包已校验，可立即安装'
+  if (downloadStatus.value === 'error') return store.download?.error || '可在更新详情中重试下载'
   return store.latest?.channel === 'beta' ? '测试版通道' : '包含最新修复与改进'
 })
 
-const publishedText = computed(() => {
-  const value = store.latest?.publishedAt
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+const popAction = computed(() => {
+  if (downloadStatus.value === 'ready') return '去安装'
+  if (downloadStatus.value === 'error') return '重试'
+  if (downloadStatus.value === 'downloading') return '查看'
+  return '查看'
 })
 
+const downloadLabel = computed(() => {
+  if (downloadStatus.value === 'downloading') return '正在后台下载安装包'
+  if (downloadStatus.value === 'ready') return '安装包已下载并校验完成'
+  if (downloadStatus.value === 'error') return '安装包下载失败'
+  return ''
+})
+
+const primaryLabel = computed(() => {
+  if (store.installing) return '正在安装并重启…'
+  if (store.blocked) return '无法安装'
+  if (downloadStatus.value === 'downloading') return `下载中 ${downloadProgress.value}%`
+  if (downloadStatus.value === 'ready') return '立即安装'
+  if (downloadStatus.value === 'error') return '重试下载'
+  return '下载更新'
+})
+
+const primaryDisabled = computed(() => {
+  if (store.blocked || store.installing) return true
+  if (downloadStatus.value === 'downloading') return true
+  if (downloadStatus.value === 'ready') return !store.available
+  return !store.available || !store.latest?.downloadUrl
+})
+
+const primaryTitle = computed(() => {
+  if (store.blocked) return '当前系统版本不满足要求'
+  if (downloadStatus.value === 'downloading') return '安装包正在后台下载'
+  return ''
+})
+
+const publishedText = computed(() => formatDate(store.latest?.publishedAt || ''))
+const announcementDate = computed(() => formatDate(store.announcement?.publishedAt || ''))
+
 const sizeText = computed(() => {
-  const size = store.latest?.downloadSize || 0
+  const size = store.latest?.downloadSize || store.download?.totalBytes || 0
   if (!size) return ''
   if (size >= 1024 * 1024 * 1024) return `${(size / 1024 / 1024 / 1024).toFixed(2)} GB`
   return `${Math.round(size / 1024 / 1024)} MB`
 })
 
-function download() {
-  store.openDownload()
+function formatDate(value: string) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-function close() {
-  void store.dismiss()
+function byteText(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB'
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+function openFromPop() {
+  if (downloadStatus.value === 'ready') {
+    store.installPromptOpen = true
+    return
+  }
+  store.promptOpen = true
+}
+
+function closeDetails() {
+  store.promptOpen = false
+}
+
+function primaryAction() {
+  if (primaryDisabled.value) return
+  if (downloadStatus.value === 'ready') {
+    void store.install()
+  } else if (downloadStatus.value === 'error') {
+    void store.downloadNow(true)
+  } else if (!downloadStatus.value) {
+    void store.downloadNow(false)
+  }
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && store.promptOpen) close()
+  if (event.key !== 'Escape') return
+  if (showAnnouncement.value) {
+    void store.acknowledgeAnnouncement()
+  } else if (showInstallPrompt.value) {
+    void store.laterInstall()
+  } else if (store.promptOpen) {
+    closeDetails()
+  }
 }
 
 onMounted(() => window.addEventListener('keydown', onKeydown))
@@ -110,7 +282,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: min(420px, calc(100vw - 48px));
+  max-width: min(440px, calc(100vw - 48px));
   padding: 12px 14px;
   border: 1px solid var(--sf-line);
   border-radius: var(--sf-r-md);
@@ -125,6 +297,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   flex: none;
   background: var(--sf-terra);
   box-shadow: 0 0 0 4px var(--sf-terra-soft);
+}
+
+.update-pop__dot.busy {
+  animation: update-pulse 1.2s ease-in-out infinite;
 }
 
 .update-pop__copy {
@@ -222,6 +398,61 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   color: var(--sf-ink-3);
 }
 
+.update-dialog__section {
+  margin: 0 0 10px;
+  font-size: var(--sf-text-xs);
+  font-weight: 600;
+  color: var(--sf-ink-3);
+  letter-spacing: 0.04em;
+}
+
+.update-download {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: var(--sf-r-md);
+  background: var(--sf-surface-2);
+}
+
+.update-download__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--sf-text-xs);
+  color: var(--sf-ink-2);
+}
+
+.update-download__error {
+  margin: 0;
+  font-size: var(--sf-text-xs);
+  color: var(--sf-terra-strong);
+}
+
+.update-progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sf-paper-3);
+}
+
+.update-progress--mini {
+  height: 4px;
+  margin-top: 4px;
+}
+
+.update-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sf-terra);
+  transition: width 0.3s ease;
+}
+
 .update-notes {
   margin: 0 0 18px;
   padding: 0 0 0 18px;
@@ -266,7 +497,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   color: #3d3d38;
 }
 
-.update-btn.ghost:hover {
+.update-btn.ghost:hover:not(:disabled) {
   border-color: var(--sf-line-strong);
   background: var(--sf-surface-2);
 }
@@ -277,7 +508,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   color: var(--sf-surface);
 }
 
-.update-btn.solid:disabled {
+.update-btn.solid:disabled,
+.update-btn.ghost:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -286,6 +518,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   min-height: 28px;
   padding: 0 12px;
   font-size: 11.5px;
+}
+
+@keyframes update-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
 }
 
 .sf-update-pop-enter-active,
@@ -303,6 +540,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   .sf-update-pop-enter-active,
   .sf-update-pop-leave-active {
     transition: none;
+  }
+  .update-pop__dot.busy {
+    animation: none;
   }
 }
 </style>

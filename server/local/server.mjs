@@ -650,7 +650,7 @@ const gatewayService = createGatewayService({
   knowledgeService,
 })
 
-/** 版本更新检查：只提示 + 打开下载页，不在应用内替换安装包。 */
+/** 版本更新：检查清单、自动下载并校验安装包、记录更新公告展示状态。 */
 const updateService = createUpdateService({
   appVersion,
   dataDir: storageLayout.root,
@@ -658,7 +658,7 @@ const updateService = createUpdateService({
 })
 
 /**
- * /local/updates：检查更新、保存更新设置、跳过版本。
+ * /local/updates：检查更新、自动下载安装包、保存更新设置、跳过版本与公告确认。
  * 只返回可展示的字段；真正的网络请求都在服务端做，避免浏览器 CORS 问题。
  */
 async function handleUpdates(req, res, requestUrl) {
@@ -720,6 +720,14 @@ async function handleUpdates(req, res, requestUrl) {
     }
     if (pathname === '/local/updates/dismiss') {
       sendJson(res, 200, updateService.dismiss(body.version))
+      return
+    }
+    if (pathname === '/local/updates/download') {
+      sendJson(res, 200, updateService.download({ force: body.force === true }))
+      return
+    }
+    if (pathname === '/local/updates/announcement') {
+      sendJson(res, 200, updateService.ackAnnouncement(body.version))
       return
     }
     sendJson(res, 404, { ok: false, error: 'Not Found' })
@@ -1049,6 +1057,7 @@ export function startServer({
           url,
           port: actualPort,
           close: () => new Promise((done) => server.close(() => done())),
+          updateService,
         })
       }
 

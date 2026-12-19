@@ -92,9 +92,9 @@ npm run app:dmg         # 打包成 release/Stepframe-<version>-arm64.dmg
 
 桌面版生成的图片、视频、配音和 3D 素材会自动保存到本机。打开「设置 → 关于与数据 → 生成历史」或工作台各页面的历史入口，可以按媒体类型、日期和提示词查找、离线预览、下载，并一键打开总目录、类型目录、当日目录或单条作品文件夹。作品按 `类型 / 年 / 月 / 日 / 作品` 分层存放（`image`、`video`、`voice`、`model3d`、`agent`），每条记录的 `record.json` 与媒体文件保存在一起，备份时复制整个历史目录即可；旧版扁平目录仍保持可读与可重试归档。
 
-桌面版在「设置 → 软件更新」中检查新版本：读取更新目录里的签名清单（`latest.json` 或测试版 `beta.json`），校验 ed25519 签名后只提示有新版本，并用系统浏览器打开下载页，不会在后台静默替换安装包。应用内版本号统一取自 `package.json`，更新状态保存在统一数据目录的 `generated/updates/` 下。
+桌面版在「设置 → 软件更新」中检查新版本：读取更新目录里的签名清单（`latest.json` 或测试版 `beta.json`，测试版缺失时自动回退稳定版），校验 ed25519 签名后，在当前版本架构对应的安装包地址可用时自动在后台下载并校验大小与 SHA-256。下载完成后弹出「有新版本更新，是否安装」并展示本版本更新公告，用户确认后才写入安装并重启（macOS 挂载 DMG 替换当前 `.app`，Windows 静默运行 NSIS 安装包）；不会在用户未确认时替换应用。升级后首次启动会按清单里的 `notes` 弹出一次更新公告，确认后写入状态不再重复展示。应用内版本号统一取自 `package.json`，更新状态与已下载安装包保存在统一数据目录的 `generated/updates/` 下。
 
-发版前先更新 `package.json` 的版本号，再运行 `npm run release -- --note="本次更新说明"` 生成签名清单；只重签已有安装包可加 `--skip-build`。官网首页（`landing/`）是唯一下载入口，App 的「去下载」会打开首页下载区，不再单独生成下载页；清单里的 `pageUrl` 默认指向官网首页。签名私钥与上传脚本位于项目外的 `~/stepframe-deploy/`。
+发版前先更新 `package.json` 的版本号，再运行 `npm run release -- --release-dir=release/build-<version> --out=release/updates-<version> --download-base=... --note="本次更新说明"` 生成签名清单；`--note` 会作为更新公告展示，安装包会自动下载所以务必把三个平台产物都放进 `--release-dir`（只重签已有安装包可加 `--skip-build`）。官网首页（`landing/`）仍是唯一手动下载入口，清单里的 `pageUrl` 默认指向官网首页；签名私钥与上传脚本位于项目外的 `~/stepframe-deploy/`，上传后已安装用户即可收到更新提示。
 
 macOS 安装版默认保存到 `~/Library/Application Support/Stepframe/data/history/`。通过 `npm run app` 启动的开发版在其用户数据目录下使用 `data/history-dev/`。安装包只包含应用资源，新安装用户从空作品库开始。
 

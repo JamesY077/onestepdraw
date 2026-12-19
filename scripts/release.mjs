@@ -13,8 +13,10 @@
  *   只重签清单（安装包已经打好，可指定任意 release 目录）：
  *   npm run release -- --skip-build --release-dir=release/build-1.2.0 ...
  *
- * 产物在 release/updates/，把里面的清单上传到清单里写的目录、安装包上传到 download-base。
- * App 里的「去下载」默认打开官网首页（landing/ 部署后的页面）的下载区。
+ * 产物在 release/updates/（可用 --out 指定），把里面的清单上传到清单里写的目录、
+ * 安装包上传到 download-base。App 会自动下载安装包并校验，下载完成后提示是否安装；
+ * --note 写进清单的 notes，会同时作为「更新公告」在安装前与升级后首次启动时展示。
+ * 官网首页（landing/ 部署后的页面）仍是唯一手动下载入口。
  * 签名私钥见 ~/stepframe-deploy（部署目录，不在项目里）。
  */
 import crypto from 'node:crypto'
@@ -173,6 +175,8 @@ if (skipBuild) {
     env: {
       ...process.env,
       STEPFRAME_REQUIRE_SIGNING: allowUnsigned ? '0' : '1',
+      // 与 --release-dir 保持一致，产物落在同一个隔离目录里。
+      STEPFRAME_OUTPUT_DIR: releaseDir,
     },
   })
   if (build.status !== 0) fail('打包失败，先解决构建错误再发布。')
@@ -268,6 +272,8 @@ fs.writeFileSync(
     ...(releaseMacArchs.length ? [`macOS 最低系统：${minSystemVersion}`] : []),
     ...(releaseWinArchs.length ? ['Windows：Windows 10 / 11（64 位）'] : []),
     '',
+    '安装包放到 downloads 里对应的地址即可；App 会自动下载并校验，下载完成后提示是否安装。',
+    '清单里的 notes 会在安装前与升级后首次启动时作为「更新公告」展示。',
     '清单用 ed25519 签名；App 内置公钥校验不过就不会提示更新。',
   ].join('\n'),
 )

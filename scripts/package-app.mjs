@@ -106,7 +106,14 @@ function runBuilder(platformArgs, configArgs) {
     '.bin',
     process.platform === 'win32' ? 'electron-builder.cmd' : 'electron-builder',
   )
-  const result = spawnSync(bin, [...platformArgs, ...configArgs], {
+  // 发版时可以把产物隔离到 release/build-<version>/，不覆盖旧版本的安装包。
+  const outputDir = process.env.STEPFRAME_OUTPUT_DIR
+    ? path.resolve(root, process.env.STEPFRAME_OUTPUT_DIR)
+    : ''
+  const extra = outputDir && !configArgs.some((arg) => arg.includes('directories.output'))
+    ? [`-c.directories.output=${outputDir}`]
+    : []
+  const result = spawnSync(bin, [...platformArgs, ...configArgs, ...extra], {
     cwd: root,
     env: process.env,
     stdio: 'inherit',

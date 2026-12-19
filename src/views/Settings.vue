@@ -91,7 +91,7 @@
             <div class="panel-head panel-head-row">
               <div>
                 <h2>软件更新</h2>
-                <p>从你的下载站检查新版本。发现更新后只做提示，下载与安装交给系统浏览器。</p>
+                <p>发现新版本后会在后台自动下载并校验安装包，下载完成后提示是否安装；更新公告会在安装前和升级后首次启动时展示。</p>
               </div>
               <button
                 class="btn ghost"
@@ -128,21 +128,63 @@
                 <span v-if="updateStore.available" class="tag ok">可更新</span>
                 <span v-else class="tag">已安装为最新</span>
               </div>
+              <p class="update-latest__section">更新公告</p>
               <ul v-if="updateStore.latest.notes.length" class="update-latest__notes">
                 <li v-for="(note, index) in updateStore.latest.notes" :key="index">{{ note }}</li>
               </ul>
+              <p v-else class="update-latest__empty">这个版本主要是稳定性与细节改进。</p>
+              <div v-if="updateStore.download && updateStore.available" class="update-download">
+                <div class="update-download__row">
+                  <span>{{ updateDownloadLabel }}</span>
+                  <span v-if="updateStore.download.status === 'downloading'">{{ updateProgress }}%</span>
+                </div>
+                <div v-if="updateStore.download.status === 'downloading'" class="update-progress">
+                  <span :style="{ width: `${updateProgress}%` }" />
+                </div>
+                <p v-if="updateStore.download.status === 'error'" class="update-download__error">
+                  {{ updateStore.download.error || '下载失败' }}
+                </p>
+              </div>
               <p v-if="updateStore.state?.blocked" class="notice error">
                 该版本需要 macOS {{ updateStore.latest.minSystemVersion }} 或更高；这台电脑是 macOS
                 {{ updateStore.state?.systemVersion }}。
               </p>
+              <p v-if="updateStore.installError" class="notice error">{{ updateStore.installError }}</p>
               <div v-if="updateStore.available" class="panel-actions">
                 <button
+                  v-if="updateDownloadStatus === 'ready'"
+                  class="btn solid"
+                  type="button"
+                  :disabled="updateStore.installing || !!updateStore.state?.blocked"
+                  @click="updateStore.install()"
+                >
+                  {{ updateStore.installing ? '正在安装并重启…' : '立即安装' }}
+                </button>
+                <button
+                  v-else-if="updateDownloadStatus === 'downloading'"
+                  class="btn solid"
+                  type="button"
+                  disabled
+                >
+                  下载中 {{ updateProgress }}%
+                </button>
+                <button
+                  v-else-if="updateDownloadStatus === 'error'"
+                  class="btn solid"
+                  type="button"
+                  :disabled="!!updateStore.state?.blocked"
+                  @click="updateStore.downloadNow(true)"
+                >
+                  重试下载
+                </button>
+                <button
+                  v-else
                   class="btn solid"
                   type="button"
                   :disabled="!updateStore.downloadUrl || !!updateStore.state?.blocked"
-                  @click="updateStore.openDownload()"
+                  @click="updateStore.downloadNow(false)"
                 >
-                  去下载
+                  下载更新
                 </button>
                 <button class="btn ghost" type="button" @click="updateStore.skip()">
                   跳过此版本
@@ -991,12 +1033,36 @@ const checkedAtText = computed(() => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 })
 
+const updateDownloadStatus = computed(() => updateStore.download?.status || '')
+
+const updateProgress = computed(() => {
+  if (!updateStore.download) return 0
+  if (updateStore.download.status === 'ready') return 100
+  return Math.max(0, Math.min(99, Number(updateStore.download.progress) || 0))
+})
+
+const updateDownloadLabel = computed(() => {
+  if (updateDownloadStatus.value === 'downloading') return '安装包正在后台下载'
+  if (updateDownloadStatus.value === 'ready') return '安装包已下载并校验完成'
+  if (updateDownloadStatus.value === 'error') return '安装包下载失败'
+  return ''
+})
+
 const updateTag = computed<{ text: string; tone: string }>(() => {
   if (updateStore.checking) return { text: '正在检查…', tone: 'idle' }
   if (updateStore.error) return { text: '检查失败', tone: 'idle' }
   if (!updateStore.feedConfigured) return { text: '未配置更新地址', tone: 'idle' }
   if (updateStore.state?.blocked) return { text: '需要更高系统版本', tone: 'idle' }
   if (updateStore.available) {
+    if (updateDownloadStatus.value === 'downloading') {
+      return { text: `正在下载 v${updateStore.latest?.version}（${updateProgress.value}%）`, tone: 'ok' }
+    }
+    if (updateDownloadStatus.value === 'ready') {
+      return { text: `v${updateStore.latest?.version} 已下载，可安装`, tone: 'ok' }
+    }
+    if (updateDownloadStatus.value === 'error') {
+      return { text: `v${updateStore.latest?.version} 下载失败`, tone: 'idle' }
+    }
     return { text: `有新版本 v${updateStore.latest?.version}`, tone: 'ok' }
   }
   if (updateStore.state?.published) return { text: '已是最新版本', tone: 'ok' }
@@ -1554,6 +1620,14 @@ function resetTranslationModel() {
   color: var(--sf-ink);
 }
 
+.update-latest__section {
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sf-ink-3);
+  letter-spacing: 0.04em;
+}
+
 .update-latest__notes {
   margin: 0;
   padding-left: 18px;
@@ -1563,6 +1637,54 @@ function resetTranslationModel() {
   color: var(--sf-ink-2);
   font-size: 12.5px;
   line-height: 1.6;
+}
+
+.update-latest__empty {
+  margin: 0;
+  color: var(--sf-ink-3);
+  font-size: 12.5px;
+}
+
+.update-download {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: var(--sf-r-md);
+  background: var(--sf-surface);
+}
+
+.update-download__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--sf-ink-2);
+}
+
+.update-download__error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--sf-terra-strong);
+}
+
+.update-progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sf-paper-3);
+}
+
+.update-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sf-terra);
+  transition: width 0.3s ease;
 }
 
 .update-latest .panel-actions {
