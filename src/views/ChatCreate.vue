@@ -829,7 +829,16 @@
             >
               <button class="history-item-btn" type="button" @click="selectBatch(batch.id)">
                 <span class="history-thumb">
-                  <img v-if="batch.results[0]" :src="batch.results[0].thumbnail || batch.results[0].url" alt="" loading="lazy" />
+                  <!-- 视频结果没有可靠封面图，直接取视频首帧，避免把 mp4 地址塞进 img 显示裂图 -->
+                  <video
+                    v-if="batch.results[0]"
+                    class="history-video-thumb"
+                    :src="batch.results[0].url"
+                    muted
+                    playsinline
+                    preload="metadata"
+                    aria-hidden="true"
+                  />
                   <span v-else class="history-thumb-empty">{{ batch.status === 'failed' ? '!' : '…' }}</span>
                 </span>
                 <span class="history-copy">
@@ -8207,10 +8216,14 @@ async function handleRegenerate(message: Message) {
   background: rgba(36, 31, 25, 0.05);
 }
 
-.history-thumb img {
+.history-thumb img,
+.history-thumb video,
+.history-video-thumb {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  pointer-events: none;
 }
 
 .history-thumb-empty {
