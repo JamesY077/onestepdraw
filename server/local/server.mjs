@@ -41,6 +41,7 @@ import { createPublicUploadService } from './publicUpload.mjs'
 import { MIME_TYPES, sendFile } from './staticFiles.mjs'
 import { ensureStorageLayout } from './storage.mjs'
 import { createUpdateService } from './updates.mjs'
+import { createWebService } from './web.mjs'
 
 export { sendFile }
 
@@ -635,6 +636,8 @@ const pipelineService = createPipelineService({
 })
 /** ima 知识库：只读检索，供写旁白/文案前取证，不参与成片流水线。 */
 const knowledgeService = createKnowledgeService({ dataDir, sendJson })
+/** 网页读取：内置 Agent 分析用户给出的网址（静态抓取 + 无头浏览器渲染）。 */
+const webService = createWebService({ sendJson })
 
 /**
  * 外部 Agent 网关：Codex / dsh 等超级 Agent 通过 /local/v1 调用步帧出片。
@@ -800,6 +803,13 @@ async function handleRequest(req, res) {
 
   if ((req.url || '').startsWith('/local/knowledge/')) {
     void knowledgeService.handle(req, res).catch((error) => {
+      sendJson(res, 500, { ok: false, error: { code: 'E_INTERNAL', message: String(error?.message || error) } })
+    })
+    return
+  }
+
+  if (routePath.startsWith('/local/web/')) {
+    void webService.handle(req, res).catch((error) => {
       sendJson(res, 500, { ok: false, error: { code: 'E_INTERNAL', message: String(error?.message || error) } })
     })
     return

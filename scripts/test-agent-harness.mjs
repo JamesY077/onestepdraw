@@ -102,13 +102,13 @@ try {
   assert.equal(parsed.toolCalls[1].args.items[0].content, '读取项目')
   assert.equal(parsed.toolCalls[1].rawArguments, '{"items":[{"content":"读取项目","status":"in_progress"}]}')
   assert.equal(requestBody.tool_choice, 'auto')
-  assert.equal(requestBody.tools.length, 21)
+  assert.equal(requestBody.tools.length, 23)
   assert.equal('execute' in requestBody.tools[0].function, false)
   const animationTools = agentToolsForMode('create', 'animation').map((tool) => tool.function.name)
   const aigcTools = agentToolsForMode('create', 'aigc').map((tool) => tool.function.name)
   // 两种引擎都拿到完整工具集：模式只决定默认路径，用户明确点名时允许跨模式调用。
-  assert.equal(animationTools.length, 21)
-  assert.equal(aigcTools.length, 21)
+  assert.equal(animationTools.length, 23)
+  assert.equal(aigcTools.length, 23)
   assert.ok(animationTools.includes('create_motion_project'))
   assert.ok(animationTools.includes('prepare_storyboard'))
   assert.ok(animationTools.includes('import_motion_asset'))
@@ -123,6 +123,14 @@ try {
     '普通对话也要能查知识库来写文案',
   )
   assert.ok(
+    agentToolsForMode('chat', 'animation').some((tool) => tool.function.name === 'web_fetch'),
+    '普通对话必须开放网页抓取工具',
+  )
+  assert.ok(
+    agentToolsForMode('chat', 'animation').some((tool) => tool.function.name === 'browser_open'),
+    '普通对话必须开放浏览器工具',
+  )
+  assert.ok(
     animationTools.indexOf('create_motion_project') < animationTools.indexOf('generate_image'),
     '动画模式应把代码动画工具排在 AIGC 生成前面',
   )
@@ -134,7 +142,7 @@ try {
     aigcTools.indexOf('generate_image') < aigcTools.indexOf('create_motion_project'),
     'AIGC 模式应把生成工具排在代码动画前',
   )
-  assert.equal(agentToolsForMode('chat', 'animation').length, 4)
+  assert.equal(agentToolsForMode('chat', 'animation').length, 6)
   assert.equal(normalizeAgentCreativeHandoff({
     target: 'create', engine: 'animation', reason: '复刻动效', prompt: '用 动效模板库 复刻并替换 Logo',
   }).engine, 'animation')
@@ -1205,6 +1213,27 @@ try {
         'data: [DONE]\n\n',
       ].join(''))
     }
+    if (href.includes('/local/web/fetch')) {
+      const body = JSON.parse(init.body)
+      assert.equal(body.url, 'https://example.com/article')
+      return new Response(JSON.stringify({
+        ok: true, source: 'web_fetch', url: body.url, finalUrl: body.url, status: 200,
+        contentType: 'text/html', title: '示例文章', description: '示例摘要',
+        text: '网页正文示例：产品于 2026 年发布。', truncated: false, total: 23,
+        links: [{ text: '子页面', url: 'https://example.com/child' }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (href.includes('/local/web/browser')) {
+      const body = JSON.parse(init.body)
+      assert.equal(body.url, 'https://example.com/app')
+      assert.equal(body.selector, 'main')
+      return new Response(JSON.stringify({
+        ok: true, source: 'browser_open', url: body.url, finalUrl: body.url, status: 200,
+        contentType: 'text/html', title: '动态应用', description: '',
+        text: '浏览器渲染完成：动态内容加载完成。', truncated: false, total: 17,
+        links: [], selector: 'main', selectorMatched: 1,
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
     if (href.includes('/local/agent/run')) {
       const body = JSON.parse(init.body)
       localAgentRequests.push(body)
@@ -1317,7 +1346,9 @@ try {
   assert.equal(store.activeConversation.messages.at(-1).content, '这是一条完整广告文案，不是素材生成任务。', JSON.stringify({ messages: store.activeConversation.messages, modelRequests }))
   assert.equal(store.activeConversation.messages.at(-1).creativeHandoff, undefined)
   assert.equal(generationRequests.length, 0)
-  assert.equal(modelRequests[0].tools.length, 4)
+  assert.equal(modelRequests[0].tools.length, 6)
+  assert.ok(modelRequests[0].tools.some((tool) => tool.function.name === 'web_fetch'))
+  assert.ok(modelRequests[0].tools.some((tool) => tool.function.name === 'browser_open'))
 
   queuedResponses.push({ name: 'generate_video', args: { prompt: '不应执行的付费生成', duration: 5 } })
   await store.sendMessage('直接生成咖啡视频')
@@ -1357,9 +1388,35 @@ try {
   assert.ok(store.activeConversation.messages.length > originalMessageCount)
   assert.equal(generationRequests.length, 0)
   assert.equal(modelRequests.length, 6)
-  assert.equal(modelRequests[5].tools.length, 21, 'AIGC 模式也拿到完整工具集，只是排序不同')
+  assert.equal(modelRequests[5].tools.length, 23, 'AIGC 模式也拿到完整工具集，只是排序不同')
   assert.ok(modelRequests[5].messages.some((message) => message.role === 'user' && message.content === '接下来生成具体视频素材'))
   assert.match(modelRequests[5].messages.filter((message) => message.role === 'user').at(-1).content, /请按上述要求生成具体视频素材/)
+
+  // 普通对话允许用户输入网址：web_fetch 抓静态页面，browser_open 渲染动态页面，结果回注模型。
+  const webConversation = store.createConversation('chat')
+  const webConversationId = webConversation.id
+  queuedResponses.push(
+    { name: 'web_fetch', args: { url: 'https://example.com/article', maxChars: 1200 } },
+    { name: 'browser_open', args: { url: 'https://example.com/app', selector: 'main', waitMs: 200 } },
+    { content: '已分析两个页面并完成总结。', toolCalls: [] },
+  )
+  await store.sendMessage('看看 https://example.com/article 和 https://example.com/app，帮我总结', {
+    conversationId: webConversationId,
+  })
+  const webMessage = store.activeConversation.messages.at(-1)
+  assert.equal(webMessage.content, '已分析两个页面并完成总结。')
+  assert.equal(webMessage.creativeHandoff, undefined, '读取网页不应被当成素材生成而触发切换建议')
+  const webActivities = webMessage.run.activities.filter((item) =>
+    ['web_fetch', 'browser_open'].includes(item.name),
+  )
+  assert.deepEqual(webActivities.map((item) => item.name), ['web_fetch', 'browser_open'])
+  assert.ok(webActivities.every((item) => item.status === 'succeeded'))
+  assert.match(webActivities[0].summary, /示例文章/)
+  assert.match(webActivities[1].summary, /动态应用/)
+  const webToolResults = modelRequests.at(-1).messages.filter((message) => message.role === 'tool')
+  assert.ok(webToolResults.some((message) => String(message.content).includes('网页正文示例')))
+  assert.ok(webToolResults.some((message) => String(message.content).includes('浏览器渲染完成')))
+  store.selectConversation(textConversationId)
 
   // 动效模板库 + Logo：动画模式必须进入 Agent 和 motion 工具，不得被“替换”字样送入旧图片编辑。
   store.setCreativeEngine(textConversationId, 'animation')
@@ -1523,6 +1580,8 @@ try {
   assert.deepEqual(targetedRequest.tools.map((tool) => tool.function.name), [
     'search_knowledge',
     'read_knowledge',
+    'web_fetch',
+    'browser_open',
     'update_plan',
     'read_project',
     'edit_timeline',

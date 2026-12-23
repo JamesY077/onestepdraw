@@ -39,6 +39,8 @@ export {
 export type AgentToolName =
   | 'search_knowledge'
   | 'read_knowledge'
+  | 'web_fetch'
+  | 'browser_open'
   | 'generate_image'
   | 'generate_video'
   | 'generate_storyboard'
@@ -82,6 +84,8 @@ export interface AgentTimelineOp {
 export const AGENT_TOOL_NAMES: AgentToolName[] = [
   'search_knowledge',
   'read_knowledge',
+  'web_fetch',
+  'browser_open',
   'generate_image',
   'generate_video',
   'generate_storyboard',

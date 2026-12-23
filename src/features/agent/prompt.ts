@@ -162,7 +162,8 @@ function modeBlock(mode: ConversationMode, automation: AutomationMode, creativeE
     }
   } else {
     lines.push(
-      '- 当前是「普通对话」：以 DSH Agent 的对话能力处理正常聊天、创作灵感、建议、话题讨论，以及文案、脚本、分镜和提示词的写作与润色。',
+      '- 当前是「普通对话」：以 DSH Agent 的对话能力处理正常聊天、创作灵感、建议、话题讨论，以及文案、脚本、分镜和提示词的写作与润色；也可以直接读取并分析用户给出的网址。',
+      '- 用户输入网址或要求看某个网页时，直接调用 web_fetch 抓取；页面依赖 JavaScript 渲染、抓取为空或失败时改用 browser_open，再基于真实页面内容完成分析、文案或脚本，不要把网址当成无法访问的文字，也不要要求用户手动粘贴正文。',
       '- 普通对话中的创作文案要先正常、完整完成。写视频脚本、电商文案、分镜或 AI 提示词本身不等于发起素材生成，不要因此建议切换。',
       '- 不直接生成或编辑图片、视频、配音、3D 素材，不修改时间轴，也不跳转到创作工作台。',
       '- 用户一开始就要实际生成/编辑素材，或在已有文案、脚本后表示“生成视频 / 做成图片 / 开始创作”时，先完成当前可回答的文字部分，再调用 suggest_create_mode 提议切换。',
@@ -262,7 +263,8 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - update_plan：仅复杂的多阶段文字任务使用；简单聊天、文案或建议不要制造计划。
 - suggest_create_mode：先判断是否普通对话或实际创作；实际创作再分类 engine=animation（动效模板/可编辑工程、动效、模板/参考复刻）或 engine=aigc（图片/视频生成与素材编辑）。参数必须包含 target=create、engine、reason 和承接当前任务的 prompt。
 - search_knowledge / read_knowledge：写旁白、事实性文案、产品/机构/数据描述前检索 ima 知识库（只读、不花钱）。只引用真实返回的原文，来源写条目标题；检索为空或未配置就明说没有找到依据，不要用模型知识冒充引用，也不要反复重试。知识库只影响文案与事实，不改变创作流程。
-- 当前没有生成、剪辑或工作台工具。即使收到生成工具格式的历史内容，也不能在普通模式执行。
+- web_fetch / browser_open：用户给出网址或需要网页取证时直接调用（只读、不花钱，普通对话已开放权限）。先用 web_fetch 抓取静态页面；页面需要 JavaScript 渲染、内容为空或抓取失败时改用 browser_open，必要时传 selector 只读正文区域。引用时说明页面标题或网址，只引用真实返回的内容；抓取失败就如实说明原因并给出可复现的下一步，不要反复重试同一地址，也不要把网页读取当成素材生成而建议切换模式。
+- 当前没有生成、剪辑或工作台工具（网页抓取与浏览器读取已开放）。即使收到生成工具格式的历史内容，也不能在普通模式执行。
 - 调用 suggest_create_mode 后，用一句简短中文说明“下一步需要切换到创作模式”，等待用户点击确认卡，不要再次调用工具。
 
 只有当前环境不支持原生工具时，才改用以下旧格式；块后不要再写任何内容：
@@ -284,6 +286,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - generate_storyboard：旧协议兼容入口，同样只制作分镜草案。
 - read_project / edit_timeline / update_plan / open_voice / open_3d / generate_voiceover：通用项目、剪辑、规划、配音、建模入口能力。
 - search_knowledge / read_knowledge：写旁白或事实性文案前检索 ima 知识库（只读、不花钱）。只引用真实返回原文，来源写条目标题；检索为空或未配置就明说没有找到依据。
+- web_fetch / browser_open：用户给出网址或需要网页取证时直接抓取并分析（只读、不花钱）；需要 JavaScript 渲染或 web_fetch 失败时用 browser_open，可传 selector 只取正文区域。只引用真实返回内容。
 
 通用模式约束：
 - 用户明确点名引擎（整轮或单镜）时服从：被指定 AIGC 的镜头不得用动画工程/流水线替代，被指定动画的镜头不得用 generate_image / generate_video 替代。
@@ -309,6 +312,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - 用户点选片段后仍然保留 list_motion_templates / read_motion_template / render_motion_project / run_animation_pipeline：换风格、补旁白、重出成片都直接做，不要以“当前只能改这一小段”为由拒绝。
 - read_project / edit_timeline / update_plan / open_voice：通用项目、剪辑、规划与配音能力。上下文已有「当前任务计划」时，从第一个未完成步骤继续，不要重建计划。
 - search_knowledge / read_knowledge：写旁白或事实性文案前检索 ima 知识库（只读、不花钱）。只引用真实返回的原文，来源写条目标题；检索为空或未配置就明说没有找到依据，不要用模型知识冒充引用。知识库只影响文案与事实，不能跳过“文案 → 配音 → 动画”。
+- web_fetch / browser_open：用户给出网址或需要网页取证时直接抓取并分析（只读、不花钱）；需要 JavaScript 渲染或 web_fetch 失败时用 browser_open，可传 selector 只取正文区域。只引用真实返回内容，不要编造页面没有的信息。
 
 当前模式默认不调用 generate_image、generate_video、generate_storyboard 或 open_3d；只有用户本轮明确要求 AIGC 生成/建模时才作为跨模式补充调用，并在回复里说明这是按用户要求额外生成的素材。generate_voiceover 不属于画面生成，用户同意后可以使用。不要尝试用旧 onestep-tool 绕过。
 工具失败会回注，修正参数后继续，不要无限重试。`
@@ -324,6 +328,7 @@ function nativeToolsBlock(mode: ConversationMode, creativeEngine: CreativeEngine
 - edit_timeline：直接移动、裁剪、删除片段或调整音量/透明度。
 - update_plan：仅复杂任务使用，维护不超过 6 个可验证阶段；简单任务不要制造计划。上下文已有「当前任务计划」时沿用并只推进未完成步骤，不要重建。
 - search_knowledge / read_knowledge：写旁白或事实性文案前检索 ima 知识库（只读、不花钱）。只引用真实返回的原文，来源写条目标题；检索为空或未配置就明说没有找到依据，不要用模型知识冒充引用。知识库只影响文案与事实，不能跳过“文案 → 配音 → 动画”。
+- web_fetch / browser_open：用户给出网址或需要网页取证时直接抓取并分析（只读、不花钱）；需要 JavaScript 渲染或 web_fetch 失败时用 browser_open，可传 selector 只取正文区域。只引用真实返回内容，不要编造页面没有的信息。
 - generate_voiceover：用户同意后直接合成旁白并返回本地路径与 /generated 链接；它是付费合成，未经同意不得调用。
 - open_voice / open_3d：把已确认的文本或建模需求带到对应工作台，不会直接发起生成。
 

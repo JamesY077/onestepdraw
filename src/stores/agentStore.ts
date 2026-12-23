@@ -3392,6 +3392,10 @@ export const useAgentStore = defineStore('agent', () => {
     if (call.name === 'update_plan') return `已更新 ${Array.isArray(value.items) ? value.items.length : 0} 个阶段`
     if (call.name === 'search_knowledge') return `检索到 ${Array.isArray(value.items) ? value.items.length : 0} 条知识库条目`
     if (call.name === 'read_knowledge') return `已读取 ${Number(value.total) || 0} 字原文`
+    if (call.name === 'web_fetch' || call.name === 'browser_open') {
+      const title = value.title ? `《${String(value.title).slice(0, 28)}》` : ''
+      return `已读取${title} ${Number(value.total) || 0} 字${value.truncated ? '（已截断）' : ''}`
+    }
     if (call.name === 'read_project') return value.project ? '最新项目状态已回注' : '当前对话未关联项目'
     if (call.name === 'edit_timeline') return `已应用 ${Number(value.applied) || 0} 项，跳过 ${Number(value.skipped) || 0} 项`
     if (call.name === 'prepare_storyboard' || call.name === 'generate_storyboard') {
@@ -3554,6 +3558,8 @@ export const useAgentStore = defineStore('agent', () => {
       'update_plan',
       'search_knowledge',
       'read_knowledge',
+      'web_fetch',
+      'browser_open',
       'suggest_create_mode',
       'list_motion_templates',
       'read_motion_template',
@@ -3725,6 +3731,34 @@ export const useAgentStore = defineStore('agent', () => {
         const detail = data?.error || {}
         throw new Error(
           [detail.message, detail.fix].filter(Boolean).join(' ') || `知识库调用失败（HTTP ${response.status}）。`,
+        )
+      }
+      return data
+    }
+
+    if (call.name === 'web_fetch' || call.name === 'browser_open') {
+      const isBrowser = call.name === 'browser_open'
+      const url = String(call.args.url || '').trim()
+      if (!url) throw new Error(`${call.name} 需要 url。`)
+      const body: Record<string, unknown> = {
+        url,
+        ...(call.args.maxChars ? { maxChars: Number(call.args.maxChars) } : {}),
+      }
+      if (isBrowser) {
+        if (call.args.waitMs !== undefined) body.waitMs = Number(call.args.waitMs)
+        if (call.args.selector) body.selector = String(call.args.selector).slice(0, 300)
+      }
+      const response = await fetch(`/local/web/${isBrowser ? 'browser' : 'fetch'}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data?.ok === false) {
+        const detail = data?.error || {}
+        throw new Error(
+          [detail.message, detail.fix].filter(Boolean).join(' ') ||
+            `${isBrowser ? '浏览器读取' : '网页抓取'}失败（HTTP ${response.status}）。`,
         )
       }
       return data

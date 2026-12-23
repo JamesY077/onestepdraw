@@ -45,6 +45,72 @@ const KNOWLEDGE_READ_TOOL: AgentToolDefinition = {
   },
 }
 
+const WEB_FETCH_TOOL: AgentToolDefinition = {
+  type: 'function',
+  function: {
+    name: 'web_fetch',
+    description:
+      '抓取公开网页并提取标题、描述、正文与链接（只读、不花钱）。用户给出网址，或需要核对网页信息时先调用；只引用真实返回内容，不要编造页面没有的信息。需要 JavaScript 渲染的页面、或抓取内容为空/不完整时改用 browser_open。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['url'],
+      properties: {
+        url: { type: 'string', description: '要抓取的完整 http/https 网页地址。' },
+        maxChars: { type: 'number', minimum: 200, maximum: 20000, description: '最多返回多少字，默认 8000。' },
+      },
+    },
+  },
+}
+
+const BROWSER_OPEN_TOOL: AgentToolDefinition = {
+  type: 'function',
+  function: {
+    name: 'browser_open',
+    description:
+      '用内置无头浏览器打开网址，等待 JavaScript 渲染后读取标题、页面文本与链接（只读、不花钱）。适合动态网页、单页应用，或 web_fetch 内容为空/不完整时；可传 selector 只读取指定元素区域的文本。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['url'],
+      properties: {
+        url: { type: 'string', description: '要打开的完整 http/https 网页地址。' },
+        waitMs: { type: 'number', minimum: 0, maximum: 8000, description: '页面加载后额外等待渲染的毫秒数，默认 800。' },
+        selector: { type: 'string', description: '可选 CSS 选择器；只读取匹配元素的文本，适合定位正文、标题或卡片区域。' },
+        maxChars: { type: 'number', minimum: 200, maximum: 20000, description: '最多返回多少字，默认 8000。' },
+      },
+    },
+  },
+}
+
+const UPDATE_PLAN_TOOL: AgentToolDefinition = {
+  type: 'function',
+  function: {
+    name: 'update_plan',
+    description: '接到需求后先判断是否需要拆解：需要两个以上阶段、多个素材/镜头或整支片时，先调用本工具建立 2-12 步计划；每完成一步立即更新状态并继续下一步。简单聊天或一次生成能完成的任务不要调用。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['items'],
+      properties: {
+        items: {
+          type: 'array',
+          maxItems: 12,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['content', 'status'],
+            properties: {
+              content: { type: 'string', description: '一个可验证的阶段，不超过 40 个字。' },
+              status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+            },
+          },
+        },
+      },
+    },
+  },
+}
+
 /**
  * 模型可见的能力白名单。这里只声明 JSON Schema，执行函数与项目对象留在宿主侧。
  * 多工具由 Harness 顺序执行，避免时间轴写入与付费生成出现并发竞态。
@@ -52,33 +118,9 @@ const KNOWLEDGE_READ_TOOL: AgentToolDefinition = {
 export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
   KNOWLEDGE_SEARCH_TOOL,
   KNOWLEDGE_READ_TOOL,
-  {
-    type: 'function',
-    function: {
-      name: 'update_plan',
-      description: '接到需求后先判断是否需要拆解：需要两个以上阶段、多个素材/镜头或整支片时，先调用本工具建立 2-12 步计划；每完成一步立即更新状态并继续下一步。简单聊天或一次生成能完成的任务不要调用。',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['items'],
-        properties: {
-          items: {
-            type: 'array',
-            maxItems: 12,
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              required: ['content', 'status'],
-              properties: {
-                content: { type: 'string', description: '一个可验证的阶段，不超过 40 个字。' },
-                status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
-              },
-            },
-          },
-        },
-      },
-    },
-  },
+  WEB_FETCH_TOOL,
+  BROWSER_OPEN_TOOL,
+  UPDATE_PLAN_TOOL,
   {
     type: 'function',
     function: {
@@ -550,11 +592,13 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
   },
 ]
 
-/** 普通对话只有规划、知识库检索与模式交接能力，不暴露任何生成、剪辑或工作台跳转工具。 */
+/** 普通对话有规划、知识库、网页抓取/浏览器读取与模式交接能力，不暴露任何生成、剪辑或工作台跳转工具。 */
 export const AGENT_CHAT_NATIVE_TOOLS: AgentToolDefinition[] = [
-  AGENT_NATIVE_TOOLS[0],
-  AGENT_NATIVE_TOOLS[1],
-  AGENT_NATIVE_TOOLS[2],
+  KNOWLEDGE_SEARCH_TOOL,
+  KNOWLEDGE_READ_TOOL,
+  WEB_FETCH_TOOL,
+  BROWSER_OPEN_TOOL,
+  UPDATE_PLAN_TOOL,
   {
     type: 'function',
     function: {
@@ -685,6 +729,8 @@ const MOTION_SELECTION_TOOL_NAMES = new Set([
   'update_plan',
   'search_knowledge',
   'read_knowledge',
+  'web_fetch',
+  'browser_open',
   'read_project',
   'edit_timeline',
   'list_motion_templates',
@@ -741,6 +787,10 @@ export function presentAgentToolCall(call: AgentToolCall): { title: string; deta
       return { title: '检索 ima 知识库', detail: short(call.args.query) }
     case 'read_knowledge':
       return { title: '读取知识库原文', detail: short(call.args.mediaId) }
+    case 'web_fetch':
+      return { title: '抓取网页内容', detail: short(call.args.url) }
+    case 'browser_open':
+      return { title: '用浏览器打开网页', detail: short(call.args.url) }
     case 'read_project':
       return { title: '读取剪辑项目', detail: '获取最新轨道与片段状态' }
     case 'edit_timeline': {
