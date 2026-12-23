@@ -196,6 +196,8 @@ export function createUpdateService({
   if (!appVersion) throw new Error('createUpdateService 需要 appVersion')
   const stateFile = path.join(dataDir, 'generated', 'updates', 'state.json')
   const downloadRoot = path.join(dataDir, 'generated', 'updates', 'downloads')
+  // 运行期间由下载流程自己替换的旧版本，不参与启动清理，避免把正在准备安装的 1.x 提前删掉。
+  let retiredVersion = ''
 
   const emptyState = () => ({
     settings: { feedUrl: '', channel: 'stable', autoCheck: true },
@@ -231,6 +233,15 @@ export function createUpdateService({
     state.lastCheckAt = Number(saved.lastCheckAt) || 0
     state.lastError = typeof saved.lastError === 'string' ? saved.lastError : ''
     state.latest = saved.latest && typeof saved.latest === 'object' ? saved.latest : null
+    // 旧版本已经升级完却还留着「待安装」记录：安装包已被清掉，记录一并视为失效。
+    if (
+      state.download &&
+      state.download.status === 'ready' &&
+      state.latest?.version &&
+      compareVersions(state.latest.version, appVersion) <= 0
+    ) {
+      state.download = null
+    }
     if (saved.download && typeof saved.download === 'object') {
       const item = saved.download
       const version = String(item.version || '').trim()
@@ -430,9 +441,12 @@ export function createUpdateService({
   }
 
   function pruneOldDownloads(keepVersion) {
+    // 下载目录只保留当前要安装的这个版本，旧版本的目录和半截文件都清掉，
+    // 避免 update 下载缓存随版本升级一直累积。
+    const keep = String(keepVersion || '').trim()
     try {
       for (const entry of fs.readdirSync(downloadRoot, { withFileTypes: true })) {
-        if (entry.name === keepVersion) continue
+        if (keep && entry.name === keep) continue
         fs.rmSync(path.join(downloadRoot, entry.name), { recursive: true, force: true })
       }
     } catch {
@@ -440,14 +454,15 @@ export function createUpdateService({
     }
   }
 
+  /** 只保留一个待安装版本；运行期间被替换掉的旧版本不再参与启动清理。 */
+  function cleanupDownloadCache(keepVersion) {
+    const keep = String(keepVersion || '').trim()
+    if (keepVersion) retiredVersion = ''
+    pruneOldDownloads(keep)
+  }
+
   function clearDownloads() {
-    try {
-      for (const entry of fs.readdirSync(downloadRoot, { withFileTypes: true })) {
-        fs.rmSync(path.join(downloadRoot, entry.name), { recursive: true, force: true })
-      }
-    } catch {
-      // 目录还不存在或清理失败都不影响检查更新。
-    }
+    cleanupDownloadCache('')
   }
 
   function hasReadyFile(record) {
@@ -496,7 +511,7 @@ export function createUpdateService({
       if (current.download?.version === latest.version && hasReadyFile(current.download)) return null
       if (current.download?.version === latest.version && current.download.status === 'error') return null
     }
-    pruneOldDownloads(latest.version)
+    cleanupDownloadCache(latest.version)
     const dir = path.join(downloadRoot, latest.version)
     fs.mkdirSync(dir, { recursive: true })
     const fileName = safeDownloadName(entry, latest)
@@ -711,6 +726,13 @@ export function createUpdateService({
           cancelActiveDownload()
           state.download = null
           clearDownloads()
+        } else if (!activeDownload?.version || activeDownload.version !== manifest.version) {
+          // 有了更新的目标版本后，上一版下载的安装包/残留文件也一起清掉，只保留待安装版本。
+          if (state.download?.version !== manifest.version) {
+            retiredVersion = state.download?.version || ''
+            state.download = null
+          }
+          cleanupDownloadCache(activeDownload?.version || manifest.version)
         }
         writeState(state)
         if (shouldAutoDownload(state)) {
@@ -901,6 +923,27 @@ export function createUpdateService({
       sha256: entry.sha256 || saved.sha256,
     }
   }
+
+  // 清理上次运行中断留下的 .part / 旧版本目录等残留；启动时只保留当前待安装版本。
+  function cleanupStaleDownloads() {
+    const state = readState()
+    const latest = state.latest
+    let keep = ''
+    const stateReady =
+      state.download && compareVersions(state.download.version, appVersion) > 0 ? state.download.version : ''
+    if (retiredVersion && stateReady === retiredVersion) {
+      keep = stateReady
+    } else if (latest && compareVersions(latest.version, appVersion) > 0) {
+      keep = latest.version
+    } else if (stateReady) {
+      keep = stateReady
+    } else if (state.download && compareVersions(state.download.version, appVersion) === 0) {
+      // 已经在本机升级到这个版本：上一次运行中断留下的旧安装包也不需要了。
+      keep = state.download.version
+    }
+    pruneOldDownloads(keep)
+  }
+  cleanupStaleDownloads()
 
   return {
     state: () => view(readState()),

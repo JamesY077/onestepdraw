@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { createServer } from 'vite'
 
@@ -56,7 +59,7 @@ try {
   const { normalizeAgentTimelineOps, normalizeAgentCreativeHandoff } = await server.ssrLoadModule('/src/features/agent/tools.ts')
   const { executeMotionTool, applyMotionEdits } = await server.ssrLoadModule('/src/features/agent/motionTools.ts')
   const { streamLocalAgent } = await server.ssrLoadModule('/src/api/localAgents.ts')
-  const { buildRunPrompt, getPreset, runAgent } = await server.ssrLoadModule('/server/local/agents.mjs')
+  const { buildRunPrompt, discoverWindowsAgentCommands, getPreset, runAgent } = await server.ssrLoadModule('/server/local/agents.mjs')
   const { motionSelectionTools } = await server.ssrLoadModule('/src/features/agent/toolDefinitions.ts')
   const { splitMentionSegments } = await server.ssrLoadModule('/src/composables/useMentionRefs.ts')
   const { describeAttachments, describeTemplates } = await server.ssrLoadModule('/src/features/agent/attachments.ts')
@@ -801,6 +804,101 @@ try {
   assert.equal((await codexTask.done).exitCode, 0)
   assert.match(codexOut, /正常/, 'Codex 的 agent_message 必须转成正文')
   assert.match(codexLog, /echo hi/, 'Codex 的命令执行过程必须进入运行日志')
+
+  // Windows 本机 Agent 扫描：桌面应用内置的命令行组件也必须能发现，且不能把 GUI 进程误判成 CLI。
+  const winFixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'stepframe-win-agents-'))
+  try {
+    const writeFixture = (relativePath, root = winFixtureRoot) => {
+      const full = path.join(root, relativePath)
+      fs.mkdirSync(path.dirname(full), { recursive: true })
+      fs.writeFileSync(full, 'fake-binary')
+      return full
+    }
+    const winLocal = path.join(winFixtureRoot, 'Local')
+    const winRoaming = path.join(winFixtureRoot, 'Roaming')
+    const winHome = path.join(winFixtureRoot, 'Home')
+    const winProgramFiles = path.join(winFixtureRoot, 'Program Files')
+    const winProgramData = path.join(winFixtureRoot, 'ProgramData')
+    const winEnv = {
+      LOCALAPPDATA: winLocal,
+      APPDATA: winRoaming,
+      USERPROFILE: winHome,
+      ProgramFiles: winProgramFiles,
+      ProgramData: winProgramData,
+      PATH: '',
+    }
+    const expectedCommands = {
+      claude: writeFixture('Home/.local/bin/claude.exe'),
+      codex: writeFixture('Local/Programs/OpenAI/Codex/bin/codex.exe'),
+      opencode: writeFixture('Home/.opencode/bin/opencode.exe'),
+      qoder: writeFixture('Local/Programs/Qoder/resources/app/bin/qodercli.exe'),
+      codebuddy: writeFixture('Local/Programs/WorkBuddy/resources/app/bin/codebuddy.exe'),
+      dsh: writeFixture('Local/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.exe'),
+      cursor: writeFixture('Local/Programs/cursor/resources/app/bin/cursor-agent.cmd'),
+      gemini: writeFixture('Roaming/npm/gemini.cmd'),
+      aider: writeFixture('Roaming/Python/Python312/Scripts/aider.exe'),
+    }
+    // GUI 同名进程不应被误识别为命令行 Agent。
+    writeFixture('Local/Programs/Claude/Claude.exe')
+    writeFixture('Local/Programs/Codex/Codex.exe')
+    writeFixture('Local/Programs/cursor/Cursor.exe')
+    writeFixture('Local/Programs/OpenCode/OpenCode.exe')
+    writeFixture('Local/Programs/Qoder/Qoder.exe')
+    writeFixture('Local/Programs/WorkBuddy/WorkBuddy.exe')
+
+    const winCommands = discoverWindowsAgentCommands(undefined, { env: winEnv, homeDir: winHome })
+    for (const [agentId, expectedPath] of Object.entries(expectedCommands)) {
+      const found = winCommands.get(agentId)
+      assert.ok(found, `Windows 扫描应识别 ${agentId}，实际：${JSON.stringify([...winCommands.keys()])}`)
+      assert.equal(found.command, expectedPath, `${agentId} 应优先使用命令行入口`)
+    }
+    assert.equal(winCommands.get('dsh')?.source, 'app')
+    assert.equal(winCommands.get('cursor')?.source, 'app')
+    assert.equal(winCommands.get('claude')?.source, 'path')
+
+    // MSIX/Store 版 Codex：程序位于 WindowsApps 包内的 app/resources/codex.exe。
+    const packageFixtureRoot = path.join(winFixtureRoot, 'package-fixture')
+    const packageEnv = {
+      LOCALAPPDATA: path.join(packageFixtureRoot, 'Local'),
+      APPDATA: path.join(packageFixtureRoot, 'Roaming'),
+      USERPROFILE: path.join(packageFixtureRoot, 'Home'),
+      ProgramFiles: path.join(packageFixtureRoot, 'Program Files'),
+      ProgramData: path.join(packageFixtureRoot, 'ProgramData'),
+      PATH: '',
+    }
+    const packageCodex = writeFixture(
+      'Program Files/WindowsApps/OpenAI.Codex_26.820.0.0_x64__2p2nqsd0c76g0/app/resources/codex.exe',
+      packageFixtureRoot,
+    )
+    const packaged = discoverWindowsAgentCommands(undefined, { env: packageEnv, homeDir: packageEnv.USERPROFILE })
+    assert.equal(packaged.get('codex')?.command, packageCodex, '应扫描到 Codex 桌面应用内置的 codex.exe')
+    assert.equal(packaged.get('codex')?.source, 'app')
+
+    // 只有 GUI 同名程序时，不能误报安装了命令行 Agent。
+    const guiOnlyRoot = path.join(winFixtureRoot, 'gui-only')
+    const guiOnlyEnv = {
+      LOCALAPPDATA: path.join(guiOnlyRoot, 'Local'),
+      APPDATA: path.join(guiOnlyRoot, 'Roaming'),
+      USERPROFILE: path.join(guiOnlyRoot, 'Home'),
+      ProgramFiles: path.join(guiOnlyRoot, 'Program Files'),
+      ProgramData: path.join(guiOnlyRoot, 'ProgramData'),
+      PATH: '',
+    }
+    for (const relativePath of [
+      'Local/Programs/Claude/Claude.exe',
+      'Local/Programs/Codex/Codex.exe',
+      'Local/Programs/cursor/Cursor.exe',
+      'Local/Programs/OpenCode/OpenCode.exe',
+      'Local/Programs/Qoder/Qoder.exe',
+      'Local/Programs/WorkBuddy/WorkBuddy.exe',
+    ]) {
+      writeFixture(relativePath, guiOnlyRoot)
+    }
+    const guiOnly = discoverWindowsAgentCommands(undefined, { env: guiOnlyEnv, homeDir: guiOnlyEnv.USERPROFILE })
+    assert.equal(guiOnly.size, 0, `GUI 进程不应被识别为 CLI Agent：${JSON.stringify([...guiOnly.keys()])}`)
+  } finally {
+    fs.rmSync(winFixtureRoot, { recursive: true, force: true })
+  }
 
   // 选中动效片段时仍保留模板检索与重建工具，改风格不能被工具白名单挡住。
   const selectionTools = motionSelectionTools().map((tool) => tool.function.name)

@@ -454,6 +454,97 @@ await checkAsync('发布脚本：用临时安装包 + 测试密钥生成并签�
   assert.ok(fs.existsSync(path.join(releaseOut, 'README.txt')))
 })
 
+await checkAsync('发布产物隔离：release.mjs 默认写 build-<version>/updates-<version> 并清理旧版本产物，--keep-old-releases 保留', async () => {
+  const isoRoot = path.join(tempRoot, 'release-isolation')
+  const isoRelease = path.join(isoRoot, 'release')
+  const buildDir = path.join(isoRelease, `build-${pkg.version}`)
+  const updatesDir = path.join(isoRelease, `updates-${pkg.version}`)
+  fs.mkdirSync(buildDir, { recursive: true })
+  for (const arch of ['arm64', 'x64']) {
+    fs.writeFileSync(
+      path.join(buildDir, `Stepframe-${pkg.version}-${arch}.dmg`),
+      Buffer.from(`fake-dmg-${arch}-${pkg.version}`),
+    )
+  }
+  fs.writeFileSync(
+    path.join(buildDir, `Stepframe-${pkg.version}-x64.exe`),
+    Buffer.from(`fake-exe-${pkg.version}`),
+  )
+  // 当前版本打包产生的解包 App 中间产物，发布时应清掉避免出现多份同名 App。
+  for (const unpacked of [
+    `mac-arm64/Stepframe.app/Contents/Info.plist`,
+    `mac/Stepframe.app/Contents/Info.plist`,
+    'win-unpacked/Stepframe.exe',
+  ]) {
+    const full = path.join(buildDir, unpacked)
+    fs.mkdirSync(path.dirname(full), { recursive: true })
+    fs.writeFileSync(full, 'unpacked')
+  }
+  // 模拟历史版本产物：旧构建目录、旧清单目录、根目录旧安装包与旧 unpacked。
+  for (const stale of [
+    'build-1.2.0/Stepframe-1.2.0-arm64.dmg',
+    'build-1.2.1/Stepframe-1.2.1-x64.exe',
+    'updates-1.2.0/latest.json',
+    'updates-1.2.1/latest.json',
+    'mac-arm64/Stepframe.app/Contents/Info.plist',
+    'mac/Stepframe.app/Contents/Info.plist',
+    'win-unpacked/Stepframe.exe',
+    'Stepframe-1.2.0-arm64.dmg',
+    'Stepframe-1.2.0-x64.dmg',
+    'Stepframe-1.2.0-x64.exe.blockmap',
+    `Stepframe-${pkg.version}-arm64.dmg`,
+  ]) {
+    const full = path.join(isoRelease, stale)
+    fs.mkdirSync(path.dirname(full), { recursive: true })
+    fs.writeFileSync(full, 'stale')
+  }
+  fs.writeFileSync(path.join(isoRelease, '.DS_Store'), 'ds')
+  fs.writeFileSync(path.join(isoRelease, 'README-notes.txt'), 'keep-me')
+
+  const testKeys = crypto.generateKeyPairSync('ed25519')
+  const privateFile = path.join(isoRoot, 'private.pem')
+  fs.writeFileSync(privateFile, testKeys.privateKey.export({ type: 'pkcs8', format: 'pem' }))
+  const testPublic = testKeys.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
+  const runInRepo = (extra = []) =>
+    spawnSync(
+      process.execPath,
+      [
+        path.join(rootDir, 'scripts', 'release.mjs'),
+        '--skip-build',
+        '--allow-unsigned',
+        '--feed-url=http://127.0.0.1:9/stepframe',
+        '--note=隔离测试',
+        ...extra,
+      ],
+      {
+        cwd: rootDir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          STEPFRAME_RELEASE_ROOT: isoRelease,
+          STEPFRAME_UPDATE_KEY: privateFile,
+          STEPFRAME_UPDATE_PUBLIC_KEY: testPublic,
+        },
+      },
+    )
+
+  const kept = runInRepo(['--keep-old-releases'])
+  assert.equal(kept.status, 0, `${kept.stdout}\n${kept.stderr}`)
+  assert.ok(fs.existsSync(path.join(updatesDir, 'latest.json')), '默认清单应写到 release/updates-<version>')
+  assert.ok(fs.existsSync(path.join(buildDir, `Stepframe-${pkg.version}-arm64.dmg`)))
+  assert.ok(fs.existsSync(path.join(isoRelease, 'build-1.2.0', 'Stepframe-1.2.0-arm64.dmg')), '--keep-old-releases 应保留旧目录')
+
+  const pruned = runInRepo()
+  assert.equal(pruned.status, 0, `${pruned.stdout}\n${pruned.stderr}`)
+  const remaining = fs.readdirSync(isoRelease).sort()
+  assert.deepEqual(remaining, ['.DS_Store', `build-${pkg.version}`, 'README-notes.txt', `updates-${pkg.version}`].sort())
+  assert.ok(!fs.readdirSync(buildDir).some((name) => name.includes('-1.2.0')), '当前版本目录里的旧版本产物也应清掉')
+  for (const unpacked of ['mac-arm64', 'mac', 'win-unpacked']) {
+    assert.equal(fs.existsSync(path.join(buildDir, unpacked)), false, `当前版本解包目录 ${unpacked} 应清掉`)
+  }
+  assert.ok(fs.existsSync(path.join(updatesDir, 'latest.json')))
+})
+
 await checkAsync('自动下载：检查到新版本后下载到本机缓存，校验大小与 SHA-256，完成后生成安装包路径', async () => {
   const binary = crypto.randomBytes(256 * 1024)
   servedFiles.set('/files/Stepframe-1.4.0-arm64.dmg', binary)
@@ -698,6 +789,117 @@ await checkAsync('更新公告：手动安装新版（本机缓存还是旧版�
   assert.equal(acked.announcement, null)
   assert.equal(acked.shouldCheck, false)
   // 恢复发布清单，避免影响后续用例
+  publish(baseManifest)
+})
+
+await checkAsync('下载缓存清理：只有一个待安装版本时启动自动清理旧版本/旧文件；新目标版本替换旧下载；升级完成后清空', async () => {
+  const binary = crypto.randomBytes(32 * 1024)
+  const digest = crypto.createHash('sha256').update(binary).digest('hex')
+  servedFiles.set('/files/Stepframe-1.7.0-arm64.dmg', binary)
+  servedFiles.set('/files/Stepframe-1.8.0-arm64.dmg', binary)
+  const cleanupDir = path.join(tempRoot, 'download-cleanup')
+  const downloadsRoot = path.join(cleanupDir, 'generated', 'updates', 'downloads')
+  const makeInstall = (version) => {
+    const dir = path.join(downloadsRoot, version)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, `Stepframe-${version}-arm64.dmg`), binary)
+    fs.writeFileSync(path.join(dir, `Stepframe-${version}-arm64.dmg.part`), 'leftover')
+  }
+  makeInstall('1.0.0')
+  makeInstall('1.7.0')
+  fs.writeFileSync(path.join(downloadsRoot, 'stray.part'), 'stray')
+
+  publish({
+    ...baseManifest,
+    version: '1.7.0',
+    downloads: {
+      arm64: { url: `${fileBase}/Stepframe-1.7.0-arm64.dmg`, size: binary.length, sha256: digest },
+      x64: { url: `${fileBase}/Stepframe-1.7.0-arm64.dmg`, size: binary.length, sha256: digest },
+    },
+  })
+  // 启动时缓存里已有待安装的 1.7.0：只保留 1.7.0，其它目录/残留文件被清掉。
+  fs.mkdirSync(path.join(cleanupDir, 'generated', 'updates'), { recursive: true })
+  fs.writeFileSync(
+    path.join(cleanupDir, 'generated', 'updates', 'state.json'),
+    JSON.stringify({
+      settings: { feedUrl: feed, channel: 'stable', autoCheck: true },
+      latest: parseManifest(
+        JSON.stringify({
+          ...baseManifest,
+          version: '1.7.0',
+          downloads: {
+            arm64: { url: `${fileBase}/Stepframe-1.7.0-arm64.dmg`, size: binary.length, sha256: digest },
+            x64: { url: `${fileBase}/Stepframe-1.7.0-arm64.dmg`, size: binary.length, sha256: digest },
+          },
+        }),
+      ),
+      download: {
+        version: '1.7.0',
+        status: 'ready',
+        fileName: 'Stepframe-1.7.0-arm64.dmg',
+        size: binary.length,
+        sha256: digest,
+        completedAt: Date.now(),
+      },
+    }),
+  )
+  const service = createUpdateService({
+    appVersion: '1.0.0',
+    dataDir: cleanupDir,
+    arch: 'arm64',
+    packaged: true,
+    systemVersion: '13.6',
+    publicKey: publicBase64,
+    defaultFeed: feed,
+    intervalMs: 0,
+    autoDownload: false,
+  })
+  assert.deepEqual(fs.readdirSync(downloadsRoot), ['1.7.0'])
+  assert.deepEqual(fs.readdirSync(path.join(downloadsRoot, '1.7.0')), [
+    'Stepframe-1.7.0-arm64.dmg',
+    'Stepframe-1.7.0-arm64.dmg.part',
+  ])
+  assert.equal(service.state().download?.status, 'ready')
+
+  // 发布 1.8.0 后手动检查：旧的 1.7.0 下载一并清掉，只保留新目标。
+  fs.writeFileSync(path.join(downloadsRoot, '1.7.1.part'), 'stray-part')
+  publish({
+    ...baseManifest,
+    version: '1.8.0',
+    downloads: {
+      arm64: { url: `${fileBase}/Stepframe-1.8.0-arm64.dmg`, size: binary.length, sha256: digest },
+      x64: { url: `${fileBase}/Stepframe-1.8.0-arm64.dmg`, size: binary.length, sha256: digest },
+    },
+  })
+  const checked = await service.check({ force: true })
+  assert.equal(checked.available, true)
+  assert.equal(checked.download, null)
+  assert.deepEqual(fs.readdirSync(downloadsRoot), [])
+
+  // 下载 1.8.0 时，上一版的 .part 残留不能留下。
+  fs.mkdirSync(path.join(downloadsRoot, '1.6.9'), { recursive: true })
+  fs.writeFileSync(path.join(downloadsRoot, '1.6.9', 'old.part'), 'stray')
+  service.download()
+  await service.waitForDownload()
+  assert.equal(service.state().download?.status, 'ready')
+  assert.deepEqual(fs.readdirSync(downloadsRoot), ['1.8.0'])
+  assert.deepEqual(fs.readdirSync(path.join(downloadsRoot, '1.8.0')), ['Stepframe-1.8.0-arm64.dmg'])
+
+  // 升级到 1.8.0 后启动：下载缓存整体清空。
+  const upgraded = createUpdateService({
+    appVersion: '1.8.0',
+    dataDir: cleanupDir,
+    arch: 'arm64',
+    packaged: true,
+    systemVersion: '13.6',
+    publicKey: publicBase64,
+    defaultFeed: feed,
+    intervalMs: 60 * 60 * 1000,
+    autoDownload: false,
+  })
+  await upgraded.check({ force: true })
+  assert.deepEqual(fs.readdirSync(downloadsRoot), [])
+  assert.equal(upgraded.state().download, null)
   publish(baseManifest)
 })
 

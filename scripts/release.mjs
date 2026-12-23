@@ -32,7 +32,11 @@ import {
   UPDATE_PUBLIC_KEY,
 } from '../server/local/updateConfig.mjs'
 
+// STEPFRAME_RELEASE_ROOT 仅用于回归测试：只替换 release/ 所在目录，不改动真实产物。
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const releaseRootBase = process.env.STEPFRAME_RELEASE_ROOT
+  ? path.resolve(process.env.STEPFRAME_RELEASE_ROOT)
+  : path.join(root, 'release')
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 const version = pkg.version
 const minSystemVersion = pkg.build?.mac?.minimumSystemVersion || '13.0'
@@ -65,9 +69,13 @@ const channel = UPDATE_CHANNELS[flag('channel', 'stable')] ? flag('channel', 'st
 const manifestName = UPDATE_CHANNELS[channel]
 const skipBuild = args.includes('--skip-build')
 const allowUnsigned = args.includes('--allow-unsigned')
-const releaseDir = path.resolve(root, String(flag('release-dir', 'release')))
-const outDir = path.resolve(root, String(flag('out', 'release/updates')))
+// 每个版本固定用隔离目录 release/build-<version> 与 release/updates-<version>；
+// 默认不再落到 release/ 根目录，避免不同版本的安装包、清单混在一起。
+const releaseDir = path.resolve(root, String(flag('release-dir', path.join(releaseRootBase, `build-${version}`))))
+const outDir = path.resolve(root, String(flag('out', path.join(releaseRootBase, `updates-${version}`))))
 const verifySigningScript = path.join(root, 'scripts', 'verify-signing.mjs')
+const pruneOldReleases = process.env.STEPFRAME_KEEP_OLD_RELEASES !== '1' && !args.includes('--keep-old-releases')
+const releaseRoot = releaseRootBase
 
 function verifySigning(dir) {
   const verify = spawnSync(process.execPath, [verifySigningScript, `--release-dir=${dir}`], {
@@ -277,6 +285,64 @@ fs.writeFileSync(
     '清单用 ed25519 签名；App 内置公钥校验不过就不会提示更新。',
   ].join('\n'),
 )
+
+/**
+ * 只保留当前版本的 release/build-<version>、release/updates-<version> 与本次打包生成的旧格式
+ * 根目录安装包，清掉历史版本目录和旧版安装包；release/ 根目录的清单/其他非版本目录不动。
+ */
+function pruneOldReleaseArtifacts() {
+  if (!pruneOldReleases) {
+    console.log('· 保留历史版本产物（--keep-old-releases）')
+    return
+  }
+  if (!fs.existsSync(releaseRoot)) return
+  const keepNames = new Set([
+    `build-${version}`,
+    `updates-${version}`,
+    path.basename(releaseDir),
+    path.basename(outDir),
+  ])
+  // 只有本次直接输出到 release/ 根目录的当前版本安装包才保留；根目录旧格式的同版本副本也清掉。
+  const currentArtifacts = new Set(
+    targets
+      .filter((target) => path.dirname(target.file) === releaseRoot)
+      .map((target) => path.basename(target.file)),
+  )
+  let removed = 0
+  // 安装包已经生成并校验完毕，当前版本构建目录里的解包 App（mac/、mac-arm64/、win-unpacked/）
+  // 只是打包中间产物，清掉它们避免本机 Spotlight / 磁盘里出现多份同名 App。
+  const unpackedNames = ['mac', 'mac-arm64', 'win-unpacked', 'linux-unpacked']
+  if (fs.existsSync(releaseDir)) {
+    for (const name of unpackedNames) {
+      const unpacked = path.join(releaseDir, name)
+      if (fs.existsSync(unpacked)) {
+        fs.rmSync(unpacked, { recursive: true, force: true })
+        removed += 1
+      }
+    }
+  }
+  for (const entry of fs.readdirSync(releaseRoot, { withFileTypes: true })) {
+    const name = entry.name
+    const full = path.join(releaseRoot, name)
+    if (keepNames.has(name)) continue
+    let remove = false
+    if (entry.isDirectory()) {
+      // 旧版本构建目录、旧清单目录；根目录 mac/ mac-arm64/ win-unpacked/ 是 electron-builder 输出。
+      remove = /^(?:build-|updates-)/.test(name) || unpackedNames.includes(name)
+    } else {
+      // 根目录旧安装包及 blockmap / yml 等打包附带文件；当前版本本次生成的产物保留。
+      remove = /\.(?:dmg|exe|blockmap|zip|AppImage|deb|rpm)$/i.test(name) ||
+        ['builder-debug.yml', 'builder-effective-config.yaml', 'latest-linux.yml'].includes(name)
+    }
+    if (remove && !currentArtifacts.has(name)) {
+      fs.rmSync(full, { recursive: true, force: true })
+      removed += 1
+    }
+  }
+  if (removed) console.log(`· 已清理 ${removed} 个历史版本产物，只保留 ${version} 的发布产物`)
+}
+
+pruneOldReleaseArtifacts()
 
 console.log(`\n✓ 清单已生成：${path.join(outDir, manifestName)}`)
 console.log(`  签名：${path.join(outDir, `${manifestName}.sig`)}`)

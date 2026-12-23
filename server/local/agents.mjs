@@ -246,6 +246,447 @@ function findAppBundle(names) {
   return ''
 }
 
+
+/**
+ * Windows 桌面端 Agent 常把命令行组件放在应用安装目录内部，而不是暴露在 PATH。
+ * 这里统一列出每个 Agent 的额外 CLI 目录和受约束的目录扫描规则，避免只认 codex.exe 这类顶层命令。
+ */
+const WINDOWS_EXE_EXTENSIONS = ['.exe', '.cmd', '.bat', '.com']
+
+const WINDOWS_VENDOR_DIRS = [
+  'OpenAI',
+  'Codex',
+  'AnthropicClaude',
+  'Claude',
+  'opencode',
+  'OpenCode',
+  'Qoder',
+  'CodeBuddy',
+  'WorkBuddy',
+  'DeepSeek Harness',
+  'DeepSeek',
+  'cursor',
+  'Cursor',
+]
+
+const WINDOWS_PACKAGE_KEYWORDS = [
+  'codex',
+  'openai',
+  'claude',
+  'anthropic',
+  'cursor',
+  'qoder',
+  'opencode',
+  'codebuddy',
+  'workbuddy',
+  'deepseek',
+  'gemini',
+  'aider',
+]
+
+// 桌面端 GUI 进程常与命令同名（Claude.exe / Cursor.exe / Codex.exe），
+// 扫描时要求它们位于 bin/ 或 resources/ 中，避免把 GUI 误判成命令行 Agent。
+const WINDOWS_DISCOVERY = {
+  claude: {
+    scanNames: ['claude'],
+    requireSegments: ['bin', 'resources'],
+  },
+  codex: {
+    scanNames: ['codex'],
+    requireSegments: ['bin', 'resources'],
+    extraCliDirs: (roots) => [
+      path.join(roots.localAppData, 'Programs', 'OpenAI', 'Codex', 'bin'),
+      path.join(roots.localAppData, 'OpenAI', 'Codex', 'bin'),
+      path.join(roots.localAppData, 'Programs', 'Codex', 'bin'),
+      path.join(roots.localAppData, 'Programs', 'OpenAI', 'Codex', 'resources'),
+      path.join(roots.localAppData, 'OpenAI', 'Codex', 'resources'),
+    ],
+  },
+  opencode: {
+    scanNames: ['opencode'],
+    requireSegments: ['bin', 'resources'],
+    extraCliDirs: (roots) => [
+      path.join(roots.localAppData, 'opencode', 'bin'),
+      path.join(roots.localAppData, 'Programs', 'OpenCode', 'bin'),
+      path.join(roots.localAppData, 'Programs', 'OpenCode', 'resources'),
+      path.join(roots.localAppData, 'Programs', 'opencode', 'bin'),
+    ],
+  },
+  qoder: {
+    scanNames: ['qodercli', 'qcoder', 'qoder'],
+    requireSegments: ['bin', 'resources'],
+    extraCliDirs: (roots) => [
+      path.join(roots.localAppData, 'Programs', 'Qoder', 'resources', 'app', 'bin'),
+      path.join(roots.localAppData, 'Programs', 'Qoder', 'bin'),
+      path.join(roots.localAppData, 'Qoder', 'bin'),
+    ],
+  },
+  codebuddy: {
+    scanNames: ['codebuddy', 'cbc', 'codebuddy-code'],
+    requireSegments: ['bin', 'resources'],
+    extraCliDirs: (roots) => [
+      path.join(roots.localAppData, 'Programs', 'CodeBuddy', 'resources', 'app', 'bin'),
+      path.join(roots.localAppData, 'Programs', 'WorkBuddy', 'resources', 'app', 'bin'),
+      path.join(roots.localAppData, 'Programs', 'CodeBuddy', 'bin'),
+      path.join(roots.localAppData, 'CodeBuddy', 'bin'),
+      path.join(roots.localAppData, 'WorkBuddy', 'bin'),
+    ],
+  },
+  dsh: {
+    scanNames: ['dsh'],
+    extraCliDirs: (roots) => [
+      path.join(roots.localAppData, 'Programs', 'DeepSeek Harness', 'resources', 'runtime', 'cli', 'bin'),
+      path.join(roots.localAppData, 'DeepSeek Harness', 'resources', 'runtime', 'cli', 'bin'),
+      path.join(roots.programFiles, 'DeepSeek Harness', 'resources', 'runtime', 'cli', 'bin'),
+      ...(roots.programFilesX86
+        ? [path.join(roots.programFilesX86, 'DeepSeek Harness', 'resources', 'runtime', 'cli', 'bin')]
+        : []),
+    ],
+  },
+  cursor: {
+    scanNames: ['cursor-agent'],
+    extraCliDirs: (roots) => [
+      path.join(roots.localAppData, 'Programs', 'cursor', 'resources', 'app', 'bin'),
+      path.join(roots.localAppData, 'Programs', 'Cursor', 'resources', 'app', 'bin'),
+      path.join(roots.localAppData, 'cursor-agent'),
+      path.join(roots.localAppData, 'cursor-agent', 'bin'),
+    ],
+  },
+  gemini: {
+    scanNames: ['gemini'],
+  },
+  aider: {
+    scanNames: ['aider'],
+  },
+}
+
+const WINDOWS_SCAN_SKIP_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'cache',
+  'code cache',
+  'gpucache',
+  'dawncache',
+  'dawnwebgpucache',
+  'blob_storage',
+  'local storage',
+  'logs',
+  'crashpad',
+  'locales',
+  'swiftshader',
+])
+
+function resolveWindowsRoots(options = {}) {
+  const env = options.env || process.env
+  const homeDir = options.homeDir || env.USERPROFILE || env.HOME || os.homedir()
+  const localAppData =
+    env.LOCALAPPDATA || env.LocalAppData || path.join(homeDir, 'AppData', 'Local')
+  const appData = env.APPDATA || env.AppData || path.join(homeDir, 'AppData', 'Roaming')
+  const programFiles = env.ProgramFiles || env.PROGRAMFILES || 'C:\\Program Files'
+  const programFilesX86 =
+    env['ProgramFiles(x86)'] || env['PROGRAMFILES(X86)'] || env['ProgramFiles(X86)'] || ''
+  const programData = env.ProgramData || env.ALLUSERSPROFILE || 'C:\\ProgramData'
+  return { homeDir, localAppData, appData, programFiles, programFilesX86, programData }
+}
+
+function isDirectorySafe(target) {
+  try {
+    return fs.statSync(target).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function isFileSafe(target) {
+  try {
+    return fs.statSync(target).isFile()
+  } catch {
+    return false
+  }
+}
+
+function windowsGlobalCliDirs(roots) {
+  const dirs = [
+    path.join(roots.homeDir, '.local', 'bin'),
+    path.join(roots.homeDir, '.npm-global', 'bin'),
+    path.join(roots.homeDir, '.bun', 'bin'),
+    path.join(roots.homeDir, '.cargo', 'bin'),
+    path.join(roots.homeDir, '.volta', 'bin'),
+    path.join(roots.homeDir, '.qoder', 'bin'),
+    path.join(roots.homeDir, '.opencode', 'bin'),
+    path.join(roots.homeDir, '.codex', 'bin'),
+    path.join(roots.homeDir, '.claude', 'bin'),
+    path.join(roots.homeDir, '.codebuddy', 'bin'),
+    path.join(roots.homeDir, '.cursor', 'bin'),
+    path.join(roots.homeDir, 'scoop', 'shims'),
+    path.join(roots.appData, 'npm'),
+    path.join(roots.appData, 'pnpm'),
+    path.join(roots.localAppData, 'pnpm'),
+    path.join(roots.localAppData, 'Microsoft', 'WindowsApps'),
+    path.join(roots.localAppData, 'Microsoft', 'WinGet', 'Links'),
+    path.join(roots.programData, 'chocolatey', 'bin'),
+  ]
+  if (roots.programFiles) {
+    dirs.push(path.join(roots.programFiles, 'nodejs'))
+  }
+  return Array.from(new Set(dirs))
+}
+
+function findWindowsExecutableInDir(directory, command) {
+  if (!directory) return ''
+  const names = []
+  for (const extension of WINDOWS_EXE_EXTENSIONS) {
+    names.push(/\.[a-z0-9]+$/i.test(command) ? command : `${command}${extension}`)
+  }
+  names.push(command)
+  for (const name of names) {
+    const full = path.join(directory, name)
+    if (isFileSafe(full)) return full
+  }
+  return ''
+}
+
+function windowsSourceForPath(filePath, packageDirs) {
+  const lower = filePath.toLowerCase().replaceAll('/', '\\')
+  const normalizedPackages = packageDirs.map((dir) => dir.toLowerCase().replaceAll('/', '\\'))
+  if (normalizedPackages.some((dir) => lower.startsWith(dir))) return 'app'
+  if (lower.split('\\').includes('resources')) return 'app'
+  return 'path'
+}
+
+function windowsPackageDirectories(roots, extraDirs = []) {
+  const found = []
+  const add = (dir) => {
+    if (dir && isDirectorySafe(dir) && !found.includes(dir)) found.push(dir)
+  }
+  // WindowsApps 目录通常不允许普通用户枚举，能读就顺便直接发现，读不到时由 PowerShell 兜底。
+  const windowsApps = path.join(roots.programFiles, 'WindowsApps')
+  try {
+    for (const entry of fs.readdirSync(windowsApps, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const lower = entry.name.toLowerCase()
+      if (WINDOWS_PACKAGE_KEYWORDS.some((keyword) => lower.includes(keyword))) {
+        add(path.join(windowsApps, entry.name))
+      }
+    }
+  } catch {
+    // 无权限或目录不存在时忽略。
+  }
+  for (const dir of extraDirs) add(dir)
+  return found
+}
+
+function windowsScanRoots(roots) {
+  const candidates = []
+  const add = (dir, maxDepth) => {
+    if (!dir || !isDirectorySafe(dir)) return
+    const key = dir.toLowerCase()
+    if (candidates.some((item) => item.key === key)) return
+    candidates.push({ dir, maxDepth, key })
+  }
+  add(path.join(roots.localAppData, 'Programs'), 6)
+  add(path.join(roots.appData, 'Python'), 4)
+  add(path.join(roots.appData, 'npm'), 1)
+  for (const base of [roots.localAppData, roots.programFiles, roots.programFilesX86]) {
+    if (!base) continue
+    for (const vendor of WINDOWS_VENDOR_DIRS) {
+      add(path.join(base, vendor), 6)
+    }
+  }
+  return candidates
+}
+
+function scanWindowsDirectoryTree(root, maxDepth, targetMap, results, budget, packageDirs) {
+  const queue = [{ dir: root, depth: 0 }]
+  while (queue.length) {
+    if (budget.entries >= budget.limit) return
+    const { dir, depth } = queue.shift()
+    let entries
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      budget.entries += 1
+      if (budget.entries >= budget.limit) return
+      const full = path.join(dir, entry.name)
+      if (entry.isFile()) {
+        const matches = targetMap.get(entry.name.toLowerCase())
+        if (!matches) continue
+        for (const match of matches) {
+          if (results.has(match.id)) continue
+          if (match.requireSegments.length) {
+            const segments = new Set(full.toLowerCase().split(/[\\/]+/))
+            if (!match.requireSegments.some((segment) => segments.has(segment))) continue
+          }
+          results.set(match.id, {
+            command: full,
+            source: windowsSourceForPath(full, packageDirs),
+          })
+        }
+      } else if (entry.isDirectory() && depth < maxDepth && !entry.isSymbolicLink()) {
+        if (WINDOWS_SCAN_SKIP_DIRS.has(entry.name.toLowerCase())) continue
+        queue.push({ dir: full, depth: depth + 1 })
+      }
+    }
+  }
+}
+
+/**
+ * 发现 Windows 上所有预设 Agent 的命令行入口。
+ * 顺序：已知用户级 CLI 目录 → 安装目录扫描 → MSIX/Store 包目录。
+ * 导出用于回归测试，可注入 env/homeDir/packageDirs，不需要真实 Windows 机器。
+ */
+export function discoverWindowsAgentCommands(presets = PRESETS, options = {}) {
+  const roots = resolveWindowsRoots(options)
+  const packageDirs = windowsPackageDirectories(roots, options.packageDirs || [])
+  const results = new Map()
+  const globalCliDirs = windowsGlobalCliDirs(roots)
+
+  for (const preset of presets) {
+    const extraDirs = WINDOWS_DISCOVERY[preset.id]?.extraCliDirs?.(roots) || []
+    const directories = Array.from(new Set([...globalCliDirs, ...extraDirs]))
+    let found = ''
+    for (const command of preset.commands) {
+      for (const directory of directories) {
+        found = findWindowsExecutableInDir(directory, command)
+        if (found) break
+      }
+      if (found) break
+    }
+    if (found) {
+      results.set(preset.id, {
+        command: found,
+        source: windowsSourceForPath(found, packageDirs),
+      })
+    }
+  }
+
+  const targetMap = new Map()
+  for (const preset of presets) {
+    if (results.has(preset.id)) continue
+    const discovery = WINDOWS_DISCOVERY[preset.id] || {}
+    const names = discovery.scanNames || preset.commands
+    const requireSegments = (discovery.requireSegments || []).map((segment) => segment.toLowerCase())
+    for (const name of names) {
+      for (const extension of WINDOWS_EXE_EXTENSIONS) {
+        const fileName = `${name}${extension}`.toLowerCase()
+        const matches = targetMap.get(fileName) || []
+        if (!matches.some((match) => match.id === preset.id)) {
+          matches.push({ id: preset.id, requireSegments })
+          targetMap.set(fileName, matches)
+        }
+      }
+    }
+  }
+
+  if (targetMap.size) {
+    const budget = { entries: 0, limit: 120000 }
+    for (const root of windowsScanRoots(roots)) {
+      scanWindowsDirectoryTree(root.dir, root.maxDepth, targetMap, results, budget, packageDirs)
+      if (budget.entries >= budget.limit) break
+    }
+    for (const packageDir of packageDirs) {
+      scanWindowsDirectoryTree(packageDir, 6, targetMap, results, budget, packageDirs)
+      if (budget.entries >= budget.limit) break
+    }
+    // 某些 Store 包目录不允许枚举，但允许直接执行已知相对路径；按常见布局再探测一次。
+    const packageRelativeDirs = [
+      path.join('app', 'resources'),
+      'resources',
+      path.join('app', 'bin'),
+      'bin',
+      path.join('resources', 'app', 'bin'),
+      path.join('app', 'resources', 'app', 'bin'),
+      path.join('resources', 'runtime', 'cli', 'bin'),
+      path.join('app', 'resources', 'runtime', 'cli', 'bin'),
+    ]
+    for (const packageDir of packageDirs) {
+      for (const relativeDir of packageRelativeDirs) {
+        for (const [fileName, matches] of targetMap) {
+          const pending = matches.filter((match) => !results.has(match.id))
+          if (!pending.length) continue
+          const full = path.join(packageDir, relativeDir, fileName)
+          if (!isFileSafe(full)) continue
+          for (const match of pending) {
+            results.set(match.id, { command: full, source: 'app' })
+          }
+        }
+      }
+    }
+  }
+
+  return results
+}
+
+let windowsPackageCache = { at: 0, dirs: [] }
+let windowsCommandCache = { at: 0, commands: new Map() }
+let windowsPackagePending = null
+let windowsCommandPending = null
+
+function queryWindowsStorePackageDirs() {
+  if (!isWindows) return Promise.resolve([])
+  if (windowsPackagePending) return windowsPackagePending
+  windowsPackagePending = new Promise((resolve) => {
+    const systemRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows'
+    const powershell = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    const executable = isFileSafe(powershell) ? powershell : 'powershell.exe'
+    const script = [
+      "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+      "$ErrorActionPreference = 'SilentlyContinue'",
+      "$keywords = @('codex','openai','claude','anthropic','cursor','qoder','opencode','codebuddy','workbuddy','deepseek','gemini','aider')",
+      "Get-AppxPackage | Where-Object { $name = $_.Name.ToLowerInvariant(); $matched = $false; foreach ($keyword in $keywords) { if ($name.Contains($keyword)) { $matched = $true; break } }; $matched } | ForEach-Object { $_.InstallLocation }",
+    ].join('\n')
+    execFile(
+      executable,
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { timeout: 4500, windowsHide: true, maxBuffer: 1024 * 1024 },
+      (error, stdout) => {
+        if (error) {
+          resolve([])
+          return
+        }
+        const dirs = String(stdout || '')
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) => line && isDirectorySafe(line))
+        resolve(Array.from(new Set(dirs)))
+      },
+    )
+  }).finally(() => {
+    windowsPackagePending = null
+  })
+  return windowsPackagePending
+}
+
+async function getWindowsPackageDirs({ refresh = false } = {}) {
+  if (!isWindows) return []
+  if (!refresh && windowsPackageCache.at && Date.now() - windowsPackageCache.at < CACHE_MS) {
+    return windowsPackageCache.dirs
+  }
+  const dirs = await queryWindowsStorePackageDirs()
+  windowsPackageCache = { at: Date.now(), dirs }
+  return dirs
+}
+
+async function getWindowsCommandIndex({ refresh = false } = {}) {
+  if (!isWindows) return new Map()
+  if (!refresh && windowsCommandCache.at && Date.now() - windowsCommandCache.at < CACHE_MS) {
+    return windowsCommandCache.commands
+  }
+  if (windowsCommandPending) return windowsCommandPending
+  windowsCommandPending = (async () => {
+    const packageDirs = await getWindowsPackageDirs({ refresh })
+    const commands = discoverWindowsAgentCommands(PRESETS, { packageDirs })
+    windowsCommandCache = { at: Date.now(), commands }
+    return commands
+  })().finally(() => {
+    windowsCommandPending = null
+  })
+  return windowsCommandPending
+}
+
 function readVersion(command) {
   return new Promise((resolve) => {
     execFile(
@@ -268,12 +709,17 @@ function readVersion(command) {
 let cache = { at: 0, agents: [] }
 const CACHE_MS = 30_000
 
-async function detectAgent(preset) {
+async function detectAgent(preset, windowsCommands = null) {
   let command = findCommand(preset.commands)
   let source = command ? 'path' : ''
   if (!command) {
     command = findAppBinary(preset.appBinaries)
     if (command) source = 'app'
+  }
+  if (!command && windowsCommands?.has(preset.id)) {
+    const found = windowsCommands.get(preset.id)
+    command = found.command
+    source = found.source
   }
   const appPath = findAppBundle(preset.macApps)
   if (!command) {
@@ -306,7 +752,8 @@ function publicPreset(preset) {
 
 export async function detectAgents({ refresh = false } = {}) {
   if (!refresh && Date.now() - cache.at < CACHE_MS) return cache.agents
-  const agents = await Promise.all(PRESETS.map(detectAgent))
+  const windowsCommands = await getWindowsCommandIndex({ refresh })
+  const agents = await Promise.all(PRESETS.map((preset) => detectAgent(preset, windowsCommands)))
   cache = { at: Date.now(), agents }
   return agents
 }
@@ -323,6 +770,14 @@ export async function getInstalledAgent(id) {
   if (!command) {
     command = findAppBinary(preset.appBinaries)
     if (command) source = 'app'
+  }
+  if (!command && isWindows) {
+    const windowsCommands = await getWindowsCommandIndex()
+    const found = windowsCommands.get(preset.id)
+    if (found) {
+      command = found.command
+      source = found.source
+    }
   }
   if (!command) return null
   return { preset, command, source }
@@ -979,12 +1434,16 @@ export function runAgent({
     }
   }
 
-  const child = spawn(command, preset.args(prompt, rootDir, { patchPath }), {
+  // Windows 下 .exe 可直接 spawn（路径带空格也安全）；npm 生成的 .cmd/.bat 才需要走 shell。
+  const windowsNeedsShell = isWindows && /\.(?:cmd|bat)$/i.test(command)
+  const spawnCommand =
+    windowsNeedsShell && /\s/.test(command) ? `"${command}"` : command
+  const child = spawn(spawnCommand, preset.args(prompt, rootDir, { patchPath }), {
     cwd: rootDir,
     env,
     stdio: [preset.promptViaStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     windowsHide: true,
-    shell: isWindows,
+    shell: windowsNeedsShell,
     // POSIX 下单独开进程组，停止时可以连同子进程一起结束。
     detached: !isWindows,
   })

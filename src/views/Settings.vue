@@ -307,7 +307,7 @@
               {{ localAgentStore.error }}
             </p>
             <p v-else-if="localAgentStore.isScanning" class="notice">
-              正在扫描 PATH 与常见安装目录…
+              正在扫描 PATH、常见安装目录与桌面应用内置命令行…
             </p>
 
             <div v-if="localAgentStore.installedAgents.length" class="engine-list">
