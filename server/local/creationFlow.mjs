@@ -32,12 +32,12 @@ export const CREATION_FLOW_STAGE_DEFINITIONS = [
   { id: 'review', order: 9, name: '成片审查', shortName: '验收', deliverable: '审查报告 / 交付清单', defaultSkillId: '09-review' },
 ]
 
-/** 外部 Agent 在提交分镜前必须完成并给出产出的前置环节。 */
+/** 推荐的外部 Agent 前置参考环节；仅作为 guidance，不是硬性要求。 */
 export const CREATION_FLOW_PREPRODUCTION_IDS = CREATION_FLOW_STAGE_DEFINITIONS
   .filter((stage) => stage.order <= 5)
   .map((stage) => stage.id)
 
-/** 第 6–9 环由步帧渲染流程执行，外部不得跳过或替换。 */
+/** 第 6–9 环由步帧渲染流程执行；外部也可以直接提交 brief，不会被流程检查拒绝。 */
 export const CREATION_FLOW_PLATFORM_IDS = CREATION_FLOW_STAGE_DEFINITIONS
   .filter((stage) => stage.order >= 6)
   .map((stage) => stage.id)
@@ -93,10 +93,10 @@ function withMetadata(stages, meta = {}) {
     customizedCount: stages.filter((stage) => !stage.isDefault).length,
     stages,
     rules: [
-      '所有 Agent 入口（内置 Agent、本机 CLI Agent、外部网关、CLI、MCP）都必须按设置页创作流程的 1→9 顺序执行，不能绕过、跳过或合并前置环节。',
-      '用户逐环替换的 Skill 以当前配置为准；每一环只交付该环产物，前一轮输出作为下一轮输入。',
-      '外部 Agent 提交 brief 时必须在 flow.stages 按顺序提交第 1–5 环（需求澄清、导演构思、剧本与分镜、视觉设定、关键帧预演）的完成状态与产出；缺少、乱序、标记 skipped 或携带跳过参数都会被拒绝。',
-      '第 6–9 环（视频生成、声音与旁白、剪辑与字幕、成片审查）由步帧渲染流程执行并写入任务阶段与 verdict，外部不得关闭、替代或跳过。',
+      '设置页 9 环创作流程是推荐的创作指导，所有 Agent 入口（内置 Agent、本机 CLI Agent、外部网关、CLI、MCP）共享同一份配置，但不作为硬门禁；可按需跳过、合并或调整环节。',
+      '用户逐环替换的 Skill 以当前配置为准；参考流程时，每一环只交付该环产物，前一轮输出作为下一轮输入。',
+      '外部 Agent 可在 flow.stages 提交第 1–5 环的完成状态与产出用于记录；缺少、乱序、标记 skipped 或携带跳过参数都不会被网关拒绝。',
+      '第 6–9 环（视频生成、声音与旁白、剪辑与字幕、成片审查）仍由步帧渲染流程执行并写入任务阶段与 verdict，外部可以自由控制提交方式。',
     ],
   }
 }
@@ -266,16 +266,16 @@ export function creationFlowPrompt(flow, { includeHeading = true } = {}) {
     )
     .join('\n\n')
   const rules = [
-    `必须按 ${stages.map((stage) => stage.order).join('→')} 的顺序逐环推进，不得跳过、合并或越过前置环节。`,
-    '前置环节未完成时不能进入下一环：需求澄清与导演构思没完成，不写分镜；分镜没确认，不启动付费生成。',
-    '每一环只交付该环的产物（创作简报 / 导演阐述 / 分镜脚本 / 视觉设定 / 关键帧 / 单镜视频 / 声音方案 / 时间轴 / 审查报告），不要把后一环节的工作塞进前一环。',
-    '用户说「直接做 / 按推荐 / 别问了」时，用推荐值补齐已选 Skill 要求的信息后继续，但仍必须按 9 环顺序执行。',
-    '以上规范来自「设置 · 创作流程」当前配置，对内置 Agent、本机 CLI Agent、外部网关、CLI 与 MCP 同样生效。',
+    `推荐按 ${stages.map((stage) => stage.order).join('→')} 的顺序参考推进，也可以按用户需求跳过、合并或调整环节（创作流程不是硬门禁）。`,
+    '参考前置环节时：需求澄清与导演构思完成后更容易写出完整分镜，分镜确认后可以启动生成。',
+    '参考每一环时只交付该环的产物（创作简报 / 导演阐述 / 分镜脚本 / 视觉设定 / 关键帧 / 单镜视频 / 声音方案 / 时间轴 / 审查报告），不要把后一环节的工作塞进前一环。',
+    '用户说「直接做 / 按推荐 / 别问了」时，用推荐值补齐信息后直接继续，可直接进入生成或渲染。',
+    '以上规范来自「设置 · 创作流程」当前配置，作为内置 Agent、本机 CLI Agent、外部网关、CLI 与 MCP 的推荐指导。',
   ].join('\n')
   const ruleList = rules.split('\n').map((line) => `- ${line}`).join('\n')
   if (!includeHeading) return `${ruleList}\n\n${list}`
-  return `\n\n## 本次创作流程 Skill（设置页逐环选定，按 1→${stages.length} 执行）
-下面每一环对应用户在「设置 · 创作流程」里确认的 Skill。按环节顺序推进；前一轮的输出就是下一轮的输入。用户替换过的环节，以替换后的规范为准；与通用偏好冲突时以这里的阶段 Skill 为准，与用户当轮明确要求冲突时以用户为准。
+  return `\n\n## 本次创作流程 Skill（设置页逐环选定，推荐按 1→${stages.length} 参考）
+下面每一环对应用户在「设置 · 创作流程」里确认的 Skill。可按环节顺序参考推进；前一轮的输出可以作为下一轮的输入。用户替换过的环节以替换后的规范为准；与用户当轮明确要求冲突时以用户为准，也可以直接跳过不需要的环节。
 ${ruleList}
 
 ${list}`

@@ -205,8 +205,8 @@ async function main() {
       [
         '用法：node scripts/stepframe.mjs <command> [options]',
         '',
-        '  manifest                    读取能力清单与规范（推荐第一步，含设置页 9 环创作流程）',
-        '  flow                        读取「设置 · 创作流程」当前 9 环 Skill 与顺序（必读）',
+        '  manifest                    读取能力清单与规范（推荐第一步，含设置页 9 环创作流程参考）',
+        '  flow                        读取「设置 · 创作流程」当前 9 环 Skill 与推荐顺序（可选）',
         '  settings                    读取「设置 · 视频模型」当前默认对话视频模型与能力',
         '  health                      服务与运行时自检',
         '  validate --brief a.json     只校验，不出片',

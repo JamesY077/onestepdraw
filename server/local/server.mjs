@@ -545,10 +545,6 @@ async function handleAgentRun(req, res, url) {
     agentVideoModel,
     apiKey: apiKey.length >= 8 && !/\s/.test(apiKey) ? apiKey : '',
     apiBaseUrl,
-    // 模式只决定默认路径：用户明确点名另一条路径时（动画模式要 AIGC 素材、AIGC 模式要代码动画）
-    // 也要放行，否则本机 Agent 只能口头拒绝。付费生成仍受提示词的「仅在用户明确要求时调用」约束。
-    allowGeneration: mode === 'create',
-    allowVoice: mode === 'create',
     onDelta: (text) => send({ type: 'delta', text }),
     onLog: (text) => send({ type: 'log', text }),
   })

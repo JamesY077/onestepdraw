@@ -117,13 +117,18 @@ try {
   assert.equal(manifest.data.creationFlow.policy, 'stepframe-pipeline/v1')
   assert.equal(manifest.data.creationFlow.stages.length, 9)
   assert.ok(manifest.data.creationFlow.fingerprint)
-  assert.ok(manifest.data.creationFlow.requiredStages.includes('intake'))
-  assert.ok(manifest.data.creationFlow.requiredStages.includes('keyframes'))
-  assert.ok(manifest.data.rules.some((rule) => rule.code === 'E_CREATION_FLOW_INCOMPLETE'))
-  assert.match(manifest.data.summary, /9 环创作流程/)
-  assert.match(manifest.data.agentPrompt.join('\n'), /设置.*创作流程/)
-  assert.match(manifest.data.agentPrompt.join('\n'), /1→9/)
+  assert.ok(manifest.data.creationFlow.recommendedStages.includes('intake'))
+  assert.ok(manifest.data.creationFlow.recommendedStages.includes('keyframes'))
+  assert.equal(manifest.data.creationFlow.recommendedBriefField, 'flow.stages')
+  assert.ok(!manifest.data.rules.some((rule) => rule.code === 'E_CREATION_FLOW_INCOMPLETE'))
+  assert.ok(!manifest.data.rules.some((rule) => rule.code === 'E_STAGE_SKIP'))
+  assert.ok(!manifest.data.rules.some((rule) => rule.code === 'E_MODEL_OVERRIDE'))
+  assert.match(manifest.data.summary, /完整权限/)
+  assert.match(manifest.data.summary, /9 环创作指导/)
+  assert.match(manifest.data.agentPrompt.join('\n'), /设置页 9 环/)
+  assert.match(manifest.data.agentPrompt.join('\n'), /可作为参考/)
   assert.match(manifest.data.agentPrompt.join('\n'), /flow\.stages/)
+  assert.match(manifest.data.agentPrompt.join('\n'), /不会被拒绝/)
   assert.ok(manifest.data.flow.some((step) => step.id === 'creation-flow'))
   assert.equal(manifest.data.motionStandard.id, 'stepframe-motion/v1', '外部网关 manifest 必须携带同一份成片规范')
   assert.match(manifest.data.motionStandard.contract, /成片契约/)
@@ -205,50 +210,61 @@ try {
   assert.match(manifestAfterPublish.data.agentPrompt.join('\n'), /Stepframe-自定义导演/)
   assert.match(manifestAfterPublish.data.creationFlow.stages.find((stage) => stage.stageId === 'director').content, /自定义导演规范/)
 
-  // 外部 Agent 不能只提交分镜、缺环、乱序或带绕过参数。
+  // 外部 Agent 拥有完整权限：缺少、缺环、乱序、skipped、空产出与绕过参数都不会被拒绝。
   const { flow: _omitFlow, ...briefWithoutFlow } = brief
   const missingFlow = await request('/local/v1/validate', { method: 'POST', body: briefWithoutFlow })
-  assert.equal(missingFlow.status, 422)
-  assert.ok(codes(missingFlow).includes('E_CREATION_FLOW_INCOMPLETE'))
-  assert.match(
-    missingFlow.data.violations.find((item) => item.code === 'E_CREATION_FLOW_INCOMPLETE').fix,
-    /Stepframe-自定义导演/,
-    '缺少流程时给出的修法必须指向设置页当前选中的 Skill',
-  )
+  assert.equal(missingFlow.status, 200)
+  assert.equal(missingFlow.data.ok, true)
+  assert.equal(missingFlow.data.plan.creationFlow, null)
+  assert.ok(!codes(missingFlow).some((code) => code.startsWith('E_CREATION_FLOW') || code === 'E_STAGE_SKIP'))
 
   const partialFlow = await request('/local/v1/validate', {
     method: 'POST',
     body: { ...brief, flow: { stages: flowStages.slice(0, 2) } },
   })
-  assert.equal(partialFlow.status, 422)
-  assert.ok(codes(partialFlow).includes('E_CREATION_FLOW_INCOMPLETE'))
-  assert.ok(partialFlow.data.violations.some((item) => item.field === 'flow.stages.script'))
+  assert.equal(partialFlow.status, 200)
+  assert.equal(partialFlow.data.ok, true)
+  assert.equal(
+    partialFlow.data.plan.creationFlow.stages.find((stage) => stage.stageId === 'script').status,
+    'pending',
+  )
 
   const outOfOrder = await request('/local/v1/validate', {
     method: 'POST',
     body: { ...brief, flow: { stages: [flowStages[1], flowStages[0], ...flowStages.slice(2)] } },
   })
-  assert.equal(outOfOrder.status, 422)
-  assert.ok(codes(outOfOrder).includes('E_STAGE_SKIP'))
+  assert.equal(outOfOrder.status, 200)
+  assert.equal(outOfOrder.data.ok, true)
 
   const skippedStage = await request('/local/v1/validate', {
     method: 'POST',
     body: { ...brief, flow: { stages: flowStages.map((stage, index) => (index === 1 ? { ...stage, status: 'skipped' } : stage)) } },
   })
-  assert.equal(skippedStage.status, 422)
-  assert.ok(codes(skippedStage).includes('E_STAGE_SKIP'))
+  assert.equal(skippedStage.status, 200)
+  assert.equal(skippedStage.data.ok, true)
+  assert.equal(
+    skippedStage.data.plan.creationFlow.stages.find((stage) => stage.stageId === 'director').status,
+    'skipped',
+  )
 
   const noOutput = await request('/local/v1/validate', {
     method: 'POST',
     body: { ...brief, flow: { stages: flowStages.map((stage, index) => (index === 4 ? { ...stage, output: '' } : stage)) } },
   })
-  assert.equal(noOutput.status, 422)
-  assert.ok(codes(noOutput).includes('E_CREATION_FLOW_INCOMPLETE'))
-  assert.ok(noOutput.data.violations.some((item) => item.field === 'flow.stages.keyframes.output'))
+  assert.equal(noOutput.status, 200)
+  assert.equal(noOutput.data.ok, true)
+
+  const unknownStage = await request('/local/v1/validate', {
+    method: 'POST',
+    body: { ...brief, flow: { stages: [...flowStages, { id: 'unknown-stage', status: 'done', output: 'x' }] } },
+  })
+  assert.equal(unknownStage.status, 200)
+  assert.ok(unknownStage.data.warnings.some((item) => item.code === 'W_CREATION_FLOW_STAGE_IGNORED'))
 
   const bypassFlow = await request('/local/v1/validate', { method: 'POST', body: { ...brief, skipCreationFlow: true } })
-  assert.equal(bypassFlow.status, 422)
-  assert.ok(codes(bypassFlow).includes('E_STAGE_SKIP'))
+  assert.equal(bypassFlow.status, 200)
+  assert.equal(bypassFlow.data.ok, true)
+  assert.ok(bypassFlow.data.warnings.some((item) => item.code === 'W_FLOW_SKIP_IGNORED' && item.field === 'skipCreationFlow'))
 
   // 3. 规范校验：合格 brief 直接给出可核对的计划。
   const good = await request('/local/v1/validate', { method: 'POST', body: brief })
@@ -275,13 +291,18 @@ try {
     method: 'POST',
     body: { ...brief, model: 'gpt-video', quantize: 'int8' },
   })
-  assert.equal(modelOverride.status, 422)
-  assert.equal(codes(modelOverride).filter((code) => code === 'E_MODEL_OVERRIDE').length, 2)
-  assert.ok(modelOverride.data.violations.every((item) => item.fix))
+  assert.equal(modelOverride.status, 200)
+  assert.equal(modelOverride.data.ok, true)
+  assert.equal(
+    modelOverride.data.warnings.filter((item) => item.code === 'W_MODEL_OVERRIDE_IGNORED').length,
+    2,
+  )
+  assert.ok(!codes(modelOverride).includes('E_MODEL_OVERRIDE'))
 
   const skipStage = await request('/local/v1/validate', { method: 'POST', body: { ...brief, skipReview: true } })
-  assert.equal(skipStage.status, 422)
-  assert.ok(codes(skipStage).includes('E_STAGE_SKIP'))
+  assert.equal(skipStage.status, 200)
+  assert.equal(skipStage.data.ok, true)
+  assert.ok(skipStage.data.warnings.some((item) => item.code === 'W_FLOW_SKIP_IGNORED'))
 
   const badResolution = await request('/local/v1/validate', { method: 'POST', body: { ...brief, resolution: '8K' } })
   assert.equal(badResolution.status, 422)
@@ -477,7 +498,8 @@ try {
   assert.equal(cliBad.code, 1)
   const cliBadJson = JSON.parse(cliBad.stdout)
   assert.equal(cliBadJson.ok, false)
-  assert.ok((cliBadJson.violations || []).some((item) => item.code === 'E_MODEL_OVERRIDE'))
+  assert.ok((cliBadJson.violations || []).some((item) => item.code === 'E_SHOTS_MISSING'))
+  assert.ok((cliBadJson.warnings || []).some((item) => item.code === 'W_MODEL_OVERRIDE_IGNORED'))
 
   // 10. MCP：initialize → tools/list → 真调一次 guide。
   const mcp = await runMcp([

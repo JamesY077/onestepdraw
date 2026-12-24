@@ -153,26 +153,15 @@ try {
   const globalMotionPrompt = revision.buildMotionEditSystemPrompt([motion], 'builtin', { wholeAnimationScope: true })
   assert.match(globalMotionPrompt, /覆盖整个动画的修改要求/)
   assert.match(globalMotionPrompt, /全部动效工程/)
+  // 全权限开放：任何模式、任何片段类型与混选都不再被宿主拒绝。
   assert.equal(revision.validateSelectedClipMode([image, video, audio], 'aigc'), null)
   assert.equal(revision.validateSelectedClipMode([motion, animation], 'animation'), null)
-  const aigcModeMismatch = revision.validateSelectedClipMode([motion], 'aigc')
-  assert.equal(aigcModeMismatch?.code, 'mode-mismatch')
-  assert.match(aigcModeMismatch?.message || '', /只能修改图片、视频、音频等 AIGC 片段/)
-  assert.match(aigcModeMismatch?.message || '', /切换到「动画模式」/)
-  const animationModeMismatch = revision.validateSelectedClipMode([image], 'animation')
-  assert.equal(animationModeMismatch?.code, 'mode-mismatch')
-  assert.match(animationModeMismatch?.message || '', /只能修改动效工程与代码动画片段/)
-  assert.match(animationModeMismatch?.message || '', /切换到「AIGC 模式」/)
-  const crossMode = revision.validateSelectedClipMode([motion], 'animation', { requestedAigcConversion: true })
-  assert.equal(crossMode?.code, 'cross-mode-instruction')
-  assert.match(crossMode?.message || '', /切换到「AIGC 模式」/)
+  assert.equal(revision.validateSelectedClipMode([motion], 'aigc'), null)
+  assert.equal(revision.validateSelectedClipMode([image], 'animation'), null)
+  assert.equal(revision.validateSelectedClipMode([motion], 'animation', { requestedAigcConversion: true }), null)
   assert.equal(revision.validateSelectedClipMode([motion], 'aigc', { requestedAigcConversion: true }), null)
   for (const engine of ['aigc', 'animation']) {
-    const mixedError = revision.validateSelectedClipMode([image, motion], engine)
-    assert.equal(mixedError?.code, 'mixed')
-    assert.match(mixedError?.message || '', /不能混选/)
-    assert.match(mixedError?.message || '', /切换到「AIGC 模式」/)
-    assert.match(mixedError?.message || '', /切换到「动画模式」/)
+    assert.equal(revision.validateSelectedClipMode([image, motion], engine), null)
   }
 
   const attachmentImage = {
@@ -1566,8 +1555,8 @@ try {
   assert.match(globalClipContext, /含整个动画范围要求/)
   assert.match(globalClipContext, /全部动效工程/)
   assert.doesNotMatch(globalClipContext, /只改这些/)
-  assert.match(motionContext, /当前在动画模式下只能修改动效工程源码/)
-  assert.match(motionContext, /提醒其切换到「AIGC 模式」/)
+  assert.match(motionContext, /所有模式与引擎都可直接编辑动效工程源码/)
+  assert.match(motionContext, /不需要切换模式/)
   assert.ok(
     motionContext.indexOf('本轮要求：主标题改成') < motionContext.indexOf('本轮要求：Logo 放大 10%'),
     '元素意见必须按各自元素顺序绑定，不能串到另一个元素上',
@@ -2063,15 +2052,22 @@ try {
   assert.match(prompt, /先真正看图再动手/)
   assert.match(prompt, /首帧已成立/)
   assert.match(prompt, /首帧状态 \/ 视觉事件 \/ 落点/)
-  assert.match(prompt, /选中时间轴片段时必须遵守模式边界/)
-  assert.match(prompt, /动画模式只能修改动效工程与代码动画片段/)
-  assert.match(prompt, /切换到「AIGC 模式」/)
-  assert.match(prompt, /混选两类片段/)
+  assert.match(prompt, /选中时间轴片段时.*按片段真实类型处理/)
+  assert.match(prompt, /所有模式与引擎都可使用以上全部工具/)
+  assert.match(prompt, /同一轮可混合选择/)
+  assert.match(prompt, /无需用户切换模式或分开选择/)
+  assert.doesNotMatch(prompt, /模式边界/)
+  assert.doesNotMatch(prompt, /切换到「AIGC 模式」/)
   const aigcPrompt = buildAgentSystemPrompt({ mode: 'create', automation: 'default', creativeEngine: 'aigc' })
-  assert.match(aigcPrompt, /AIGC 模式只能修改图片、视频、音频等 AIGC 片段/)
-  assert.match(aigcPrompt, /切换到「动画模式」/)
+  assert.match(aigcPrompt, /当前默认走 AIGC 链路/)
+  assert.match(aigcPrompt, /不需要切换模式/)
+  assert.doesNotMatch(aigcPrompt, /AIGC 模式只能修改图片、视频、音频等 AIGC 片段/)
+  assert.doesNotMatch(aigcPrompt, /切换到「动画模式」/)
   const chatPrompt = buildAgentSystemPrompt({ mode: 'chat', automation: 'default' })
   assert.match(chatPrompt, /「要不要继续」不是需要拍板的问题/)
+  assert.match(chatPrompt, /所有模式已开放完整工具集/)
+  assert.match(chatPrompt, /同样拥有全部工具与完整权限/)
+  assert.match(chatPrompt, /不要调用 suggest_create_mode 或输出 onestep-mode-handoff/)
 
   // 剪辑台改稿同样受成片规范约束：不能把首帧改回空白，也不能删掉本镜的视觉事件。
   const motionEditPrompt = revision.buildMotionEditSystemPrompt([{
@@ -2102,12 +2098,12 @@ try {
   ]) {
     assert.match(text, /AIGC 模式优先|AIGC 模式默认/, `${label} 必须写清 AIGC 模式默认链路`)
     assert.match(text, /动画模式优先|动画模式默认/, `${label} 必须写清动画模式默认链路`)
-    assert.match(text, /AIGC 模式只(?:能)?修改/, `${label} 必须写清 AIGC 模式只修改 AIGC 片段`)
-    assert.match(text, /动画模式只(?:能)?修改/, `${label} 必须写清动画模式只修改动画片段`)
-    assert.match(text, /混选/, `${label} 必须写清禁止混选两类片段`)
-    assert.match(text, /切换/, `${label} 必须写清跨模式交互提醒用户切换模式`)
+    assert.match(text, /全权限开放/, `${label} 必须写清所有 Agent 全权限开放`)
+    assert.match(text, /混选/, `${label} 必须写清混选按片段类型处理`)
+    assert.match(text, /不需要切换模式|无需(?:用户)?切换模式|不再要求用户先切换模式/, `${label} 必须说明不需要切换模式`)
     assert.match(text, /原位替换/, `${label} 必须说明生成后原位替换`)
     assert.match(text, /motionId/, `${label} 必须说明替换后清除旧工程绑定`)
+    assert.doesNotMatch(text, /模式边界|禁止混选|只能修改图片|只能修改动效|切换到「AIGC 模式」|切换到「动画模式」/, `${label} 不得残留旧的模式硬拦截`)
   }
   assert.match(pipelineVideoSkill, /点名镜号只覆盖该镜/)
   assert.match(pipelineVideoSkill, /逐镜混合引擎/)
@@ -2226,21 +2222,20 @@ try {
   assert.ok(slowStamps.every((value, index) => index === 0 || value > slowStamps[index - 1]), '慢放取帧时间戳单调递增')
   assert.ok(slowStamps.at(-1) <= 5.167, '慢放不能读到素材尾帧之后')
 
-  // 通用模式：由 AI 按片段类型选择链路，不预设具体引擎；混选仍须拦截并给出通用模式专用提示。
+  // 通用模式：由 AI 按片段类型选择链路，不预设具体引擎；混选同样不再拒绝。
   assert.equal(revision.validateSelectedClipMode([image, video, audio], 'general'), null)
   assert.equal(revision.validateSelectedClipMode([motion, animation], 'general'), null)
   assert.equal(revision.validateSelectedClipMode([motion], 'general', { requestedAigcConversion: true }), null)
-  const generalMixedError = revision.validateSelectedClipMode([image, motion], 'general')
-  assert.equal(generalMixedError?.code, 'mixed')
-  assert.match(generalMixedError.message, /通用模式/)
-  assert.match(generalMixedError.message, /按片段类型由 AI 选择/)
+  assert.equal(revision.validateSelectedClipMode([image, motion], 'general'), null)
   const generalMotionPrompt = revision.buildMotionEditSystemPrompt([motion], 'builtin', { generalMode: true })
   assert.match(generalMotionPrompt, /当前处于通用模式/)
   assert.match(generalMotionPrompt, /明确要求改用 AIGC/)
+  assert.match(generalMotionPrompt, /不需要用户切换模式/)
   assert.doesNotMatch(generalMotionPrompt, /当前处于动画模式/)
   const animationMotionPrompt = revision.buildMotionEditSystemPrompt([motion], 'builtin')
   assert.match(animationMotionPrompt, /当前处于动画模式/)
-  assert.match(animationMotionPrompt, /切换到「AIGC 模式」/)
+  assert.match(animationMotionPrompt, /不需要用户切换模式/)
+  assert.doesNotMatch(animationMotionPrompt, /切换到「AIGC 模式」/)
 
   // 通用模式的对话路由：不绕过模型直接进入附件素材编辑；只有 AIGC 模式保留直改。
   const directAttachmentEditInput = {
@@ -2295,7 +2290,8 @@ try {
   assert.match(generalSystemPrompt, /创作对话 · 通用模式/)
   assert.match(generalSystemPrompt, /由你根据用户目标、参考素材与交付物自行判断/)
   assert.match(generalSystemPrompt, /每个 shot 必须显式填写 engine="animation" 或 engine="aigc"/)
-  assert.match(generalSystemPrompt, /通用模式的原生工具/)
+  assert.match(generalSystemPrompt, /当前是通用模式/)
+  assert.match(generalSystemPrompt, /不需要切换模式/)
   const generalFlowPrompt = createSkillModule.createFlowSystemPrompt({
     automation: 'default',
     creativeEngine: 'general',

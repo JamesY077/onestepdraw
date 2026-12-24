@@ -28,7 +28,6 @@ import type {
   AgentTemplateRef,
   AgentToolActivity,
 } from '@/types/agent'
-import { buildAgentSystemPrompt } from '@/features/agent/prompt'
 import {
   describeEngineTurnDirective,
   engineForShot,
@@ -59,7 +58,6 @@ import {
   mediaReferenceForClip,
   requestsWholeAnimationEdit,
   routeSelectedClips,
-  validateSelectedClipMode,
   stripAgentAnimationBlocks,
 } from '@/features/agent/clipRevision'
 import { buildTemplateStyleContract, STYLE_CONTRACT_MARK } from '@/features/template/styleContract'
@@ -140,8 +138,6 @@ import {
 } from '@/features/agent/production'
 import {
   agentToolsForMode,
-  mediaSelectionTools,
-  motionSelectionTools,
   presentAgentToolCall,
 } from '@/features/agent/toolDefinitions'
 
@@ -542,25 +538,16 @@ export const useAgentStore = defineStore('agent', () => {
     const storyboardSummary = describeStoryboardPlan(conversation.storyboard) || undefined
     const automation = conversation.automation || 'default'
 
-    // 创作对话带上设置页「创作流程」的 9 环 Skill：
-    // 先问清需求与导演构思，再拆分镜、做关键帧、生成、配音、剪辑与审查。
-    if ((conversation.mode || 'chat') === 'create') {
-      return createFlowSystemPrompt({
-        automation,
-        creativeEngine: conversation.creativeEngine || 'aigc',
-        projectSummary,
-        productionSummary,
-        storyboardSummary,
-        extraSkills: skills,
-        pipelineSkills,
-      })
-    }
-
-    return buildAgentSystemPrompt({
-      mode: 'chat',
+    // 所有模式都注入完整能力、项目上下文与推荐创作流程 Skill。
+    return createFlowSystemPrompt({
+      mode: conversation.mode || 'chat',
       automation,
+      creativeEngine: conversation.creativeEngine || 'aigc',
       projectSummary,
-      skills,
+      productionSummary,
+      storyboardSummary,
+      extraSkills: skills,
+      pipelineSkills,
     })
   }
 
@@ -814,7 +801,7 @@ ${text}`
     const latestClipOptions = latestUser
       ? {
           wholeAnimationScope: requestsWholeAnimationEdit(latestUser.content),
-          aigcConversion: conversation.mode === 'create' &&
+          aigcConversion:
             (latestSelectedRoute === 'motion' || latestSelectedRoute === 'animation') &&
             selectedClipsShouldUseAigc(
               conversation,
@@ -901,10 +888,8 @@ ${text}`
       .slice(-MAX_CONTEXT_MESSAGES)
     const latestUser = latestUserMessage(source)
     const engineMode = conversation.creativeEngine || 'aigc'
-    const animationMode =
-      conversation.mode === 'create' && engineMode === 'animation'
-    const generalMode =
-      conversation.mode === 'create' && engineMode === 'general'
+    const animationMode = engineMode === 'animation'
+    const generalMode = engineMode === 'general'
     const engineDirective = latestUser
       ? describeEngineTurnDirective(latestUser.content, engineMode)
       : ''
@@ -918,7 +903,7 @@ ${text}`
           selectedClipInstructionText(message.clips || [], latestUser?.content || ''),
         )
       const protocols: string[] = []
-      if (message === latestUser && engineDirective && conversation.mode === 'create') {
+      if (message === latestUser && engineDirective) {
         protocols.push(`[本轮引擎指令]\n${engineDirective}`)
       }
       if (message === latestUser && message.knowledge?.length) {
@@ -949,7 +934,7 @@ ${text}`
         // 通用模式由 AI 判断链路：需要动效工程时可直接调用本地接口，但不要默认把需求锁死为动画。
         protocols.push(`[通用模式能力]\n本轮由你自行判断走代码动画/动效工程还是 AIGC 生成；先遵守服务器提示词里的通用模式判定标准，并在回复里说明选择理由。用户明确点名时服从用户。`)
         if (clipRoute !== 'animation') protocols.push(`[本机运行环境]\n${buildLocalMotionRuntimePrompt()}`)
-      } else if (conversation.mode === 'create' && !selectedMotionToAigc) {
+      } else if (!selectedMotionToAigc) {
         // AIGC 模式默认走生成；用户本轮明确点名动效工程时，本机 Agent 也需要端点才能动手。
         protocols.push(`[跨模式动效能力]\n用户本轮明确要求动效工程、模板复刻或代码动画时，可用以下本地接口，默认不要主动使用：\n${buildLocalMotionRuntimePrompt()}`)
       }
@@ -1158,7 +1143,7 @@ ${text}`
     generation: AgentGeneration,
     options: { at?: number; shot?: AgentStoryboardShot } = {},
   ) {
-    if (conversation.mode !== 'create' || !conversation.projectId) return
+    if (!conversation.projectId) return
     if (
       (generation.intent === 'edit' && generation.targetClipId) ||
       generation.status !== 'succeeded' ||
@@ -1275,36 +1260,16 @@ ${text}`
     }
   }
 
-  /** 普通模式只提议交接；误输出的生成工具也转换成确认卡，绝不在这里执行。 */
+  /** 兼容历史回复里的显式模式交接；普通对话里的生成工具按完整权限直接执行。 */
   function applyCreativeHandoffFromReply(conversation: AgentConversation, message: AgentMessage) {
     if ((conversation.mode || 'chat') !== 'chat') return
     const block = extractAgentCreativeHandoff(message.content)
     if (block) message.creativeHandoff = block
     if (message.creativeHandoff) return
 
-    const call = extractAgentToolCalls(message.content).find((item) =>
-      [
-        'suggest_create_mode', 'generate_image', 'generate_video', 'generate_storyboard', 'prepare_storyboard',
-        'generate_voiceover', 'open_voice', 'open_3d', 'edit_timeline', 'create_motion_project', 'import_motion_asset',
-        'write_motion_project', 'render_motion_project',
-      ].includes(item.name),
-    )
+    const call = extractAgentToolCalls(message.content).find((item) => item.name === 'suggest_create_mode')
     if (!call) return
-    if (call.name === 'suggest_create_mode') {
-      message.creativeHandoff = normalizeAgentCreativeHandoff(call.args) || undefined
-      return
-    }
-    const task = String(call.args.prompt || call.args.text || '').trim()
-    const reason = '下一步需要实际生成或编辑素材，并在创作项目中继续。'
-    const prompt = task
-      ? `请在创作模式中继续当前任务：${task}`
-      : '请基于当前对话已经确认的内容，在创作模式中继续实际素材创作。'
-    message.creativeHandoff = normalizeAgentCreativeHandoff({
-      target: 'create',
-      engine: call.name.includes('motion_') ? 'animation' : undefined,
-      reason,
-      prompt,
-    }) || undefined
+    message.creativeHandoff = normalizeAgentCreativeHandoff(call.args) || undefined
   }
 
   function dismissCreativeHandoff(messageId: string) {
@@ -1392,7 +1357,7 @@ ${text}`
       message.content = `${stripAgentTimelineBlocks(message.content)}\n\n> 已忽略针对未选中片段的时间轴操作。`
       return true
     }
-    if (conversation.mode === 'create' && conversation.projectId) {
+    if (conversation.projectId) {
       const projects = useEditProjectStore()
       const result = projects.applyTimelineOps(conversation.projectId, ops, expectedRevision)
       if (result.stale) {
@@ -1415,7 +1380,7 @@ ${text}`
 
   /** 本机 Agent 回复里带出的 /generated 链接自动入轨。 */
   function attachLocalMediaToProject(conversation: AgentConversation, content: string) {
-    if (conversation.mode !== 'create' || !conversation.projectId) return
+    if (!conversation.projectId) return
     const projects = useEditProjectStore()
     for (const media of extractMediaUrls(content)) {
       if (projects.hasAssetUrl(conversation.projectId, media.url)) continue
@@ -1780,16 +1745,6 @@ ${text}`
       const styleContract = templateStyleContractFor(conversation)
       if (styleContract?.prompt) built.prompt = `${styleContract.prompt}\n\n${built.prompt}`
     }
-    if (
-      built.kind === 'video' &&
-      conversation.storyboard?.status === 'draft' &&
-      !(built.intent === 'edit' && built.targetClipId)
-    ) {
-      message.status = 'error'
-      message.error = '分镜仍等待确认，本次未发起视频生成。请先在剪辑台确认或修改分镜。'
-      persistNow()
-      return undefined
-    }
     if (!built.targetSourceUrl) {
       const user = latestUserMessage(conversation.messages)
       const reference = attachmentReferenceForGeneration([
@@ -1804,8 +1759,7 @@ ${text}`
     }
     // AIGC 批量生成：同一条用户需求下的所有素材共享批次，
     // 即使被拆成多条助手消息，也按故事顺序统一排队入轨。
-    const aigcBatch = conversation.mode === 'create' &&
-      (conversation.creativeEngine || 'aigc') !== 'animation'
+    const aigcBatch = (conversation.creativeEngine || 'aigc') !== 'animation'
     const userTurnId = latestUserMessage(conversation.messages)?.id || message.id
     if (aigcBatch && !built.batchId) built.batchId = userTurnId
     if (aigcBatch && typeof built.storyOrder !== 'number') {
@@ -2041,22 +1995,7 @@ ${text}`
     }
   }
 
-  function assertVideoStoryboardConfirmed(conversation: AgentConversation) {
-    const plan = conversation.storyboard
-    // 只要分镜已经总确认即可作为上游依据；引擎不同不再硬拒，
-    // 单镜显式切换引擎时由宿主按该镜记录的引擎分别执行。
-    const planHasAigc = !!plan && (plan.engine === 'aigc' ||
-      plan.shots.some((shot) => (shot.engine || plan.engine) === 'aigc'))
-    const confirmed = !!plan && plan.status === 'confirmed' &&
-      (planHasAigc || conversation.creativeEngine === 'animation' || conversation.creativeEngine === 'general')
-    // 没有草案的旧制作单仍可续跑；新视频任务必须先经过剪辑台确认。
-    const legacyProduction = !plan && !!conversation.production
-    if (!confirmed && !legacyProduction) {
-      throw new Error('请先 prepare_storyboard 制作分镜，并在剪辑台确认；本次未发起视频生成。')
-    }
-  }
-
-  /** 只生成确认前参考图；正式视频与 动效工程仍由总确认门禁控制。 */
+  /** 只生成参考图；正式视频与动效工程由后续工具调用决定。 */
   async function prepareStoryboardReferences(
     conversation: AgentConversation,
     previous: AgentStoryboardPlan | undefined,
@@ -3424,7 +3363,6 @@ ${text}`
 
   /** 内置模型与本机 Agent 共用同一套工具路由，选中片段时绝不另起生成任务。 */
   function pendingToolFromReply(
-    conversation: AgentConversation,
     message: AgentMessage,
     selectedClips: AgentClipRef[],
     toolCalls: AgentToolCall[],
@@ -3444,20 +3382,6 @@ ${text}`
     if (!toolCalls.length) return null
 
     const call = toolCalls[0]
-    if (call.name === 'generate_video' && conversation.mode === 'create') {
-      try {
-        assertVideoStoryboardConfirmed(conversation)
-      } catch (error: any) {
-        message.status = 'error'
-        message.error = error?.message || '请先确认分镜。'
-        return null
-      }
-    }
-    if (selectedClips.length) {
-      message.status = 'error'
-      message.error = '选中片段只接受本轮固定目标的修改；本次未执行模型额外返回的生成或跳转工具。'
-      return null
-    }
     if (buildAgentGeneration(call) || call.name === 'generate_voiceover' || call.name === 'open_voice' || call.name === 'open_3d') return call
     if (!visible) {
       message.status = 'error'
@@ -3653,117 +3577,27 @@ ${text}`
     },
   ): Promise<unknown> {
     const mode = conversation.mode || 'chat'
-    const CHAT_READ_ONLY_TOOLS = [
-      'update_plan',
-      'search_knowledge',
-      'read_knowledge',
-      'web_fetch',
-      'browser_open',
-      'suggest_create_mode',
-      'list_motion_templates',
-      'read_motion_template',
-      'read_motion_project',
-    ]
-    if (mode === 'chat' && !CHAT_READ_ONLY_TOOLS.includes(call.name)) {
-      const task = String(call.args.prompt || call.args.text || '').trim()
-      const handoff = normalizeAgentCreativeHandoff({
-        target: 'create',
-        engine: call.name.includes('motion_') ? 'animation' : undefined,
-        reason: '下一步需要实际生成或编辑素材，并在创作项目中继续。',
-        prompt: task
-          ? `请在创作模式中继续当前任务：${task}`
-          : '请基于当前对话已经确认的内容，在创作模式中继续实际素材创作。',
-      })
-      const CHAT_BLOCKED_TOOLS = [
-        'generate_image',
-        'generate_video',
-        'generate_storyboard',
-        'prepare_storyboard',
-        'generate_voiceover',
-        'open_voice',
-        'open_3d',
-        'edit_timeline',
-        'create_motion_project',
-        'import_motion_asset',
-        'write_motion_project',
-        'render_motion_project',
-        'run_animation_pipeline',
-      ]
-      if (handoff && CHAT_BLOCKED_TOOLS.includes(call.name)) {
-        assistant.creativeHandoff = handoff
-        return {
-          ok: true,
-          status: 'confirmation_required',
-          message: '普通对话已阻止该创作工具，仅记录切换建议；等待用户确认，不得执行或声称已经生成。',
-        }
-      }
-      throw new Error('普通对话不执行素材生成、剪辑或工作台跳转；请改用 suggest_create_mode 请求用户确认。')
-    }
-    if (timeline.allowedToolNames && !timeline.allowedToolNames.has(call.name)) {
-      throw new Error(`本轮未开放工具 ${call.name}，已阻止越权调用。`)
-    }
-    // 用户本轮明确指定引擎时，宿主硬门禁：被点名 AIGC 的镜头不能偷偷改用
-    // 动画工程/流水线，被点名动画的镜头也不能被 AIGC 生成脚本替换。
+    // 用户本轮明确指定引擎时，记录提示词偏好；不再硬性拦截跨模式工具调用。
+    // 用户只点名某镜用 AIGC、模型又没写 scene_id 时，宿主把这次生成归到该镜，
+    // 成功后就地替换原动画片段，避免另起一段游离视频。
     const turnEngineIntent = engineIntentForMessage(
       latestUserMessage(conversation.messages)?.content || '',
     )
-    if (turnEngineIntent.explicit) {
-      const scopedEngines = Object.values(turnEngineIntent.shotEngines)
-      const targetsAigc = turnEngineIntent.globalEngine === 'aigc' || scopedEngines.includes('aigc')
-      const targetsAnimation = turnEngineIntent.globalEngine === 'animation' || scopedEngines.includes('animation')
-      const onlyAigc = targetsAigc && !targetsAnimation
-      const onlyAnimation = targetsAnimation && !targetsAigc
-      const MOTION_MUTATION_TOOLS = [
-        'create_motion_project',
-        'import_motion_asset',
-        'write_motion_project',
-        'render_motion_project',
-        'run_animation_pipeline',
-      ]
-      const explicitAigcShotIds = Object.entries(turnEngineIntent.shotEngines)
+    if (
+      turnEngineIntent.explicit &&
+      (call.name === 'generate_image' || call.name === 'generate_video')
+    ) {
+      const callSceneId = normalizeShotId(call.args.scene_id ?? call.args.shot_id)
+      const explicitAigcShots = Object.entries(turnEngineIntent.shotEngines)
         .filter(([, engine]) => engine === 'aigc')
         .map(([id]) => id)
-      const aigcShotMotionIds = explicitAigcShotIds
-        .map((id) => conversation.production?.shots.find((shot) => shot.id === id)?.motionId)
-        .filter(Boolean)
-      const motionTargetsAigcShot = MOTION_MUTATION_TOOLS.includes(call.name) && (
-        explicitAigcShotIds.some((id) => {
-          const name = String(call.args.name || call.args.title || '')
-          return new RegExp(`(^|[^A-Za-z0-9])${id}([^0-9]|$)`).test(name)
-        }) ||
-        (!!call.args.motionId && aigcShotMotionIds.includes(String(call.args.motionId)))
-      )
-      if ((onlyAigc && MOTION_MUTATION_TOOLS.includes(call.name)) || motionTargetsAigcShot) {
-        throw new Error('用户本轮明确要求用 AIGC 引擎处理目标镜头，不能改用动画工程或动画流水线；请调用 generate_video，或调用 prepare_storyboard 由宿主按 AIGC 准备参考图并进入视频队列。')
-      }
-      const callSceneId = normalizeShotId(call.args.scene_id ?? call.args.shot_id)
-      if (call.name === 'generate_image' || call.name === 'generate_video') {
-        const explicitShotEngine = callSceneId
-          ? turnEngineIntent.shotEngines[callSceneId] ||
-            (turnEngineIntent.globalEngine && !turnEngineIntent.shotEngines[callSceneId]
-              ? turnEngineIntent.globalEngine
-              : undefined)
-          : undefined
-        if (onlyAnimation || explicitShotEngine === 'animation') {
-          throw new Error(
-            callSceneId
-              ? `用户本轮明确要求 ${callSceneId} 走动画引擎，不能用 AIGC 生成替代；请使用 prepare_storyboard 或动画工程工具。`
-              : '用户本轮明确要求动画引擎，不能用 AIGC 生成替代；请使用 prepare_storyboard 或动画工程工具。',
-          )
-        }
-        // 用户只点名某镜用 AIGC、模型又没写 scene_id 时，宿主把这次生成归到该镜，
-        // 成功后就地替换原动画片段，避免另起一段游离视频。
-        const explicitAigcShots = Object.entries(turnEngineIntent.shotEngines)
-          .filter(([, engine]) => engine === 'aigc')
-          .map(([id]) => id)
-        const autoSceneId = !callSceneId && explicitAigcShots.length === 1
-          ? explicitAigcShots[0]
-          : ''
-        if (callSceneId || autoSceneId) {
-          call = {
-            ...call,
-            args: { ...call.args, scene_id: callSceneId || autoSceneId },
-          }
+      const autoSceneId = !callSceneId && explicitAigcShots.length === 1
+        ? explicitAigcShots[0]
+        : ''
+      if (callSceneId || autoSceneId) {
+        call = {
+          ...call,
+          args: { ...call.args, scene_id: callSceneId || autoSceneId },
         }
       }
     }
@@ -3779,28 +3613,11 @@ ${text}`
       }
     }
 
-    if (
-      conversation.automation === 'auto' &&
-      conversation.storyboard?.status === 'draft' &&
-      ['generate_video', 'generate_storyboard', 'create_motion_project', 'import_motion_asset', 'write_motion_project', 'review_motion_project', 'render_motion_project'].includes(call.name)
-    ) {
-      throw new Error('完全模式已自动确认本轮分镜，宿主会在本轮结束后直接逐镜执行；本轮不要继续调用生成或工程工具。')
-    }
-
     if (call.name === 'run_animation_pipeline') {
-      if (conversation.storyboard?.status === 'draft') {
-        throw new Error('分镜仍等待用户在剪辑台确认；确认前不要启动成片流水线。')
-      }
       return executePipelineTool(call, conversation)
     }
 
     if (call.name.includes('motion_')) {
-      if (
-        conversation.storyboard?.status === 'draft' &&
-        ['create_motion_project', 'import_motion_asset', 'write_motion_project', 'render_motion_project'].includes(call.name)
-      ) {
-        throw new Error('分镜仍等待用户在剪辑台确认；确认前只能读取模板或修改分镜草案。')
-      }
       return executeMotionTool(call, conversation, timeline)
     }
 
@@ -3940,7 +3757,7 @@ ${text}`
     }
 
     if (call.name === 'edit_timeline') {
-      if (conversation.mode !== 'create' || !conversation.projectId) {
+      if (!conversation.projectId) {
         throw new Error('当前对话没有关联剪辑项目，未修改时间轴。')
       }
       const extracted = normalizeAgentTimelineOps(call.args.ops)
@@ -4008,7 +3825,6 @@ ${text}`
           message: referenceHint,
         }
       }
-      if (call.name === 'generate_video') assertVideoStoryboardConfirmed(conversation)
       const generation = buildAgentGeneration(call)
       if (!generation) throw new Error('缺少可执行的 prompt 生成参数。')
       // 长任务保持既有后台卡片语义；started 仅表示本地任务已启动，不代表上游已受理。
@@ -4022,7 +3838,6 @@ ${text}`
     }
 
     if (call.name === 'generate_voiceover') {
-      if (conversation.mode !== 'create') throw new Error('普通对话不能调用语音合成。')
       return generateVoiceover(call, conversation)
     }
 
@@ -4058,7 +3873,7 @@ ${text}`
       clips: targetUser?.clips,
       attachments: targetUser?.attachments,
       templates: targetUser?.templates,
-      creativeEngine: conversation.mode === 'create' ? creativeEngine : undefined,
+      creativeEngine,
     })
     const wholeAnimationEdit = requestsWholeAnimationEdit(targetUser?.content || '')
     const projectAnimationClips = wholeAnimationEdit && conversation.projectId
@@ -4079,10 +3894,9 @@ ${text}`
         ])
       : undefined
     // 记下发起时的项目版本：模型回复期间若有人手动改时间轴，落盘前会发现并放弃覆盖。
-    let startRevision =
-      conversation.mode === 'create' && conversation.projectId
-        ? useEditProjectStore().revisionOf(conversation.projectId)
-        : undefined
+    let startRevision = conversation.projectId
+      ? useEditProjectStore().revisionOf(conversation.projectId)
+      : undefined
     authExpired.value = false
     let pendingTool: AgentToolCall | null = null
     let pendingMediaAttachments: AgentAttachment[] | null = null
@@ -4094,24 +3908,21 @@ ${text}`
     const uploadSkillsText = useSkillStore()
       .activeSkills.map((skill, index) => `### ${index + 1}. ${skill.name}\n${skill.content}`)
       .join('\n\n')
-    // 创作流程以结构化阶段单独传给本地服务：必须保留逐环标题、顺序与"不得跳过"约束，
+    // 创作流程以结构化阶段单独传给本地服务：保留逐环标题、顺序与推荐说明，
     // 不能和普通上传 Skill 平铺在一起被降级成「已启用 Skill」。
-    const pipelineSkills = conversation.mode === 'create'
-      ? usePipelineStore().promptStages.map((stage) => ({
+    const pipelineSkills = usePipelineStore().promptStages.map((stage) => ({
           stageId: stage.stageId,
           stageName: stage.stageName,
           stageOrder: stage.stageOrder,
           skillName: stage.name,
           content: stage.content,
-          group: stage.group,
-          isDefault: stage.isDefault,
-        }))
-      : []
+      group: stage.group,
+      isDefault: stage.isDefault,
+    }))
     const skillsText = uploadSkillsText
 
     const selectedMotionOrAnimation = selectedRoute === 'motion' || selectedRoute === 'animation'
     const requestedAigcConversion =
-      conversation.mode === 'create' &&
       selectedMotionOrAnimation &&
       selectedClipsShouldUseAigc(
         conversation,
@@ -4120,16 +3931,11 @@ ${text}`
       )
     // 选中 AIGC 图片/视频，或显式把选中动效片段改用 AIGC：必须先由聊天模型做需求分析与改写提示词，
     // 再由它调用带 target_clip_id 的 generate_image / generate_video 完成串联生成与原位替换。
-    const mediaRevisionSelection = conversation.mode === 'create' &&
-      ((selectedRoute === 'media' && (creativeEngine === 'aigc' || creativeEngine === 'general')) || requestedAigcConversion)
+    const mediaRevisionSelection =
+      (selectedRoute === 'media' && (creativeEngine === 'aigc' || creativeEngine === 'general')) || requestedAigcConversion
 
     try {
-      const selectedClipModeError = validateSelectedClipMode(selectedClips, creativeEngine, {
-        requestedAigcConversion,
-      })
       if (
-        !selectedClipModeError &&
-        conversation.mode === 'create' &&
         conversation.projectId &&
         selectedRoute === 'motion' &&
         !requestedAigcConversion
@@ -4157,19 +3963,11 @@ ${text}`
         }
         startRevision = projects.revisionOf(conversation.projectId)
       }
-      if (selectedClipModeError) {
-        assistant.model = '片段模式校验'
-        assistant.status = 'error'
-        assistant.error = selectedClipModeError.message
-      } else if (requestRoute === 'attachment-media' && conversation.mode === 'create' && creativeEngine === 'aigc') {
+      if (requestRoute === 'attachment-media' && creativeEngine === 'aigc') {
         assistant.model = '多模态素材编辑'
         assistant.content = `已将 ${targetUser?.attachments?.length || 0} 份原素材与你的原话提交给对应模型，未经过文生视频改写。`
         assistant.status = 'done'
         pendingMediaAttachments = targetUser?.attachments || []
-      } else if (selectedRoute === 'mixed') {
-        assistant.model = '选中片段路由'
-        assistant.status = 'error'
-        assistant.error = '代码动画、媒体与音频不能混在同一轮修改。请按类型分别选择后发送；本次未修改任何片段。'
       } else if (engine && !mediaRevisionSelection) {
         assistant.model = engine.name
         // 本机 Agent 首字节可能要等几十秒：先把启动状态放进运行日志，
@@ -4232,7 +4030,7 @@ ${text}`
         } else {
           assistant.status = 'done'
           const raw = assistant.content
-          if (selectedRoute === 'animation') {
+          if (selectedRoute === 'animation' && /```onestep-animation/.test(raw)) {
             applyAnimationEditsFromReply(conversation, assistant, selectedClips, startRevision)
             await attachMotionClipsFromReply(conversation, extractAgentMotionClips(raw))
             assistant.content = stripAgentControlBlocks(assistant.content)
@@ -4249,11 +4047,7 @@ ${text}`
             let localReviewFailure = ''
             // 本机 CLI 交付物走与内置 Agent 相同的验收门禁：check + 真实画面帧。
             // 完全模式下不合格镜头最多自动退回修稿两轮，仍不通过就如实标记失败，不把问题镜头当完成。
-            if (
-              conversation.mode === 'create' &&
-              (creativeEngine === 'animation' || creativeEngine === 'general') &&
-              !requestedAigcConversion
-            ) {
+            if (!requestedAigcConversion) {
               const localMotion = useMotionStore()
               const localProjects = useEditProjectStore()
               let localList = localMotion.projects
@@ -4398,10 +4192,9 @@ ${text}`
             applyCreativeHandoffFromReply(conversation, assistant)
             assistant.content = stripAgentControlBlocks(assistant.content)
             pendingTool = pendingToolFromReply(
-              conversation,
               assistant,
               selectedClips,
-              conversation.mode === 'chat' ? [] : toolCalls,
+              toolCalls,
               timelineHandled,
             )
             if (localReviewFailure) {
@@ -4427,22 +4220,11 @@ ${text}`
           revision: startRevision,
           allowedClipIds,
           allowedMotionIds,
-          selectedClips: mediaRevisionSelection ? selectedClips : undefined,
+          selectedClips: selectedClips.length ? selectedClips : undefined,
         }
-        const createMode = conversation.mode === 'create'
-        // 知识库工具 schema 保持现状（避免改变普通对话 6 / 创作模式 23 的工具契约）；
-        // 是否允许访问知识库由 executeBuiltinTool 按本轮用户实际勾选的 knowledge refs 严格门禁：
-        // 未选择任何知识库时直接拒绝，绝不落到 ima。
-        const nativeTools =
-          selectedClips.length
-            ? mediaRevisionSelection
-              ? mediaSelectionTools()
-              : selectedRoute === 'motion'
-                ? motionSelectionTools()
-                : []
-            : agentToolsForMode(createMode ? 'create' : 'chat', creativeEngine, preferredEngine)
-        // schema、原生调用和旧文本工具共用同一权限集合，不能靠模型自觉。
-        timeline.allowedToolNames = new Set(nativeTools.map((tool) => tool.function.name))
+        // 普通对话与创作对话都开放完整工具集；知识库仍由 executeBuiltinTool
+        // 按本轮用户实际勾选的 knowledge refs 严格门禁：未选择时绝不访问 ima。
+        const nativeTools = agentToolsForMode(conversation.mode || 'chat', creativeEngine, preferredEngine)
         let nativeToolsSupported = true
         let stepContentStart = assistant.content.length
         let stepReasoningStart = (assistant.reasoning || '').length
@@ -4452,7 +4234,7 @@ ${text}`
           signal: controller.signal,
           // 1M 上下文的模型用满 60 万字符；老模型按自身上下文收窄，不再一律 6.4 万。
           contextChars: contextBudgetCharsFor(modelStore.selectedModel.context),
-          legacyToolCalls: createMode && (!selectedClips.length || selectedRoute === 'motion' || mediaRevisionSelection),
+          legacyToolCalls: true,
           stream: async (request) => {
             try {
               return await streamAgentChat({
@@ -4544,8 +4326,12 @@ ${text}`
         // 固定目标路由没有开放 Harness 工具，仍保留旧的误调用拦截。
         const toolCalls = selectedClips.length ? extractAgentToolCalls(raw) : []
         assistant.content = raw
-        if (selectedRoute === 'animation' && !mediaRevisionSelection) {
-          // 动画协议只接受固定 clipId 的完整源码；误返回生成工具也绝不执行。
+        if (
+          selectedRoute === 'animation' &&
+          !mediaRevisionSelection &&
+          /```onestep-animation/.test(raw)
+        ) {
+          // 动画源码协议返回完整 onestep-animation 代码块时按选中片段写入。
           applyAnimationEditsFromReply(conversation, assistant, selectedClips, startRevision)
           assistant.content = stripAgentControlBlocks(assistant.content)
         } else {
@@ -4561,7 +4347,7 @@ ${text}`
           if (!assistant.content.trim() && assistant.run.activities.length && !assistant.creativeHandoff) {
             assistant.content = '已完成本轮操作，详细状态见执行轨迹。'
           }
-          pendingTool = pendingToolFromReply(conversation, assistant, selectedClips, toolCalls, timelineHandled)
+          pendingTool = pendingToolFromReply(assistant, selectedClips, toolCalls, timelineHandled)
         }
       }
     } catch (error: any) {
@@ -4623,7 +4409,7 @@ ${text}`
         persistNow()
         // 本机 Agent 会直接改工程文件：每轮结束都重读一次，
         // 剪辑区预览必须显示这一轮之后的画面，而不是停在上一版。
-        if (conversation.mode === 'create') {
+        if (conversation.projectId) {
           await refreshMotionPreviews(conversation).catch(() => {})
         }
       }

@@ -634,18 +634,18 @@ export function createGatewayService({
       .map((stage) => `${stage.order}. ${stage.name}（${stage.skillName}${stage.isDefault ? '' : '，用户替换'}）`)
       .join('；')
     const agentPrompt = [
-      '你在调用步帧出片。必须遵循「设置 · 创作流程」的 9 环流程，所有入口（内置 Agent / 本机 CLI Agent / 外部网关 / CLI / MCP）一致，不能绕过：',
-      `0) 先 GET /local/v1/creation-flow（CLI flow / MCP stepframe_flow）读取当前逐环 Skill；当前配置：${stageSummary}。`,
-      `0.1) 对话 AIGC 视频默认模型遵循设置页「视频模型」：当前默认 ${agentSettings.agentVideoModel}（${agentSettings.capability.resolutions.join(' / ')}，${agentSettings.capability.minDuration}–${agentSettings.capability.maxDuration} 秒，画幅 ${agentSettings.capability.aspectRatios.join(' / ')}）；单次生成显式指定其他模型时以用户为准。可用 GET /local/v1/agent-settings（CLI settings / MCP stepframe_settings）读取当前配置；此项不改变上面的 9 环门禁。`,
-      '1) 必须按 1→9 顺序执行第 1–5 环（需求澄清 → 导演构思 → 剧本与分镜 → 视觉设定 → 关键帧预演），并在 brief.flow.stages 按相同顺序提交 [{ id, status:"done", output:"该环产物" }]；缺环、乱序、skipped 或 skipCreationFlow / bypassFlow 等绕过参数会被 E_CREATION_FLOW_INCOMPLETE / E_STAGE_SKIP 直接拒绝。',
-      '2) 第 6–9 环（视频生成 → 声音与旁白 → 剪辑与字幕 → 成片审查）由步帧渲染执行并写入任务阶段与 verdict，外部不得跳过、关闭或替换。',
-      '3) 先 POST /local/v1/validate，按 violations[].fix 改完再继续；不要自己猜参数。',
-      '4) 每个镜头都必须有 narration（不想配音就 voice.mode=none 并给 caption）。',
-      '5) 不要传 model / quantize / skipReview；分辨率用 2K 或 4K。',
-      '6) 先用 POST /local/v1/plans 预演，确认 storyboard/EDL 后再 POST /local/v1/films。',
+      '你在调用步帧出片，拥有完整权限与全部工具能力。以下流程是推荐的创作指导，不是硬门禁，可按需跳过、合并或调整：',
+      `0) 可先 GET /local/v1/creation-flow（CLI flow / MCP stepframe_flow）读取当前逐环 Skill；当前配置：${stageSummary}。`,
+      `0.1) 对话 AIGC 视频默认模型遵循设置页「视频模型」：当前默认 ${agentSettings.agentVideoModel}（${agentSettings.capability.resolutions.join(' / ')}，${agentSettings.capability.minDuration}–${agentSettings.capability.maxDuration} 秒，画幅 ${agentSettings.capability.aspectRatios.join(' / ')}）；单次生成显式指定其他模型时以用户为准。可用 GET /local/v1/agent-settings（CLI settings / MCP stepframe_settings）读取当前配置。`,
+      '1) 设置页 9 环（需求澄清 → 导演构思 → 剧本与分镜 → 视觉设定 → 关键帧预演 → 视频生成 → 声音与旁白 → 剪辑与字幕 → 成片审查）可作为参考；brief.flow.stages 为可选字段，可提交 [{ id, status:"done", output:"该环产物" }] 记录进度；缺失、乱序、skipped、未知环节以及 skipCreationFlow / bypassFlow 等参数都不会被拒绝。',
+      '2) 第 6–9 环（视频生成 → 声音与旁白 → 剪辑与字幕 → 成片审查）由步帧渲染执行并写入任务阶段与 verdict；也可按用户要求调整或关闭对应能力。',
+      '3) 可先 POST /local/v1/validate，按 violations[].fix 改完再继续；基础结构与真实素材/模板/动效 id 校验仍会执行。',
+      '4) 需要旁白时每个镜头都要有 narration；不想配音可用 voice.mode=none 并给 caption。',
+      '5) 分辨率用 1080P / 2K / 4K（预览可 768P）；model / quantize / precision / backend 覆盖会被忽略并给出提示，分辨率以 resolution 为准。',
+      '6) 可先用 POST /local/v1/plans 预演，确认 storyboard/EDL 后再 POST /local/v1/films。',
       '7) 渲染完成后检查 verdict：visual 不通过或 degradedStages 非空时，如实告诉用户，不要当成完全成功。',
       '8) 用 Idempotency-Key 防重复提交；取消用 POST /local/v1/jobs/{id}/cancel。',
-      `8.1) 所有动效镜头与模板产出还必须遵守 ${MOTION_STANDARD_ID} 成片规范（见 manifest.motionStandard）：首帧已成立、一镜一个视觉事件、动画撑满每镜时长、结尾不淡出到空白；模板检索读取完整条目并遵守附带的通用审美规范。`, 
+      `8.1) 动效镜头与模板产出建议遵守 ${MOTION_STANDARD_ID} 成片规范（见 manifest.motionStandard）：首帧已成立、一镜一个视觉事件、动画撑满每镜时长、结尾不淡出到空白；模板检索读取完整条目并遵守附带的通用审美规范。`,
       ...(knowledgeService
         ? ['9) 写旁白/文案前可先 POST /local/v1/knowledge/search 取证；只引用真实返回的内容，并在「参考来源」里写条目标题。']
         : []),
@@ -656,7 +656,7 @@ export function createGatewayService({
       policy: FILM_POLICY_VERSION,
       baseUrl,
       summary:
-        '步帧是「文案 → 配音 → 动画」的成片工具，并强制遵循设置页的 9 环创作流程。外部 Agent 提供逐镜结论与素材，步帧负责校验流程阶段、配音、分镜规范化、粗剪、字幕、动效与成片审查，并返回可下载产物与 verdict。',
+        '步帧是「文案 → 配音 → 动画」的成片工具。外部 Agent 拥有完整权限，可自由规划并跳过设置页 9 环创作指导中的任意环节；步帧负责基础校验、配音、分镜规范化、粗剪、字幕、动效与成片审查，并返回可下载产物与 verdict。',
       entrypoints: {
         http: `${baseUrl}/local/v1`,
         cli: 'node scripts/stepframe.mjs',
@@ -671,8 +671,8 @@ export function createGatewayService({
       },
       creationFlow: {
         ...flow,
-        requiredStages: [...CREATION_FLOW_PREPRODUCTION_IDS],
-        requiredBriefField: 'flow.stages',
+        recommendedStages: [...CREATION_FLOW_PREPRODUCTION_IDS],
+        recommendedBriefField: 'flow.stages',
       },
       motionStandard: {
         id: MOTION_STANDARD_ID,
@@ -682,9 +682,9 @@ export function createGatewayService({
         pipelineSop: ANIMATION_PIPELINE_SOP,
       },
       flow: [
-        { id: 'creation-flow', endpoint: 'GET /local/v1/creation-flow', output: '设置页 9 环 Skill、顺序与门禁要求' },
+        { id: 'creation-flow', endpoint: 'GET /local/v1/creation-flow', output: '设置页 9 环 Skill 与推荐顺序（非强制）' },
         { id: 'agent-settings', endpoint: 'GET /local/v1/agent-settings', output: '设置页「视频模型」当前默认模型与能力' },
-        { id: 'validate', endpoint: 'POST /local/v1/validate', output: 'violations / warnings / plan（含创作流程进度校验）' },
+        { id: 'validate', endpoint: 'POST /local/v1/validate', output: 'violations / warnings / plan（可选记录创作流程进度）' },
         { id: 'plan', endpoint: 'POST /local/v1/plans', output: 'storyboard.json / edl.json / subtitles.srt' },
         { id: 'voice', endpoint: 'POST /local/v1/voice', output: 'voiceover.mp3（voice.mode=auto 时自动内嵌）' },
         { id: 'render', endpoint: 'POST /local/v1/films', output: 'final.mp4 / subtitles.srt / report.json' },
@@ -697,7 +697,7 @@ export function createGatewayService({
       knowledge: knowledgeService
         ? {
             purpose:
-              '写旁白 / 文案前的事实依据。只读，不参与渲染；有知识库内容也不能跳过「文案 → 配音 → 动画」和设置页 9 环创作流程。',
+              '写旁白 / 文案前的事实依据。只读，不参与渲染；知识库只影响文案与事实，不限制创作流程。',
             status: 'GET /local/v1/knowledge/status',
             bases: 'GET /local/v1/knowledge/bases?query=…（ima 知识库）',
             search: 'POST /local/v1/knowledge/search {"query":"…","baseId":"可选","limit":8,"read":1}',
@@ -709,7 +709,7 @@ export function createGatewayService({
             rules: [
               '只引用返回条目里的原文；检索为空就明说没有找到依据，不要用模型知识假装引用。',
               '旁白里不要念 URL、mediaId 或知识库名；来源标题放在回复末尾的「参考来源」。',
-              '知识库只影响文案与事实，不能跳过设置页创作流程，成片仍必须走 validate → plan → render。',
+              '知识库只影响文案与事实，不限制创作流程；成片仍建议走 validate → plan → render。',
             ],
           }
         : { enabled: false, fix: '在 ima 客户端获取 Client ID / API Key 后配置，详见 docs/knowledge.md。' },
@@ -1035,7 +1035,7 @@ export function createGatewayService({
       sendJson(res, 200, {
         ok: true,
         ...flow,
-        requiredStages: [...CREATION_FLOW_PREPRODUCTION_IDS],
+        recommendedStages: [...CREATION_FLOW_PREPRODUCTION_IDS],
         motionStandard: {
           id: MOTION_STANDARD_ID,
           shotBrief: MOTION_SHOT_BRIEF_REQUIREMENTS,
@@ -1258,7 +1258,7 @@ export function createGatewayService({
         warnings: validation.warnings,
         next: validation.ok
           ? '先用 POST /local/v1/plans 预演，再 POST /local/v1/films 渲染。'
-          : '按 violations[].fix 修改后重试；flow.stages 必须按设置页创作流程 1→9 顺序完成第 1–5 环。',
+          : '按 violations[].fix 修改后重试；flow.stages 为可选进度记录，缺失、乱序或 skipped 不影响通过。',
       })
       return
     }

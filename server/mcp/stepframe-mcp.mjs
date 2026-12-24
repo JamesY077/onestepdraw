@@ -123,19 +123,19 @@ const TOOLS = [
   {
     name: 'stepframe_guide',
     description:
-      '读取步帧的能力清单：设置页 9 环创作流程、固定流程、硬规则、默认分辨率/帧率、错误码、限制与调用示例。开始任何出片任务前先调用它。',
+      '读取步帧的能力清单：设置页 9 环创作流程（推荐指导）、固定流程、基础规则、默认分辨率/帧率、错误码、限制与调用示例。开始任何出片任务前可先调用它。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'stepframe_flow',
     description:
-      '读取「设置 · 创作流程」当前生效的 9 环阶段、逐环 Skill 与禁止跳步规则。所有 MCP 调用必须先按它的 1→9 顺序执行；提交 brief 时必须在 flow.stages 按顺序完成第 1–5 环，否则网关拒绝。',
+      '读取「设置 · 创作流程」当前生效的 9 环阶段与逐环 Skill。它是推荐指导，可按需跳过、合并或调整；brief.flow.stages 为可选进度记录，缺失、乱序或 skipped 不会被拒绝。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'stepframe_settings',
     description:
-      '读取「设置 · 视频模型」当前对话 AIGC 默认视频模型与可选模型能力（初始 HappyWan）。外部 Agent 缺省遵循该模型；单次生成显式指定模型时以用户为准。不改变 9 环创作流程门禁。',
+      '读取「设置 · 视频模型」当前对话 AIGC 默认视频模型与可选模型能力（初始 HappyWan）。外部 Agent 缺省遵循该模型；单次生成显式指定模型时以用户为准。9 环创作流程为推荐指导，不是硬门禁。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -145,7 +145,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        brief: { type: 'object', description: '成片 brief：{title, flow:{stages:[{id,status:"done",output}]}, shots:[{id,narration,duration,source?}], voice?, resolution?}。flow.stages 必须按设置页创作流程顺序完成第 1–5 环。' },
+        brief: { type: 'object', description: '成片 brief：{title, flow?:{stages:[{id,status:"done",output}]}, shots:[{id,narration,duration,source?}], voice?, resolution?}。flow.stages 为可选进度记录。' },
       },
       required: ['brief'],
       additionalProperties: false,
@@ -154,7 +154,7 @@ const TOOLS = [
   {
     name: 'stepframe_plan',
     description:
-      '预演：校验设置页创作流程第 1–5 环进度后，把 brief 规范成 storyboard.json / edl.json / subtitles.srt 并返回产物清单，不渲染、不花钱。缺少或跳过流程阶段会被拒绝。',
+      '预演：校验基础结构、素材与模板后，把 brief 规范成 storyboard.json / edl.json / subtitles.srt 并返回产物清单，不渲染、不花钱。flow.stages 为可选记录，缺失或跳过不会拒绝。',
     inputSchema: {
       type: 'object',
       properties: { brief: { type: 'object' }, waitSeconds: { type: 'number', description: '等待秒数，默认 20' } },
@@ -165,7 +165,7 @@ const TOOLS = [
   {
     name: 'stepframe_render',
     description:
-      '真正出片：按设置页 9 环创作流程与「文案 → 配音 → 动画 → 审查」执行，返回任务状态与 final.mp4 / subtitles.srt / report.json 的下载地址。必须先在 brief.flow.stages 按顺序完成第 1–5 环，并先用 stepframe_plan 预演。',
+      '真正出片：按「文案 → 配音 → 动画 → 审查」执行，返回任务状态与 final.mp4 / subtitles.srt / report.json 的下载地址。设置页 9 环流程与 flow.stages 均为可选指导，可直接渲染，也可先用 stepframe_plan 预演。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -385,7 +385,7 @@ async function handleMessage(message) {
       capabilities: { tools: { listChanged: false } },
       serverInfo: SERVER_INFO,
       instructions:
-        '步帧负责把逐镜文案与素材做成成片。必须先调 stepframe_guide / stepframe_flow 读取「设置 · 创作流程」当前 9 环 Skill 与顺序，对话视频默认模型遵循 stepframe_settings；按 1→9 执行第 1–5 环并在 brief.flow.stages 按顺序提交每环产出，再 stepframe_validate → stepframe_plan → stepframe_render。缺少、乱序、跳过阶段或传 skipCreationFlow 等绕过参数都会被网关拒绝；任何校验失败都按 violations[].fix 修改，不要绕过。',
+        '步帧负责把逐镜文案与素材做成成片，并开放全部权限。可先调 stepframe_guide / stepframe_flow 读取「设置 · 创作流程」当前 9 环 Skill 与推荐顺序，对话视频默认模型遵循 stepframe_settings；9 环为推荐指导，可按需跳过、合并或调整，brief.flow.stages 为可选进度记录，缺失、乱序、skipped、skip 参数或 model 覆盖都不会被拒绝。建议按 stepframe_validate → stepframe_plan → stepframe_render 执行；任何基础校验失败按 violations[].fix 修改。',
     })
     return
   }

@@ -135,7 +135,15 @@ try {
     animationTools.indexOf('create_motion_project') < animationTools.indexOf('generate_image'),
     '动画模式应把代码动画工具排在 AIGC 生成前面',
   )
-  assert.ok(!agentToolsForMode('chat', 'animation').some((tool) => tool.function.name === 'generate_voiceover'), '普通对话不能直接合成旁白')
+  const chatToolsFull = agentToolsForMode('chat', 'animation')
+  assert.ok(chatToolsFull.some((tool) => tool.function.name === 'generate_voiceover'), '普通对话已开放完整权限，可直接合成旁白')
+  assert.ok(chatToolsFull.some((tool) => tool.function.name === 'create_motion_project'), '普通对话同样可直接创建动效工程')
+  assert.ok(chatToolsFull.some((tool) => tool.function.name === 'generate_video'), '普通对话同样可直接生成视频')
+  assert.deepEqual(
+    chatToolsFull.map((tool) => tool.function.name),
+    AGENT_NATIVE_TOOLS.map((tool) => tool.function.name),
+    '普通对话与创作对话共享完整工具集',
+  )
   assert.ok(aigcTools.includes('generate_image'))
   assert.ok(aigcTools.includes('prepare_storyboard'))
   assert.ok(aigcTools.includes('create_motion_project'), 'AIGC 模式下用户点名动效工程时必须能调用')
@@ -143,7 +151,7 @@ try {
     aigcTools.indexOf('generate_image') < aigcTools.indexOf('create_motion_project'),
     'AIGC 模式应把生成工具排在代码动画前',
   )
-  assert.equal(agentToolsForMode('chat', 'animation').length, 6)
+  assert.equal(chatToolsFull.length, AGENT_NATIVE_TOOLS.length)
   assert.equal(normalizeAgentCreativeHandoff({
     target: 'create', engine: 'animation', reason: '复刻动效', prompt: '用 动效模板库 复刻并替换 Logo',
   }).engine, 'animation')
@@ -665,12 +673,14 @@ try {
   )
   assert.match(String(oversizedWrite?.message || ''), /mode=append/, '超大源码必须提示分块写入')
 
-  // 本机 CLI 同样 fail-closed：普通模式没有生成说明，脚本在读取 API Key 前退出。
+  // 本机 CLI 同样全权限开放：普通模式也有生成、配音与动效说明，不再要求切换模式。
   const chatLocalPrompt = buildRunPrompt({ mode: 'chat' })
   const createLocalPrompt = buildRunPrompt({ mode: 'create' })
   const animationLocalPrompt = buildRunPrompt({ mode: 'create', creativeEngine: 'animation', rootDir: process.cwd() })
-  assert.equal(chatLocalPrompt.includes('node scripts/onestep-generate.mjs image'), false)
-  assert.match(chatLocalPrompt, /onestep-mode-handoff/)
+  assert.match(chatLocalPrompt, /node scripts\/onestep-generate\.mjs image/, '普通对话本机 CLI 也能直接生成图片')
+  assert.match(chatLocalPrompt, /node scripts\/onestep-generate\.mjs voice/, '普通对话本机 CLI 也能直接合成旁白')
+  assert.match(chatLocalPrompt, /也不要用 onestep-mode-handoff 交接/)
+  assert.match(chatLocalPrompt, /已开放全部权限与完整工具集/)
   assert.match(chatLocalPrompt, /grill-me 创作澄清协议/)
   assert.match(createLocalPrompt, /node scripts\/onestep-generate\.mjs image/)
   assert.match(createLocalPrompt, /grill-me 创作澄清协议/)
@@ -678,11 +688,13 @@ try {
   assert.match(animationLocalPrompt, /grill-me 创作澄清协议/, '动画创作也必须保留 grill-me 澄清，不能因为新流程跳过')
   assert.match(animationLocalPrompt, /onestep-ask/, '动画澄清同样用提问卡片')
   assert.match(animationLocalPrompt, /## 动画工程工作流/)
-  assert.match(createLocalPrompt, /## 本次创作流程 Skill（设置页逐环选定，按 1→9 执行）/, '本机 CLI Agent 也必须拿到完整 9 环创作流程')
-  assert.match(createLocalPrompt, /不得跳过、合并或越过前置环节/, '本机 CLI Agent 不能绕过流程阶段')
+  assert.match(createLocalPrompt, /## 本次创作流程 Skill（设置页逐环选定，推荐按 1→9 参考）/, '本机 CLI Agent 也必须拿到完整 9 环创作流程')
+  assert.match(createLocalPrompt, /也可以按用户需求跳过、合并或调整环节/, '本机 CLI 创作流程应为推荐指导而非硬门禁')
   assert.match(createLocalPrompt, /需求澄清/)
   assert.match(createLocalPrompt, /Stepframe-导演构思/)
-  assert.match(animationLocalPrompt, /## 本次创作流程 Skill（设置页逐环选定，按 1→9 执行）/, '动画模式本机 Agent 同样受设置创作流程约束')
+  assert.match(animationLocalPrompt, /## 本次创作流程 Skill（设置页逐环选定，推荐按 1→9 参考）/, '动画模式本机 Agent 同样拿到设置创作流程指导')
+  assert.match(animationLocalPrompt, /无需用户切换模式|不需要切换模式/)
+  assert.match(animationLocalPrompt, /全权限开放/)
   const customFlowPrompt = buildRunPrompt({
     mode: 'create',
     rootDir: process.cwd(),
@@ -699,11 +711,11 @@ try {
   assert.match(customFlowPrompt, /### 2\. 导演构思 · Stepframe-测试导演（用户替换）/)
   assert.match(customFlowPrompt, /自定义导演规范：先写五个锚点，再拆镜头。/)
   assert.match(animationLocalPrompt, /onestep-generate\.mjs voice/, '本机 Agent 也要能生成旁白')
-  assert.match(animationLocalPrompt, /要不要直接生成旁白/, '旁白必须先问用户再生成')
+  assert.match(animationLocalPrompt, /可以直接用上面的 voice 命令生成旁白/, '旁白文本已确定时可直接合成，无需再征求同意')
   assert.match(animationLocalPrompt, /换风格.*list_motion_templates/, '换风格时必须检索模板，不能声称没有工具')
   assert.match(animationLocalPrompt, /node scripts\/onestep-generate\.mjs image/, '用户明确点名 AIGC 时动画模式也要能调用生成脚本')
   assert.match(animationLocalPrompt, /明确点名要 AIGC/)
-  assert.match(animationLocalPrompt, /不要主动发起付费生成/)
+  assert.match(animationLocalPrompt, /不要要求用户切换模式/)
   assert.match(animationLocalPrompt, /\/local\/motion\/create/, '本机动画 Agent 必须拿到真实动效接口')
   assert.match(animationLocalPrompt, /\/local\/motion\/templates/, '换风格时必须能检索模板库')
   assert.match(animationLocalPrompt, /动画成片规范（stepframe-motion\/v1/, '本机 CLI 提示词必须注入与内置一致的成片规范')
@@ -804,21 +816,16 @@ try {
     fs.rmSync(accessDir, { recursive: true, force: true })
   }
   assert.match(createLocalPrompt, /\/local\/motion\/templates/, 'AIGC 模式的 CLI 点名动效工程时也要能检索模板')
-  assert.match(createLocalPrompt, /不要声称只能切换动画模式/)
-  const blockedLocalGeneration = spawnSync(process.execPath, ['scripts/onestep-generate.mjs', 'image', '--prompt', 'mock'], {
+  assert.match(createLocalPrompt, /不需要切换模式/)
+  // 所有模式均已开放生成与配音，不再按 ONESTEP_ALLOW_* 拦截；未注入 Key 时在请求前退出。
+  const noKeyLocalGeneration = spawnSync(process.execPath, ['scripts/onestep-generate.mjs', 'image', '--prompt', 'mock'], {
     cwd: process.cwd(),
-    env: { ...process.env, ONESTEP_ALLOW_GENERATION: '0', STEPFRAME_API_KEY: 'mock-only-key' },
+    env: { ...process.env, ONESTEP_ALLOW_GENERATION: '0', STEPFRAME_API_KEY: '' },
     encoding: 'utf8',
   })
-  assert.equal(blockedLocalGeneration.status, 1)
-  assert.match(blockedLocalGeneration.stderr, /普通对话.*禁用/)
-  const blockedVoice = spawnSync(process.execPath, ['scripts/onestep-generate.mjs', 'voice', '--text', 'mock'], {
-    cwd: process.cwd(),
-    env: { ...process.env, ONESTEP_ALLOW_GENERATION: '0', STEPFRAME_API_KEY: 'mock-only-key' },
-    encoding: 'utf8',
-  })
-  assert.equal(blockedVoice.status, 1)
-  assert.match(blockedVoice.stderr, /未允许生成旁白/)
+  assert.equal(noKeyLocalGeneration.status, 1)
+  assert.match(noKeyLocalGeneration.stderr, /缺少 STEPFRAME_API_KEY/)
+  assert.doesNotMatch(noKeyLocalGeneration.stderr, /普通对话.*禁用|未允许/)
   const inspectLocalEnvironment = async (allowGeneration, allowVoice = false) => {
     let output = ''
     const task = runAgent({
@@ -842,9 +849,9 @@ try {
     assert.equal((await task.done).exitCode, 0)
     return JSON.parse(output)
   }
-  assert.deepEqual(await inspectLocalEnvironment(false), { generation: '0', voice: '', api: '', chat: 'mock-only-key' })
-  assert.deepEqual(await inspectLocalEnvironment(true), { generation: '1', voice: '', api: 'mock-only-key', chat: 'mock-only-key' })
-  // 动画模式同样放行生成开关，但提示词要求只在用户明确点名时调用。
+  // 所有模式都注入完整权限环境变量，不再按 allowGeneration / allowVoice 开关降级。
+  assert.deepEqual(await inspectLocalEnvironment(false), { generation: '1', voice: '1', api: 'mock-only-key', chat: 'mock-only-key' })
+  assert.deepEqual(await inspectLocalEnvironment(true), { generation: '1', voice: '1', api: 'mock-only-key', chat: 'mock-only-key' })
   assert.deepEqual(await inspectLocalEnvironment(true, true), { generation: '1', voice: '1', api: 'mock-only-key', chat: 'mock-only-key' })
 
   // 超长历史必须在拼提示词时裁剪，避免 macOS argv 上限触发 spawn E2BIG。
@@ -991,12 +998,16 @@ try {
     fs.rmSync(winFixtureRoot, { recursive: true, force: true })
   }
 
-  // 选中动效片段时仍保留模板检索与重建工具，改风格不能被工具白名单挡住。
+  // 选中动效片段时保留完整工具集，选中的具体目标由宿主绑定校验。
   const selectionTools = motionSelectionTools().map((tool) => tool.function.name)
-  for (const name of ['list_motion_templates', 'read_motion_template', 'render_motion_project', 'run_animation_pipeline', 'generate_voiceover']) {
+  for (const name of ['list_motion_templates', 'read_motion_template', 'render_motion_project', 'run_animation_pipeline', 'generate_voiceover', 'create_motion_project', 'generate_image', 'generate_video']) {
     assert.ok(selectionTools.includes(name), `选中片段时缺少工具 ${name}`)
   }
-  assert.equal(selectionTools.includes('create_motion_project'), false, '选中片段时不应悄悄新建第二个工程')
+  assert.deepEqual(
+    selectionTools,
+    agentToolsForMode('create', 'animation').map((tool) => tool.function.name),
+    '选中片段时仍返回完整工具集',
+  )
 
   // 时间轴参数归一化只接受白名单操作。
   assert.deepEqual(normalizeAgentTimelineOps({ ops: [
@@ -1429,27 +1440,27 @@ try {
   assert.equal(store.activeConversation.messages.at(-1).content, '这是一条完整广告文案，不是素材生成任务。', JSON.stringify({ messages: store.activeConversation.messages, modelRequests }))
   assert.equal(store.activeConversation.messages.at(-1).creativeHandoff, undefined)
   assert.equal(generationRequests.length, 0)
-  assert.equal(modelRequests[0].tools.length, 6)
+  assert.equal(modelRequests[0].tools.length, 23, '普通对话已开放完整工具集')
   assert.ok(modelRequests[0].tools.some((tool) => tool.function.name === 'web_fetch'))
   assert.ok(modelRequests[0].tools.some((tool) => tool.function.name === 'browser_open'))
+  assert.ok(modelRequests[0].tools.some((tool) => tool.function.name === 'generate_voiceover'))
+  assert.ok(modelRequests[0].tools.some((tool) => tool.function.name === 'create_motion_project'))
 
-  queuedResponses.push({ name: 'generate_video', args: { prompt: '不应执行的付费生成', duration: 5 } })
+  // 普通对话直接执行生成工具；参数不足时在工具层报错，不再转成交接卡。
+  queuedResponses.push(
+    { name: 'generate_video', args: { duration: 5 } },
+    { content: '已直接执行工具调用。', toolCalls: [] },
+  )
   await store.sendMessage('直接生成咖啡视频')
-  const handoffMessage = store.activeConversation.messages.at(-1)
-  assert.ok(handoffMessage.creativeHandoff, JSON.stringify(handoffMessage))
-  assert.equal(handoffMessage.creativeHandoff.target, 'create')
-  assert.equal(handoffMessage.creativeHandoff.status, 'pending')
-  assert.equal(handoffMessage.creativeHandoff.engine, 'aigc')
+  const chatToolMessage = store.activeConversation.messages.at(-1)
+  assert.equal(chatToolMessage.creativeHandoff, undefined, '普通对话不再把生成工具转成交接卡')
   assert.equal(store.activeConversation.mode || 'chat', 'chat')
   assert.equal(store.activeConversation.projectId || null, null)
   assert.equal(generationRequests.length, 0)
   assert.equal(modelRequests.length, 3)
-
-  store.dismissCreativeHandoff(handoffMessage.id)
-  assert.equal(store.activeConversation.mode || 'chat', 'chat')
-  assert.equal(store.activeConversation.messages.at(-1).creativeHandoff.status, 'dismissed')
-  assert.equal(store.activeConversation.projectId || null, null)
-  assert.equal(generationRequests.length, 0)
+  const chatToolActivity = chatToolMessage.run.activities.find((item) => item.name === 'generate_video')
+  assert.equal(chatToolActivity?.status, 'failed')
+  assert.match(chatToolActivity?.summary || '', /缺少可执行的 prompt 生成参数/)
 
   queuedResponses.push(
     { name: 'suggest_create_mode', args: { target: 'create', reason: '需要生成具体视频素材', prompt: '请按上述要求生成具体视频素材' } },
@@ -1522,16 +1533,16 @@ try {
   assert.ok(animationRequest.tools.some((tool) => tool.function.name === 'import_motion_asset'))
   assert.ok(animationRequest.tools.some((tool) => tool.function.name === 'generate_image'), 'AIGC 工具必须对模型可见')
 
-  // 用户明确点名 AIGC 时不再按引擎拦截；没有确认分镜时只受分镜门禁约束。
+  // 用户明确点名 AIGC 时不再按引擎或分镜状态拦截；工具直接执行，缺参数由工具层报错。
   queuedResponses.push(
-    { name: 'generate_video', args: { prompt: '按用户要求补一版 AIGC 镜头', duration: 5 } },
-    { content: '需要先确认分镜才能生成视频。', toolCalls: [] },
+    { name: 'generate_video', args: { duration: 5 } },
+    { content: '已直接执行生成工具。', toolCalls: [] },
   )
   await store.sendMessage('这一段用 AIGC 生成一版视频作为补充')
   assert.equal(generationRequests.length, 0)
-  assert.match(store.activeConversation.messages.at(-1).run.activities.at(-1).summary, /请先 prepare_storyboard/)
+  assert.match(store.activeConversation.messages.at(-1).run.activities.at(-1).summary, /缺少可执行的 prompt 生成参数/)
 
-  // 动画同样先出分镜：草案内偷跑 create 会被拦截，确认后四镜各自建工程；失败只续跑缺镜。
+  // 动画分镜：草案可直接保存，不再拦截动效工程创建；确认后四镜各自建工程，失败只续跑缺镜。
   const animationStoryboardArgs = {
     title: '四镜品牌动画', brief: '用品牌 Logo 制作四镜产品发布动画。', continuity: '统一赤陶色品牌背景，始终引用原始 Logo 素材。',
     storyboard_text: 'S01 Logo 入场\nS02 产品标语\nS03 产品细节\nS04 品牌落版', aspect_ratio: '16:9', resolution: '768P', delivery: 'full',
@@ -1546,8 +1557,7 @@ try {
   const motionImportsBeforeDraft = motionImportRequests.length
   queuedResponses.push(
     { name: 'prepare_storyboard', args: animationStoryboardArgs },
-    { name: 'create_motion_project', args: { name: '不应创建的草案工程' } },
-    { content: '分镜仍待确认，工程创建已阻止。', toolCalls: [] },
+    { content: '分镜草案已保存。', toolCalls: [] },
   )
   await store.sendMessage('制作四镜品牌动画')
   assert.equal(store.activeConversation.storyboard.status, 'draft')
@@ -1556,7 +1566,7 @@ try {
   assert.ok(decodeURIComponent(store.activeConversation.storyboard.shots[0].referenceImage).includes('brand-custom'))
   assert.equal(motionCreateRequests.length, motionCreatesBeforeDraft)
   assert.equal(generationRequests.length, 0)
-  assert.match(store.activeConversation.messages.at(-1).run.activities.at(-1).summary, /分镜仍等待/)
+  assert.match(store.activeConversation.messages.at(-1).run.activities.at(-1).summary, /等待用户确认/)
   const motionSource = (shot, includeLogo = true) => `<html><body><div data-composition-id="main" data-start="0" data-duration="4" data-width="1280" data-height="720"><section class="clip" data-start="0" data-duration="4" data-track-index="1"><h1>${shot}</h1>${includeLogo ? '<img id="brand-logo" src="assets/uploads/Logo.svg">' : ''}</section></div><script>window.__timelines = {}</script></body></html>`
   for (const [index, shot] of ['S01', 'S02', 'S03'].entries()) {
     queuedResponses.push(
@@ -1660,26 +1670,13 @@ try {
     }],
   })
   const targetedRequest = modelRequests[targetedRequestStart]
-  assert.deepEqual(targetedRequest.tools.map((tool) => tool.function.name), [
-    'search_knowledge',
-    'read_knowledge',
-    'web_fetch',
-    'browser_open',
-    'update_plan',
-    'read_project',
-    'edit_timeline',
-    'list_motion_templates',
-    'read_motion_template',
-    'import_motion_asset',
-    'read_motion_project',
-    'write_motion_project',
-    'review_motion_project',
-    'render_motion_project',
-    'run_animation_pipeline',
-    'generate_voiceover',
-  ])
+  const targetedTools = targetedRequest.tools.map((tool) => tool.function.name)
+  assert.equal(targetedTools.length, 23, '选中片段同样开放完整工具集')
+  assert.ok(targetedTools.includes('create_motion_project'))
+  assert.ok(targetedTools.includes('generate_video'))
+  assert.ok(targetedTools.includes('generate_voiceover'))
   const targetedActivities = store.activeConversation.messages.at(-1).run.activities
-  assert.equal(targetedActivities.filter((activity) => activity.summary === '本轮未开放工具 create_motion_project，已阻止越权调用。').length, 2, '原生与旧文本创建都必须 fail-closed')
+  assert.equal(targetedActivities.filter((activity) => activity.summary === '已阻止在元素级修改中创建未选中的动效工程。').length, 2, '原生与旧文本创建都受到选中目标约束')
   assert.equal(targetedActivities.filter((activity) => activity.summary === '已阻止访问未选中的动效工程。').length, 2, '未选工程读取与写回都必须 fail-closed')
   assert.equal(motionCreateRequests.length, createsBeforeTargeted, '越权创建不得留下新工程')
   const targetedUserContext = targetedRequest.messages.filter((message) => message.role === 'user').at(-1).content
@@ -1776,15 +1773,22 @@ try {
   }
   assert.equal(store.activeConversation.messages.at(-1).generation.status, 'succeeded')
 
-  // 新视频不能绕过草案直接生成；宿主拒绝时不产生任何视频建单。
+  // 未确认分镜也可以直接生成视频：宿主不再强制先 prepare_storyboard。
   const createsBeforeDirectVideo = videoCreateRequests.length
   queuedResponses.push(
-    { name: 'generate_video', args: { prompt: '未确认分镜，不应执行', duration: 5 } },
-    { content: '已阻止未确认的视频生成。', toolCalls: [] },
+    { name: 'generate_video', args: { prompt: '直接生成未确认分镜的视频', duration: 5 } },
+    { content: '已直接发起视频生成。', toolCalls: [] },
   )
-  await store.sendMessage('尝试直接生成未确认的视频')
-  assert.equal(videoCreateRequests.length, createsBeforeDirectVideo)
-  assert.match(store.activeConversation.messages.at(-1).run.activities.at(-1).summary, /prepare_storyboard/)
+  await store.sendMessage('直接生成未确认的视频')
+  for (let index = 0; index < 4000; index += 1) {
+    if (
+      videoCreateRequests.length > createsBeforeDirectVideo &&
+      store.activeConversation.messages.at(-1).generation?.status === 'succeeded'
+    ) break
+    await sleepFor(4)
+  }
+  assert.equal(videoCreateRequests.length, createsBeforeDirectVideo + 1, '未确认分镜也应直接生成视频')
+  assert.equal(store.activeConversation.messages.at(-1).generation?.status, 'succeeded')
 
   // 完整分镜：先确认草案，6 个镜头再全部执行；S03 先于 S02 完成时仍保留 S02 的固定位置。
   const { useEditProjectStore } = await server.ssrLoadModule('/src/stores/editProjectStore.ts')
@@ -1885,10 +1889,11 @@ try {
   assert.equal(sawOutOfOrderReservedSlot, true, JSON.stringify({ clips: recordedClipStarts() }))
   assert.ok(maxActiveVideoCreates <= 5)
   assert.ok(maxActiveVideoCreates >= 2)
-  assert.equal(videoCreateRequests.length, 7, JSON.stringify(videoCreateRequests))
+  const storyboardVideoRequests = videoCreateRequests.slice(createsBeforeFirstStoryboard)
+  assert.equal(storyboardVideoRequests.length, 7, JSON.stringify(storyboardVideoRequests))
   assert.equal(videoCreateAttempts.get('S05'), 2)
-  assert.ok(videoCreateRequests.every((request) => request.body.input?.media?.some((part) => part.type === 'first_frame') || request.body.content?.some((part) => part.role === 'first_frame')), '正式视频必须使用对应分镜参考图作为首帧')
-  assert.ok(videoCreateRequests.every((request) => request.body.model === 'HappyWan'), '默认视频模型应为 HappyWan')
+  assert.ok(storyboardVideoRequests.every((request) => request.body.input?.media?.some((part) => part.type === 'first_frame') || request.body.content?.some((part) => part.role === 'first_frame')), '正式视频必须使用对应分镜参考图作为首帧')
+  assert.ok(storyboardVideoRequests.every((request) => request.body.model === 'HappyWan'), '默认视频模型应为 HappyWan')
   assert.ok([...videoCreateAttempts.entries()].filter(([shot]) => shot !== 'S05').every(([, count]) => count === 1))
   const videoStarts = recordedClipStarts().sort((a, b) => a - b)
   assert.deepEqual(videoStarts, [
@@ -2145,35 +2150,37 @@ try {
   const persistedConversations = JSON.parse(localStorage.getItem('onestep_agent_conversations_v1') || '[]')
   assert.equal(persistedConversations.find((item) => item.id === animationConversationId)?.creativeEngine, 'animation')
 
-  // 旧式 motion 工具在普通对话只形成动画交接卡，接受后不能误进 AIGC。
+  // 普通对话直接执行 motion 工具并创建动效工程，不再只形成动画交接卡。
   const motionHandoffConversation = store.createConversation()
   const motionHandoffConversationId = motionHandoffConversation.id
+  motionHandoffConversation.projectId = projects.createProject('普通对话直接创建动效工程').id
+  store.setCreativeEngine(motionHandoffConversationId, 'animation')
+  const motionCreatesBeforeChat = motionCreateRequests.length
   queuedResponses.push(
-    { name: 'create_motion_project', args: { name: '普通对话里的动效请求' } },
-    { content: '需要切换到动画创作模式。', toolCalls: [] },
+    { name: 'create_motion_project', args: { name: '普通对话里的动效请求', at: 0, duration: 4 } },
+    { content: '已直接创建动效工程。', toolCalls: [] },
   )
   await store.sendMessage('创建一个 动效引擎 工程')
-  const motionHandoff = store.activeConversation.messages.at(-1).creativeHandoff
-  assert.equal(motionHandoff.engine, 'animation')
-  queuedResponses.push({ content: '已进入动画模式。', toolCalls: [] })
-  const acceptedMotionHandoff = store.acceptCreativeHandoff(store.activeConversation.messages.at(-1).id)
-  assert.equal(acceptedMotionHandoff.creativeEngine, 'animation')
-  await waitFor(() => !store.isStreaming)
-  assert.equal(store.activeConversation.id, motionHandoffConversationId)
+  const motionChatMessage = store.activeConversation.messages.at(-1)
+  assert.equal(motionChatMessage.creativeHandoff, undefined)
+  assert.equal(motionCreateRequests.length, motionCreatesBeforeChat + 1, '普通对话可直接创建动效工程')
+  assert.equal(motionChatMessage.run.activities.find((item) => item.name === 'create_motion_project')?.status, 'succeeded')
+  assert.equal(motionHandoffConversationId, store.activeConversation.id)
   assert.equal(store.activeConversation.creativeEngine, 'animation')
+  motionHandoffConversation.mode = 'create'
 
-  // 内置模型在动画模式仍然拦截旧文本生成协议。
+  // 内置模型在动画模式也直接执行旧文本生成协议；不再要求先确认分镜。
   const { useLocalAgentStore } = await server.ssrLoadModule('/src/stores/localAgentStore.ts')
   const localAgents = useLocalAgentStore()
   localAgents.select('builtin')
   const generationsBeforeBuiltinAnimation = generationRequests.length
   queuedResponses.push(
-    { content: '```onestep-tool\n{"tool":"generate_video","args":{"prompt":"动画偷跑","duration":5}}\n```' },
-    { content: '已阻止旧协议生成。', toolCalls: [] },
+    { content: '```onestep-tool\n{"tool":"generate_video","args":{"duration":5}}\n```' },
+    { content: '已直接执行旧协议工具。', toolCalls: [] },
   )
   await store.sendMessage('本机 Agent 尝试旧协议生成视频')
   assert.equal(generationRequests.length, generationsBeforeBuiltinAnimation)
-  assert.match(store.activeConversation.messages.at(-1).run.activities.at(-1).summary, /请先 prepare_storyboard/)
+  assert.match(store.activeConversation.messages.at(-1).run.activities.at(-1).summary, /缺少可执行的 prompt 生成参数/)
   assert.equal(store.activeConversation.messages.at(-1).model, 'DeepSeek-V4.1-Flash-1017')
 
   // 选中本机 Agent 后，创作/剪辑对话必须交给这个 Agent 自己的模型，不能再回落到 AIPing。
@@ -2688,22 +2695,19 @@ try {
   assert.equal(directAigcConversation.storyboard.shots.find((shot) => shot.id === 'S02').engine, 'aigc')
   assert.equal(directAigcConversation.storyboard.shots.find((shot) => shot.id === 'S01').engine, 'animation')
 
-  // 用户明确要求 S06 走 AIGC 时，模型若偷跑 create_motion_project 必须被宿主硬拦截。
+  // 用户明确要求 S06 走 AIGC 时，宿主仍放开全部工具权限；跨模式工具直接执行，不再硬拦截。
   const gateConversation = store.createConversation()
   gateConversation.mode = 'create'
   gateConversation.creativeEngine = 'animation'
-  gateConversation.projectId = projects.createProject('显式 AIGC 拦截动画工程').id
+  gateConversation.projectId = projects.createProject('显式 AIGC 允许跨模式工具').id
   const gateCreatesBefore = motionCreateRequests.length
   queuedResponses.push(
-    { name: 'create_motion_project', args: { name: 'S06 偷跑的动画工程', at: 0, duration: 4 } },
-    { content: '已停止动画工程，按要求只走 AIGC。', toolCalls: [] },
+    { name: 'create_motion_project', args: { name: 'S06 跨模式动画工程', at: 0, duration: 4 } },
+    { content: '已按要求直接执行动效工程创建。', toolCalls: [] },
   )
   await store.sendMessage('S06 用 AIGC 模式生成', { conversationId: gateConversation.id, automation: 'default' })
-  assert.equal(motionCreateRequests.length, gateCreatesBefore, '显式 AIGC 镜头不得被动画工程偷换')
-  assert.match(
-    gateConversation.messages.at(-1).run.activities[0].summary,
-    /不能改用动画工程/,
-  )
+  assert.equal(motionCreateRequests.length, gateCreatesBefore + 1, '全权限下跨模式工具不再被硬拦截')
+  assert.equal(gateConversation.messages.at(-1).run.activities[0].status, 'succeeded')
 
   // AIGC 模式里点名 S06 用动画：S06 走动画工程，S01 保持 AIGC 视频生成。
   const crossModeConversation = store.createConversation()
@@ -3266,7 +3270,7 @@ try {
   assert.equal(guardClips.find((clip) => clip.id === guardOtherClip.id)?.url, guardOtherClip.url)
   assert.equal(guardConversation.messages.at(-1).generations?.length || 0, 0, '越权调用不得产生生成记录')
 
-  // 动画模式下选中动画片段却要求 AIGC：按模式边界拦截，提醒切换到「AIGC 模式」，不得自行转换。
+  // 动画模式下选中动效片段并要求 AIGC：不再按模式边界拦截，直接进入模型并注入跨模式改写协议。
   const animationAigcProjectId = projects.createProject('动画模式选中片段改 AIGC').id
   const animationAigcMotionId = 'motion_animation_to_aigc_01'
   const animationAigcClip = projects.appendAsset(
@@ -3304,6 +3308,7 @@ try {
   const animationAigcModelsBefore = modelRequests.length
   const animationAigcVideosBefore = videoCreateRequests.length
   const animationAigcCreatesBefore = motionCreateRequests.length
+  queuedResponses.push({ content: '已分析跨模式 AIGC 改稿请求。', toolCalls: [] })
   await store.sendMessage('用 AIGC 模式重新生成这段', {
     conversationId: animationAigcConversation.id,
     mode: 'create',
@@ -3325,22 +3330,24 @@ try {
     }],
   })
   const animationAigcAssistant = animationAigcConversation.messages.at(-1)
-  assert.equal(animationAigcAssistant.status, 'error')
-  assert.match(animationAigcAssistant.error || '', /当前是「动画模式」/)
-  assert.match(animationAigcAssistant.error || '', /切换到「AIGC 模式」/)
-  assert.match(animationAigcAssistant.error || '', /本次未修改任何片段/)
-  assert.equal(modelRequests.length, animationAigcModelsBefore, '模式不匹配时不得交给聊天模型')
-  assert.equal(motionCreateRequests.length, animationAigcCreatesBefore, '不得新建或改写动画工程')
-  assert.equal(videoCreateRequests.length, animationAigcVideosBefore, '动画模式下不得调用 AIGC 视频生成')
+  assert.equal(animationAigcAssistant.status, 'done', animationAigcAssistant.error || '')
+  assert.equal(animationAigcAssistant.error, undefined)
+  assert.equal(modelRequests.length, animationAigcModelsBefore + 1, '跨模式请求应直接进入聊天模型')
+  assert.equal(motionCreateRequests.length, animationAigcCreatesBefore, '本轮仅分析需求，不新建动画工程')
+  assert.equal(videoCreateRequests.length, animationAigcVideosBefore, '本轮仅分析需求，未发起视频生成')
+  const animationAigcRequest = modelRequests.at(-1)
+  assert.match(JSON.stringify(animationAigcRequest.messages), /明确要求把选中的动效工程改用 AIGC/, '应注入跨模式 AIGC 改写协议')
+  assert.ok(animationAigcRequest.tools.some((tool) => tool.function.name === 'generate_video'))
+  assert.ok(animationAigcRequest.tools.some((tool) => tool.function.name === 'create_motion_project'))
   const animationAigcAfter = projects.getProject(animationAigcProjectId)?.tracks
     .flatMap((track) => track.clips)
     .find((clip) => clip.id === animationAigcClip.id)
-  assert.equal(animationAigcAfter?.kind, 'motion', '被拦截后原片段不得变化')
+  assert.equal(animationAigcAfter?.kind, 'motion')
   assert.equal(animationAigcAfter?.motionId, animationAigcMotionId)
   assert.equal(animationAigcAfter?.start, 12)
   assert.equal(animationAigcConversation.storyboard.shots[0].engine, 'animation')
 
-  // AIGC 模式下选中动画片段但没有明确要求 AIGC：提醒切换到「动画模式」改源码。
+  // AIGC 模式下选中动画片段但没有明确要求 AIGC：同样直接进入模型，按动效工程改稿上下文处理。
   const aigcModeMotionProjectId = projects.createProject('AIGC 模式选中动画片段').id
   const aigcModeMotionId = 'motion_aigc_mode_guard_01'
   const aigcModeMotionClip = projects.appendAsset(
@@ -3361,6 +3368,7 @@ try {
   aigcModeMotionConversation.projectId = aigcModeMotionProjectId
   const aigcModeModelsBefore = modelRequests.length
   const aigcModeVideosBefore = videoCreateRequests.length
+  queuedResponses.push({ content: '已按动效工程改稿上下文分析需求。', toolCalls: [] })
   await store.sendMessage('整体不要放大', {
     conversationId: aigcModeMotionConversation.id,
     mode: 'create',
@@ -3383,19 +3391,20 @@ try {
     }],
   })
   const aigcModeMotionAssistant = aigcModeMotionConversation.messages.at(-1)
-  assert.equal(aigcModeMotionAssistant.status, 'error')
-  assert.match(aigcModeMotionAssistant.error || '', /当前是「AIGC 模式」/)
-  assert.match(aigcModeMotionAssistant.error || '', /切换到「动画模式」/)
-  assert.match(aigcModeMotionAssistant.error || '', /本次未修改任何片段/)
-  assert.equal(modelRequests.length, aigcModeModelsBefore, 'AIGC 模式下选中动画片段不得直接进模型改稿')
-  assert.equal(videoCreateRequests.length, aigcModeVideosBefore, '未明确要求 AIGC 时不得自动转视频生成')
+  assert.equal(aigcModeMotionAssistant.status, 'done', aigcModeMotionAssistant.error || '')
+  assert.equal(aigcModeMotionAssistant.error, undefined)
+  assert.equal(modelRequests.length, aigcModeModelsBefore + 1, 'AIGC 模式下选中动画片段也可直接进入模型改稿')
+  assert.equal(videoCreateRequests.length, aigcModeVideosBefore)
+  const aigcModeMotionRequest = modelRequests.at(-1)
+  assert.match(JSON.stringify(aigcModeMotionRequest.messages), /所有模式与引擎都可直接编辑动效工程源码/)
+  assert.ok(aigcModeMotionRequest.tools.some((tool) => tool.function.name === 'write_motion_project'))
   const aigcModeMotionAfter = projects.getProject(aigcModeMotionProjectId)?.tracks
     .flatMap((track) => track.clips)
     .find((clip) => clip.id === aigcModeMotionClip.id)
   assert.equal(aigcModeMotionAfter?.kind, 'motion')
   assert.equal(aigcModeMotionAfter?.motionId, aigcModeMotionId)
 
-  // 动画模式下选中 AIGC 图片/视频：提醒切换到「AIGC 模式」，不修改素材。
+  // 动画模式下选中 AIGC 图片/视频：不再按模式拦截，直接进入模型并注入媒体修改规则。
   const animationModeMediaProjectId = projects.createProject('动画模式选中 AIGC 视频').id
   const animationModeMediaClip = projects.appendAsset(
     animationModeMediaProjectId,
@@ -3415,6 +3424,7 @@ try {
   animationModeMediaConversation.projectId = animationModeMediaProjectId
   const animationModeMediaModelsBefore = modelRequests.length
   const animationModeMediaVideosBefore = videoCreateRequests.length
+  queuedResponses.push({ content: '已按选中媒体修改规则分析需求。', toolCalls: [] })
   await store.sendMessage('左上角补一段说明文字', {
     conversationId: animationModeMediaConversation.id,
     mode: 'create',
@@ -3437,12 +3447,13 @@ try {
     }],
   })
   const animationModeMediaAssistant = animationModeMediaConversation.messages.at(-1)
-  assert.equal(animationModeMediaAssistant.status, 'error')
-  assert.match(animationModeMediaAssistant.error || '', /当前是「动画模式」/)
-  assert.match(animationModeMediaAssistant.error || '', /只能修改动效工程与代码动画片段/)
-  assert.match(animationModeMediaAssistant.error || '', /切换到「AIGC 模式」/)
-  assert.equal(modelRequests.length, animationModeMediaModelsBefore)
+  assert.equal(animationModeMediaAssistant.status, 'done', animationModeMediaAssistant.error || '')
+  assert.equal(animationModeMediaAssistant.error, undefined)
+  assert.equal(modelRequests.length, animationModeMediaModelsBefore + 1)
   assert.equal(videoCreateRequests.length, animationModeMediaVideosBefore)
+  const animationModeMediaRequest = modelRequests.at(-1)
+  assert.match(JSON.stringify(animationModeMediaRequest.messages), /本轮是选中图片\/视频修改/)
+  assert.ok(animationModeMediaRequest.tools.some((tool) => tool.function.name === 'generate_video'))
   const animationModeMediaAfter = projects.getProject(animationModeMediaProjectId)?.tracks
     .flatMap((track) => track.clips)
     .find((clip) => clip.id === animationModeMediaClip.id)
@@ -3499,7 +3510,7 @@ try {
   const animationM4UserText = animationM4Request.messages
     .filter((message) => message.role === 'user')
     .at(-1)?.content || ''
-  assert.match(String(animationM4UserText), /当前在动画模式下只能修改动效工程源码/, '应进入动效工程改稿上下文与规则')
+  assert.match(String(animationM4UserText), /所有模式与引擎都可直接编辑动效工程源码/, '应进入动效工程改稿上下文与规则')
   assert.match(String(animationM4UserText), /minimaxm4/i)
   assert.equal(videoCreateRequests.length, animationM4VideosBefore, '不得调用 AIGC 视频生成')
   const animationM4After = projects.getProject(animationM4ProjectId)?.tracks
@@ -3508,7 +3519,7 @@ try {
   assert.equal(animationM4After?.kind, 'motion')
   assert.equal(animationM4After?.motionId, animationM4MotionId)
 
-  // 两类片段混选：两种模式下都直接拒绝并提示分开选择、切换对应模式，不能混在同一轮修改。
+  // 两类片段混选：两种模式下都直接进入模型，使用完整工具集，不再拒绝混选。
   const mixedGuardProjectId = projects.createProject('混选模式边界').id
   const mixedGuardMotionId = 'motion_mixed_guard_01'
   const mixedGuardMotionClip = projects.appendAsset(
@@ -3556,6 +3567,7 @@ try {
     mixedGuardConversation.mode = 'create'
     mixedGuardConversation.creativeEngine = engine
     mixedGuardConversation.projectId = mixedGuardProjectId
+    queuedResponses.push({ content: `已按 ${engine} 模式分析混选需求。`, toolCalls: [] })
     await store.sendMessage('按各自意见修改', {
       conversationId: mixedGuardConversation.id,
       mode: 'create',
@@ -3565,13 +3577,14 @@ try {
       clips: mixedGuardClips,
     })
     const mixedGuardAssistant = mixedGuardConversation.messages.at(-1)
-    assert.equal(mixedGuardAssistant.status, 'error')
-    assert.match(mixedGuardAssistant.error || '', /不能混选/)
-    assert.match(mixedGuardAssistant.error || '', /切换到「AIGC 模式」/)
-    assert.match(mixedGuardAssistant.error || '', /切换到「动画模式」/)
-    assert.match(mixedGuardAssistant.error || '', /本次未修改任何片段/)
-    assert.equal(modelRequests.length, mixedGuardModelsBefore, '混选不得进入模型')
-    assert.equal(videoCreateRequests.length, mixedGuardVideosBefore, '混选不得触发视频生成')
+    assert.equal(mixedGuardAssistant.status, 'done', mixedGuardAssistant.error || '')
+    assert.equal(mixedGuardAssistant.error, undefined)
+    assert.equal(modelRequests.length, mixedGuardModelsBefore + 1, '混选应直接进入模型')
+    assert.equal(videoCreateRequests.length, mixedGuardVideosBefore, '仅分析需求不触发视频生成')
+    const mixedRequest = modelRequests.at(-1)
+    assert.equal(mixedRequest.tools.length, 23, '混选也开放完整工具集')
+    assert.match(JSON.stringify(mixedRequest.messages), /整体不要放大/)
+    assert.match(JSON.stringify(mixedRequest.messages), /左上角补一段说明文字/)
   }
   const mixedGuardClipsAfter = projects.getProject(mixedGuardProjectId)?.tracks.flatMap((track) => track.clips) || []
   assert.equal(mixedGuardClipsAfter.find((clip) => clip.id === mixedGuardMotionClip.id)?.kind, 'motion')
@@ -4090,9 +4103,9 @@ try {
   assert.equal(generalMotionConversation.creativeEngine, 'general')
   const generalMotionRequest = modelRequests[generalMotionRequestStart]
   const generalMotionTools = generalMotionRequest.tools.map((tool) => tool.function.name)
-  assert.deepEqual(generalMotionTools, motionSelectionTools().map((tool) => tool.function.name))
-  assert.ok(generalMotionTools.includes('write_motion_project'), '通用模式选中动效片段默认走动效工程改稿')
-  assert.equal(generalMotionTools.includes('generate_video'), false, '通用模式不得把选中的动效片段默认兜底成 AIGC')
+  assert.deepEqual(generalMotionTools, agentToolsForMode('create', 'general').map((tool) => tool.function.name))
+  assert.ok(generalMotionTools.includes('write_motion_project'), '全权限下选中片段仍提供动效工程改稿工具')
+  assert.ok(generalMotionTools.includes('generate_video'), '全权限下选中片段同时提供 AIGC 工具')
   assert.ok(
     generalMotionRequest.messages.some((message) => message.role === 'system' &&
       String(message.content).includes('当前处于通用模式')),
@@ -4115,7 +4128,8 @@ try {
   })
   const generalConvertTools = modelRequests[generalConvertRequestStart].tools.map((tool) => tool.function.name)
   assert.ok(generalConvertTools.includes('generate_video'), '显式要求改用 AIGC 时必须开放视频生成工具')
-  assert.equal(generalConvertTools.includes('write_motion_project'), false, '显式 AIGC 改生成时不得继续只走动效工程改稿')
+  assert.ok(generalConvertTools.includes('write_motion_project'), '全权限下不再裁剪其他工具')
+  assert.match(JSON.stringify(modelRequests[generalConvertRequestStart].messages), /明确要求把选中的动效工程改用 AIGC/)
 
   // 本机 CLI Agent 的通用模式提示词同样要求 AI 自行判断链路。
   const generalLocalPrompt = buildRunPrompt({

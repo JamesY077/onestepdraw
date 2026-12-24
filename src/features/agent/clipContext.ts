@@ -166,7 +166,7 @@ export function describeClipContext(clips?: AgentClipRef[], options: ClipContext
     animationOnly
       ? aigcConversion
         ? '本轮用户明确要求把选中的代码动画改用 AIGC 重新生成：先分析需求并改写提示词，再调用 generate_image / generate_video 并传 target_clip_id=下面的片段 id；需要先生成图片时先用 generate_image（中间参考图不替换原片段），再以 reference_generation_id 调用 generate_video 原位替换。'
-        : '代码动画必须返回 onestep-animation 完整源码补丁，clipId 必须使用下面的 id；禁止生成图片或视频。'
+        : '代码动画默认返回 onestep-animation 完整源码补丁，clipId 必须使用下面的 id；若用户本轮明确要求改用 AIGC 生成，可直接调用 generate_image / generate_video 并传 target_clip_id 原位替换，不需要切换模式。'
       : motionOnly
         ? aigcConversion
           ? '本轮用户明确要求把选中的动效工程改用 AIGC 重新生成：先分析需求并改写提示词，再调用 generate_image / generate_video 并传 target_clip_id=下面的片段 id；需要先生成图片时先用 generate_image（中间参考图不替换原片段），成功后再以 reference_generation_id 调用 generate_video 原位替换该片段，不要修改旧动效工程源码。'
@@ -175,7 +175,7 @@ export function describeClipContext(clips?: AgentClipRef[], options: ClipContext
             + '每个选中片段在修改前已自动分叉为独立动效工程副本，写回只会作用于本片段，不会影响其他片段。'
             + '带 trimStart 的分割后半段只取用工程的 [trimStart, trimStart+时长] 窗口：优先生成局部 patch 并保留取景窗口；'
             + '仅当用户明确要求整段重做时才可把工程重写为与片段等长的新设计（写回后取景起点会自动归零）。'
-            + '当前在动画模式下只能修改动效工程源码，不得自行改用 AIGC/视频模型重新生成；若用户明确要求改用 AIGC，提醒其切换到「AIGC 模式」后再发送。'
+            + '所有模式与引擎都可直接编辑动效工程源码；若用户本轮明确要求改用 AIGC 生成，可直接调用 generate_image / generate_video 并传 target_clip_id 原位替换，不需要切换模式。'
             + '同一工程可以同时包含多条元素级修改：逐条在最新源码上叠加，保留此前已经改过的所有元素，'
             + '禁止只保留最后一条意见，也禁止把工程恢复到初始版本。'
             + '带「选中元素」时，必须按「所属镜头 + 所属模块 + selector + data-hf-id」逐个定位；'

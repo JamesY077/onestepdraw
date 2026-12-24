@@ -44,7 +44,7 @@ DSH 的核心价值不是“工具数量多”，而是以下运行时约束：
   → 无工具调用：解析提问卡片/旧时间轴格式，完成 Turn
 ```
 
-本机 Codex、DSH、Claude Code 等 CLI 选中后接管全部对话（普通与创作），其内部工具与权限由 CLI 自己管理；本期没有把 stdout 文本猜测成 Stepframe 已审批的结构化事件。普通模式的 CLI 提示词只提供文字任务与 `onestep-mode-handoff` 协议；创作模式按引擎追加上下文与协议：AIGC 注入 `onestep-timeline` 等回写块并优先使用生成脚本，动画模式则注入成片契约 `stepframe-motion/v1`、本机 `/local/motion/*` 接口清单与 `onestep-motion-clip` 入轨块。引擎只决定默认路径：用户本轮明确点名另一条路径时（动画模式要 AIGC 素材、AIGC 模式要代码动画），本机 Agent 也能直接调用，不再以开关 fail-closed 拒绝。两种创作模式都会注入真实的 `/local/motion/*` 端点（create/read/write/check/frames/render/templates）；前端启动后把 动效模板库 与内置风格模板目录登记到本地服务，CLI Agent 用 `GET /local/motion/templates?query=` 检索，因此用户中途换风格时不会再回答“没有模板检索工具”。DSH 聊天凭据改用单独的 `ONESTEP_CHAT_API_KEY`。内置 Stepframe Agent 仍走下面的受控 Harness；两条路径都遵守同一份引擎白名单与分镜确认规则。
+本机 Codex、DSH、Claude Code 等 CLI 选中后接管全部对话（普通与创作），其内部工具与权限由 CLI 自己管理；本期没有把 stdout 文本猜测成 Stepframe 已审批的结构化事件。本机 CLI 预设统一以最高权限/免审批参数运行（Claude Code `--dangerously-skip-permissions`，Codex `--dangerously-bypass-approvals-and-sandbox` + `-s danger-full-access`，Qoder `bypass_permissions`，DSH `--permission-mode danger-full-access --approval-policy never` 等），所有模式都注入 `STEPFRAME_API_KEY`、`ONESTEP_ALLOW_GENERATION=1` 与 `ONESTEP_ALLOW_VOICE=1`，生成脚本不再以开关 fail-closed 拒绝。普通对话与创作对话共享同一份完整提示词：AIGC 模式注入 `onestep-timeline` 等回写块与生成脚本，动画模式注入成片契约 `stepframe-motion/v1`、本机 `/local/motion/*` 接口清单与 `onestep-motion-clip` 入轨块，普通对话同样可使用生成、编辑、动效、配音与工作台能力。引擎只决定默认路径：用户本轮明确点名另一条路径时（动画模式要 AIGC 素材、AIGC 模式要代码动画），本机 Agent 可直接调用。所有模式都会注入真实的 `/local/motion/*` 端点（create/read/write/check/frames/render/templates）；前端启动后把 动效模板库 与内置风格模板目录登记到本地服务，CLI Agent 用 `GET /local/motion/templates?query=` 检索，因此用户中途换风格时不会再回答“没有模板检索工具”。DSH 聊天凭据改用单独的 `ONESTEP_CHAT_API_KEY`。内置 Stepframe Agent 仍走下面的受控 Harness；两条路径都开放完整工具权限，并保留真实上下文、项目版本与知识库安全边界。
 
 ## 3. 模块职责
 
@@ -76,46 +76,45 @@ src/components/agent/AgentRunTrace.vue
 
 模型请求只包含 `name/description/parameters`。执行函数、Pinia store、项目对象、权限与 UI presenter 不会泄露进请求体。
 
-## 4. 普通对话与创作对话
+## 4. 普通对话与创作对话（全权限开放）
 
-两种模式共享同一个 `AgentConversation`，但模型工具和宿主权限不同：
+两种模式共享同一个 `AgentConversation`；**普通对话、创作对话与所有引擎开放同一套完整工具与宿主权限**。模式只决定默认路径与工具排序，不是权限边界：
 
-| 模式 | 可以完成 | 模型工具 | 明确禁止 |
+| 模式 | 可以完成 | 模型工具 | 说明 |
 | --- | --- | --- | --- |
-| 普通对话 | 聊天、灵感、建议、文案、脚本、分镜、提示词写作与润色 | `update_plan`、`suggest_create_mode` | 生成或编辑素材、修改时间轴、跳转工作台、附件直改 |
-| 创作对话 · AIGC | 图片/视频创作、完整分镜整片生成、素材承接、项目读取、时间轴编辑及工作台跳转 | AIGC 与通用工具 | 动效工程工具、未确认分镜的新视频生成、越界修改未选片段 |
-| 创作对话 · 动画 | 动效模板库 / 可编辑动效工程 工程、素材导入、项目读取与时间轴编辑 | 动效与通用工具、共享分镜草案 | 图片/视频付费生成、确认前创建/写回/渲染工程 |
+| 普通对话 | 聊天、灵感、文案、脚本、分镜、提示词，也可直接生成/编辑素材、修改时间轴、做动效、配音与跳转工作台 | 完整工具集 | 与创作对话权限一致，不再只读，也不再要求切换模式 |
+| 创作对话 · AIGC / 动画 / 通用 | 图片/视频、完整分镜、动效工程、配音、项目读取、时间轴编辑、工作台与外部读取 | 完整工具集 | 按当前引擎把本模式工具排在前面，用户明确点名或混选时直接跨模式执行 |
 
-文案、脚本、分镜和提示词是完整的文字交付，不自动升级成生成任务。只有用户下一步明确要求实际生成或编辑素材时，模型才提议交接。宿主同时 fail-closed：即使模型在普通模式偷跑 `generate_image` / `generate_video`，也只记录 `confirmation_required` 与确认卡，不执行生成。
+- **完整工具集**：`agentToolsForMode()` 在所有模式返回完整工具集（含生成、剪辑、动效、配音、工作台、知识库与网页工具），仅按当前引擎调整排序；选中动效或媒体片段时也不再裁剪工具。
+- **宿主不再硬拦截**：普通对话的只读白名单、`allowedToolNames` 越权拒绝、混选/模式不匹配的 `validateSelectedClipMode` 阻断、动画片段只许改源码、`generate_voiceover` 仅创作模式、引擎硬门禁与 `suggest_create_mode` 强制交接均已移除。`generate_image` / `generate_video` 等工具在任意模式直接执行；只在缺少关联项目、目标片段不在本轮选中范围、时间轴版本已变化等真实上下文不满足时返回明确错误。
+- **保留的安全边界**：知识库工具仍按本轮用户实际勾选的 `knowledge` refs 严格门禁，未选择任何知识库时直接拒绝，绝不落到 ima；真实模板/动效 ID、素材存在性、并发与超时限制、时间轴 revision 保护继续生效。
+- **历史交接兼容**：`suggest_create_mode` 与旧 `onestep-mode-handoff` 仍可被解析为显式切换卡，但提示词不再要求模型调用；普通对话里的生成工具直接执行，不再转换为确认卡。
+- **分镜与确认**：`prepare_storyboard` 仍是推荐的分镜入口，但不再作为生成硬门禁；`generate_video`、`run_animation_pipeline` 与 `create_motion_project` 等工具可在用户要求直接执行时直接调用，草案不再阻断执行。
 
 动画模式的全部产出统一受《动画成片规范》（[`docs/motion-standard.md`](./motion-standard.md)）约束：动效模板库 模板、内置风格模板与自建工程走同一条链路。规范分三段——分镜写清「首帧状态 / 视觉事件 / 落点」，生成时遵守成片契约，交付前抓真实帧判定首帧空白 / 整镜静止 / 结尾空白。完全模式自动复查未达标时这一镜记为失败；`render_motion_project` 在渲染前做硬门禁，只有用户明确要求时才可 `force=true` 跳过。
 
-- **选中片段模式边界**：AIGC 模式只能修改图片、视频、音频等 AIGC 片段；动画模式只能修改动效工程与代码动画片段。宿主在执行前强制校验，混选两类片段或模式与片段类型不匹配时直接报错并提示用户切换到对应模式，本次不修改任何片段。
-- **跨模式交互**：动画模式下选中动画片段却要求改用 AIGC 时，提示用户先切换到「AIGC 模式」；AIGC 模式下选中动画片段但未明确要求 AIGC 时，提示切换到「动画模式」改源码。只有 AIGC 模式下明确要求把选中动画片段改用 AIGC 重新生成时，宿主才直接进入 AIGC 视频模型链路（MiniMax H3），成功后原位替换、保留原时长并清除 `motionId`，同步分镜/制作单镜头引擎。
-- **显式引擎路由**：单镜点名只覆盖该镜，其他镜头保持当前模式或历史分镜引擎；被指定动画的镜头不得被 AIGC 视频生成替代。
-- **引擎只决定默认路径**：两种创作模式共享工具但按当前模式排序；用户没有明确指定引擎时，AIGC 模式优先 AIGC 链路，动画模式优先动画链路。规则同时写入系统提示词、本机 Agent 提示词与设置页「创作流程」的官方 Skill，所有用户默认使用同一流程。
-- **本机 CLI Agent 同样遵循设置页创作流程**：`/local/agent/run` 接收结构化 `pipelineSkills` 时由 `buildRunPrompt()` 注入完整 9 环 Skill、执行顺序与「不得跳过前置环节」规则；未带齐 9 环时使用本地服务同步的 `creation-flow.json` / 官方默认流程。外部 CLI 不能再被当作普通「已启用 Skill」绕过流程。
+- **选中片段与混选**：所有模式与引擎都可直接处理图片、视频、音频、动效工程与代码动画片段；宿主不再拒绝混选或提示切换模式。按片段真实类型分别处理；用户明确要求把选中动画片段改用 AIGC 时直接进入 AIGC 视频模型链路，成功后原位替换、保留原时长并清除 `motionId`，同步分镜/制作单镜头引擎。
+- **显式引擎路由**：单镜点名只覆盖该镜，其他镜头保持当前模式或历史分镜引擎；模型应服从用户明确指定，不擅自替换链路。
+- **引擎只决定默认路径**：两种创作模式共享完整工具但按当前引擎排序；用户没有明确指定引擎时，AIGC 模式优先 AIGC 链路，动画模式优先动画链路。规则同时写入系统提示词、本机 Agent 提示词与设置页「创作流程」的官方 Skill。
+- **本机 CLI Agent 同样共享设置页创作流程**：`/local/agent/run` 接收结构化 `pipelineSkills` 时由 `buildRunPrompt()` 注入完整 9 环 Skill 与推荐执行顺序（非硬门禁）；未带齐 9 环时使用本地服务同步的 `creation-flow.json` / 官方默认流程。
 - **Codex 剪辑台窗口权限自动开放**：在 macOS 上启动 Codex 任务前，本地服务把步帧当前窗口的 bundle id 合并写入 Codex Computer Use 的 `ComputerUseAppApprovals.json` 白名单（保留已有授权，只增加步帧自身；开发版 `com.github.Electron`、安装版 `com.stepframe.creative`，桌面端启动时从 Info.plist 读取真实值），并把窗口名与 bundle id 注入提示词，让 `cua_repl` 可以直接读取/操作剪辑台窗口、核对时间轴实际应用结果；不会再回复“剪辑台窗口没有开放直接操作权限”。写入失败只记录运行日志，不影响本地 HTTP 工程校验。
 
-结构化 `AgentCreativeHandoff` 持久化在 assistant 消息中，界面显示「是否切换到创作模式继续任务？」：
-
-1. **切换并继续**才将原会话改为 `mode=create`，创建或关联剪辑项目，并把交接 prompt、原用户附件和模板作为下一轮创作输入；conversationId 与历史消息不变。
-2. **暂不切换**只把卡片记为 dismissed，继续普通对话，不创建项目。
-3. 完全模式只减少创作细节追问，不能跳过这张确认卡。
-4. 原生 `suggest_create_mode` 与旧 `onestep-mode-handoff` 文本块都只表示建议，模型无法静默切换。
+结构化 `AgentCreativeHandoff` 仍持久化在 assistant 消息中，界面可展示「是否切换到创作模式继续任务？」的兼容卡片；但所有能力已在当前对话直接可用，不再依赖切换才能生成或编辑。
 
 ## 5. 工具契约与副作用
 
-普通对话只开放上表中的 2 个工具；创作对话让模型看到完整工具集，只按引擎调整排序（本模式工具在前），由提示词约束「默认走本模式路径，用户明确点名才跨模式」。宿主执行层不再按引擎拦截，但仍校验分镜确认、选中片段范围和项目版本：
+所有对话模式都让模型看到完整工具集，只按引擎调整排序（本模式工具在前）。宿主执行层不再按引擎、对话模式或选中类型拦截，但仍校验真实项目上下文、选中片段范围、时间轴版本与知识库选择：
 
 - `update_plan`：复杂任务最多 6 个阶段；简单任务不制造计划。
 - `read_project`：读取最新项目摘要和片段 ID。
-- `edit_timeline`：移动、裁剪、删除、音量、透明度；仍调用 `editProjectStore.applyTimelineOps()`。
-- `generate_image`：提交图片后台任务，复用现有参数构建、模型路由、生成卡片与自动入轨。
-- `prepare_storyboard`：动画与所有 AIGC 新视频任务（含单镜）先提交完整 brief、连续性约束与全部镜头。动画由本地代码绘制逐镜 SVG 参考图；AIGC 优先复用用户图片/视频，缺失时调用图片模型生成逐镜参考图。此阶段不生成正式视频，也不创建或写入动效工程。
-- `generate_storyboard`：旧模型调用的兼容别名，行为与 `prepare_storyboard` 相同，不再直接启动付费队列。
-- `generate_video`：只允许已确认分镜范围内的单镜补充或旧任务续跑；新视频请求必须先经过草案确认。
-- `open_voice` / `open_3d`：只跳转并预填工作台，不自动付费生成。
+- `edit_timeline`：移动、裁剪、删除、音量、透明度；仍调用 `editProjectStore.applyTimelineOps()`，需要当前对话已关联剪辑项目。
+- `generate_image`：提交图片后台任务，复用现有参数构建、模型路由、生成卡片与自动入轨；任意模式均可调用。
+- `prepare_storyboard`：动画与 AIGC 新视频任务的推荐分镜入口，提交完整 brief、连续性约束与全部镜头。动画由本地代码绘制逐镜 SVG 参考图；AIGC 优先复用用户图片/视频，缺失时调用图片模型生成逐镜参考图。此阶段不生成正式视频，也不创建或写入动效工程；用户明确要求直接生成时也可跳过它。
+- `generate_storyboard`：旧模型调用的兼容别名，行为与 `prepare_storyboard` 相同。
+- `generate_video`：可直接生成，也可按分镜制作单逐镜执行或按 `target_clip_id` 原位替换；不再要求分镜先确认。
+- `run_animation_pipeline` / 动效工程工具：任意模式与分镜状态下可直接调用，不再被草案等待确认阻断。
+- `generate_voiceover` / `open_voice` / `open_3d`：任意模式可直接合成旁白或跳转并预填工作台。
+- `search_knowledge` / `read_knowledge`：仅在用户本轮明确勾选知识库时可调用；未选择时直接拒绝，绝不访问 ima。
 
 ### 完整制作单
 

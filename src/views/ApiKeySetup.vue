@@ -123,9 +123,49 @@
             </div>
           </div>
 
+          <div class="terms-block">
+            <label class="terms-agree">
+              <input
+                v-model="termsAccepted"
+                type="checkbox"
+                class="terms-checkbox"
+                :aria-describedby="'terms-consent-note'"
+              />
+              <span id="terms-consent-note">{{ STEPFRAME_TERMS_CONSENT_LABEL }}</span>
+            </label>
+            <button
+              type="button"
+              class="terms-toggle"
+              :aria-expanded="termsOpen"
+              aria-controls="login-terms-fulltext"
+              @click="termsOpen = !termsOpen"
+            >
+              {{ termsOpen ? '收起完整条款' : '查看完整条款' }}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+            <div
+              v-if="termsOpen"
+              id="login-terms-fulltext"
+              class="terms-fulltext"
+              role="region"
+              :aria-label="STEPFRAME_TERMS_TITLE"
+              tabindex="0"
+            >
+              <p class="terms-meta">
+                《{{ STEPFRAME_TERMS_TITLE }}》 · 版本 {{ STEPFRAME_TERMS_VERSION }} · 生效日期 {{ STEPFRAME_TERMS_EFFECTIVE_DATE }}
+              </p>
+              <section v-for="section in STEPFRAME_TERMS_SECTIONS" :key="section.title" class="terms-section">
+                <h3>{{ section.title }}</h3>
+                <p v-for="(paragraph, index) in section.paragraphs" :key="index">{{ paragraph }}</p>
+              </section>
+            </div>
+          </div>
+
           <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
 
-          <button type="submit" class="submit-button" :disabled="!apiKey.trim() || isLoading">
+          <button type="submit" class="submit-button" :disabled="!apiKey.trim() || !termsAccepted || isLoading">
               <span v-if="!isLoading">验证并登录</span>
               <span v-else>正在验证账号…</span>
               <svg v-if="!isLoading" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -155,7 +195,7 @@
     </main>
 
     <footer class="login-footer">
-      <span class="sf-mono">Stepframe 1.0</span>
+      <span class="sf-mono">Stepframe {{ appVersion }}</span>
       <BetaBadge />
       <span class="footer-dot" aria-hidden="true">·</span>
       <span>Local AI Creative Agent</span>
@@ -172,6 +212,13 @@ import TextReveal from '@/components/ui/TextReveal.vue'
 import { useReducedMotion } from '@/composables/useReducedMotion'
 import { useApiStore } from '@/stores/apiStore'
 import { ACCOUNT_API_BASE_URL } from '@/api/config'
+import {
+  STEPFRAME_TERMS_CONSENT_LABEL,
+  STEPFRAME_TERMS_EFFECTIVE_DATE,
+  STEPFRAME_TERMS_SECTIONS,
+  STEPFRAME_TERMS_TITLE,
+  STEPFRAME_TERMS_VERSION,
+} from '@/features/auth/terms'
 import { normalizeApiKeyInput } from '@/features/auth/access'
 import { resolveLoginCancelTarget } from '@/features/auth/returnTarget'
 import { SESSION_SCOPE } from '@/utils/platform'
@@ -185,7 +232,10 @@ const apiKey = ref('')
 const showKey = ref(false)
 const isLoading = ref(false)
 const error = ref('')
+const termsAccepted = ref(false)
+const termsOpen = ref(false)
 const apiKeyInputRef = ref<HTMLInputElement | null>(null)
+const appVersion = String(import.meta.env.VITE_APP_VERSION || '1.2.6').trim()
 
 const reason = computed(() => (typeof route.query.reason === 'string' ? route.query.reason : ''))
 
@@ -237,13 +287,22 @@ function handleCancel() {
  */
 async function handleSubmit() {
   if (!apiKey.value.trim() || isLoading.value) return
+  if (!termsAccepted.value) {
+    error.value = `请先阅读并勾选同意《${STEPFRAME_TERMS_TITLE}》后再登录。`
+    termsOpen.value = true
+    return
+  }
 
   error.value = ''
   const normalizedKey = normalizeApiKeyInput(apiKey.value)
   apiKey.value = normalizedKey
 
   isLoading.value = true
-  const ok = await apiStore.testAndSave(normalizedKey, ACCOUNT_API_BASE_URL)
+  const ok = await apiStore.testAndSave(normalizedKey, ACCOUNT_API_BASE_URL, {
+    termsAccepted: termsAccepted.value,
+    termsVersion: STEPFRAME_TERMS_VERSION,
+    termsAcceptedAtEpochMs: Date.now(),
+  })
   isLoading.value = false
 
   if (ok) {
@@ -649,6 +708,103 @@ async function handleSubmit() {
   color: var(--sf-ink-3);
   font-size: 11px;
   line-height: 1.5;
+}
+
+.terms-block {
+  margin-top: 14px;
+  padding: 11px 12px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 12px;
+  background: var(--sf-surface-2);
+}
+
+.terms-agree {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--sf-ink-2);
+  font-size: 11px;
+  line-height: 1.65;
+  cursor: pointer;
+}
+
+.terms-checkbox {
+  width: 14px;
+  height: 14px;
+  margin: 2px 0 0;
+  flex: none;
+  accent-color: var(--sf-terra);
+  cursor: pointer;
+}
+
+.terms-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 6px 0 0 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sf-terra);
+  font-family: var(--sf-font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.terms-toggle:hover {
+  color: var(--sf-terra-strong);
+  text-decoration: underline;
+}
+
+.terms-toggle svg {
+  width: 12px;
+  height: 12px;
+}
+
+.terms-fulltext {
+  max-height: 210px;
+  margin-top: 9px;
+  padding: 10px 11px;
+  overflow-y: auto;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 10px;
+  background: rgba(255, 253, 248, 0.82);
+  color: var(--sf-ink-2);
+  font-size: 10.5px;
+  line-height: 1.72;
+  overscroll-behavior: contain;
+}
+
+.terms-fulltext:focus-visible {
+  outline: none;
+  box-shadow: var(--sf-focus-ring);
+}
+
+.terms-meta {
+  margin: 0 0 8px;
+  color: var(--sf-ink-3);
+  font-size: 10px;
+}
+
+.terms-section + .terms-section {
+  margin-top: 9px;
+}
+
+.terms-section h3 {
+  margin: 0 0 3px;
+  color: var(--sf-ink);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.terms-section p {
+  margin: 0 0 4px;
+  text-align: justify;
+}
+
+.terms-section p:last-child {
+  margin-bottom: 0;
 }
 
 .error-banner {

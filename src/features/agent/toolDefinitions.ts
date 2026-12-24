@@ -602,32 +602,12 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
   },
 ]
 
-/** 普通对话有规划、知识库、网页抓取/浏览器读取与模式交接能力，不暴露任何生成、剪辑或工作台跳转工具。 */
-export const AGENT_CHAT_NATIVE_TOOLS: AgentToolDefinition[] = [
-  KNOWLEDGE_SEARCH_TOOL,
-  KNOWLEDGE_READ_TOOL,
-  WEB_FETCH_TOOL,
-  BROWSER_OPEN_TOOL,
-  UPDATE_PLAN_TOOL,
-  {
-    type: 'function',
-    function: {
-      name: 'suggest_create_mode',
-      description: '当下一步已明确需要生成或编辑图片、视频、配音、3D 素材时，建议用户切换到创作对话。只展示确认卡，不自动切换、不生成。普通聊天、灵感、话题、文案、脚本或分镜本身不要调用。',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['target', 'engine', 'reason', 'prompt'],
-        properties: {
-          target: { type: 'string', enum: ['create'] },
-          engine: { type: 'string', enum: ['animation', 'aigc'], description: '动效模板/可编辑工程、动效或模板复刻用 animation；图片/视频生成与素材编辑用 aigc。' },
-          reason: { type: 'string', description: '一句中文说明为什么下一步需要创作对话，不超过 60 字。' },
-          prompt: { type: 'string', description: '用户确认后在同一对话继续的具体创作任务，必须承接已有文案、完整脚本和素材；多镜头保留全部镜号、时长、逐镜提示词与连续性锚点，禁止只带S01或用同上省略。' },
-        },
-      },
-    },
-  },
-]
+/**
+ * 普通对话现在与创作对话共享全部工具权限，不再使用只读工具子集。
+ * 保留该导出名兼容旧调用；suggest_create_mode 只作为历史对话兜底解析，
+ * 不再出现在普通对话的工具 schema 中。
+ */
+export const AGENT_CHAT_NATIVE_TOOLS: AgentToolDefinition[] = AGENT_NATIVE_TOOLS
 
 const MOTION_TOOL_NAMES = new Set([
   'run_animation_pipeline',
@@ -643,11 +623,9 @@ const MOTION_TOOL_NAMES = new Set([
 const AIGC_TOOL_NAMES = new Set(['generate_image', 'generate_video', 'generate_storyboard'])
 
 /**
- * 创作模式的工具集：两种引擎都能看到完整能力。
- *
- * 模式不是硬权限，而是默认路径：动画模式优先代码工程，AIGC 模式优先生成；
- * 用户本轮明确点名另一条路径时（例如动画模式里要求 AIGC 出图），宿主不再拦截。
- * 这里只调整顺序，让本模式的原生工具排在前面，降低误用概率。
+ * 所有对话模式与引擎都返回完整工具集，不再按模式/选中片段缩减权限。
+ * 模式只作为默认路径：本模式的原生工具排在前面，降低误用概率；
+ * 用户明确点名另一条路径或混选片段时，宿主不再拦截。
  */
 function withCurrentVideoModelTool(tool: AgentToolDefinition): AgentToolDefinition {
   const name = tool.function.name
@@ -709,7 +687,8 @@ export function agentToolsForMode(
   creativeEngine: CreativeEngineMode = 'aigc',
   preferredEngine?: CreativeEngineMode,
 ): AgentToolDefinition[] {
-  if (mode === 'chat') return AGENT_CHAT_NATIVE_TOOLS
+  // 普通对话与创作对话权限一致：普通对话也暴露完整工具集。
+  if (mode === 'chat') return [...AGENT_NATIVE_TOOLS].map(withCurrentVideoModelTool)
   // 通用模式没有预设链路：不强行把任何一类工具排前，保持自然顺序；
   // 只有用户本轮明确指定引擎（preferredEngine）时才按指定链路优先排序。
   if (creativeEngine === 'general' && !preferredEngine) {
@@ -730,55 +709,19 @@ export function agentToolsForMode(
 
 /**
  * 用户点选动效片段时的工具集。
- *
- * 不能只剩 read/write/review：用户可能在中途换风格、补旁白或重出成片，
- * 这些都要靠模板检索与流水线工具完成。仍然排除 AIGC 生成与新建工程，
- * 避免把「改选中元素」悄悄变成「另起一个镜头」。
+ * 权限已全部开放：仍返回完整工具集，不再按选中类型裁剪；
+ * 宿主只对具体生成目标做 target_clip_id 绑定校验。
  */
-const MOTION_SELECTION_TOOL_NAMES = new Set([
-  'update_plan',
-  'search_knowledge',
-  'read_knowledge',
-  'web_fetch',
-  'browser_open',
-  'read_project',
-  'edit_timeline',
-  'list_motion_templates',
-  'read_motion_template',
-  'import_motion_asset',
-  'read_motion_project',
-  'write_motion_project',
-  'review_motion_project',
-  'render_motion_project',
-  'run_animation_pipeline',
-  'generate_voiceover',
-])
-
 export function motionSelectionTools(): AgentToolDefinition[] {
-  return agentToolsForMode('create', 'animation').filter((tool) =>
-    MOTION_SELECTION_TOOL_NAMES.has(tool.function.name),
-  )
+  return agentToolsForMode('create', 'animation')
 }
 
 /**
- * 用户点选图片/视频片段（或在 AIGC 模式下把选中动效片段改为 AIGC）时的工具集。
- * 只保留针对选中目标的分析、生成与必要时间轴操作；generate_image / generate_video
- * 必须绑定 target_clip_id，宿主会等待生成完成并按原时间点、时长原位替换。
+ * 用户点选图片/视频片段时的工具集。
+ * 与 motionSelectionTools 一样保留完整工具集，选中范围只用于约束具体生成目标。
  */
-const MEDIA_SELECTION_TOOL_NAMES = new Set([
-  'update_plan',
-  'search_knowledge',
-  'read_knowledge',
-  'read_project',
-  'edit_timeline',
-  'generate_image',
-  'generate_video',
-])
-
 export function mediaSelectionTools(): AgentToolDefinition[] {
-  return agentToolsForMode('create', 'aigc').filter((tool) =>
-    MEDIA_SELECTION_TOOL_NAMES.has(tool.function.name),
-  )
+  return agentToolsForMode('create', 'aigc')
 }
 
 function short(value: unknown, max = 72): string {

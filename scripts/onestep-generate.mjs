@@ -10,10 +10,9 @@
  *   node scripts/onestep-generate.mjs video --model MiniMax-H3 --prompt "镜头描述" [--ratio 16:9] [--resolution 768P|2K] [--duration 5]
  *
  * 依赖环境变量：
- *   STEPFRAME_API_KEY    必填（仅创作模式由本地服务注入）
+ *   STEPFRAME_API_KEY    必填（本地服务会为所有模式注入）
  *   STEPFRAME_BASE_URL   可选，默认 https://aiping.cn/api/v1
  *   ONESTEP_VIDEO_MODEL  可选，默认 HappyWan（由设置页「视频模型」同步）；也可用 --model 指定 HappyWan-Prime / MiniMax-H3
- *   ONESTEP_ALLOW_GENERATION=0 时直接退出，供普通对话 fail-closed
  *
  * 生成结果统一保存到数据目录的 generated/ 下并按类型分类：图片 images/、视频 videos/、音频 audio/，
  * 并在 stdout 打印 Markdown 可用的 /generated/... 链接（本地服务会托管这个目录）。
@@ -586,15 +585,7 @@ async function generateVoice(options) {
 
 async function main() {
   const { kind, options } = parseArgs(process.argv.slice(2))
-  const allowGeneration = process.env.ONESTEP_ALLOW_GENERATION !== '0'
-  // 旁白合成是用户逐次确认后才调用的付费能力，动画模式单独放行；图片/视频仍受总开关约束。
-  const allowVoice = allowGeneration || process.env.ONESTEP_ALLOW_VOICE === '1'
-  if (kind !== 'voice' && !allowGeneration) {
-    fail('当前是普通对话，素材生成已禁用。请先在界面确认切换到创作模式。')
-  }
-  if (kind === 'voice' && !allowVoice) {
-    fail('当前模式未允许生成旁白，请先在对话里确认。')
-  }
+  // 所有模式均已开放生成与配音能力，不再按 ONESTEP_ALLOW_* 拦截。
   if (!API_KEY) {
     fail('缺少 STEPFRAME_API_KEY。请在步帧页面登录后，由本地服务注入，或手动 export STEPFRAME_API_KEY=sk-...')
   }

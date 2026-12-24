@@ -100,24 +100,24 @@
 
 规则：声画冲突时保人声；工具型 Skill 只交素材或参数；同一支片只用一个主导演。
 
-## 10. 引擎路由与跨模式改稿（硬规则，所有用户默认生效）
+## 10. 引擎路由与跨模式改稿（全权限开放，默认路径与显式指令优先）
 
-- **默认链路**：AIGC 模式默认走图片 / 视频生成（默认视频模型 MiniMax H3）；动画模式默认走动画分镜与可编辑动效工程。
-- **显式指令优先**：用户本轮明确指定引擎时，优先级高于会话当前模式、片段类型与历史分镜。用户的话可能写在输入框，也可能写在选中片段的修改意见里（例如选中动效片段后写「是这段直接使用AIGC模式生成。」）。
+- **默认链路**：AIGC 模式默认走图片 / 视频生成（默认视频模型 MiniMax H3）；动画模式默认走动画分镜与可编辑动效工程。默认链路只用于排序工具、降低误用概率，不是权限边界。
+- **全权限开放**：普通对话、创作对话、动画模式、AIGC 模式与通用模式均暴露同一套完整工具（生成、剪辑、动效、配音、工作台、知识库与网页工具），所有创作模式共享同一份系统提示词与推荐流程，不再存在只读工具子集或跨模式拒绝。
+- **显式指令优先**：用户本轮明确指定引擎时，优先级高于会话当前模式、片段类型与历史分镜。用户的话可能写在输入框，也可能写在选中片段的修改意见里（例如选中动效片段后写「是这段直接使用AIGC模式生成。」）。宿主不再要求用户先切换模式，而是直接按用户点名的链路执行。
 - **单镜覆盖**：只点名某个镜号换引擎时，只覆盖该镜（如 S06 用 AIGC，其余镜保持动画）；同一分镜允许逐镜混合引擎，制作单逐镜记录 `engine`（`aigc` / `animation`），确认后按逐镜引擎分别执行。
-- **选中片段模式边界**：AIGC 模式只能修改图片、视频、音频等 AIGC 片段；动画模式只能修改动效工程与代码动画片段。禁止同一轮混选两类片段：宿主会直接拒绝并提示用户分开选择、切换到对应模式，本次不修改任何片段。
-- **跨模式交互**：动画模式下选中动画片段却要求改用 AIGC 生成时，提醒用户先切换到「AIGC 模式」后重新发送；AIGC 模式下选中动效工程/代码动画但未明确要求 AIGC 时，提醒用户切换到「动画模式」修改源码。只有在 AIGC 模式下明确要求把选中动画片段改用 AIGC 重新生成时，才走 AIGC 视频模型链路（MiniMax H3），按原时间点原位替换为视频片段、保留原时长并清除 `motionId`，同步分镜/制作单镜头引擎；不得混选两类片段。
-- **互不替代**：被指定 AIGC 的镜头 / 片段不得用动画工程、动画改稿或动画流水线替代；被指定动画的镜头不得用 AIGC 视频生成替代。只有用户没有显式指定引擎时，才按当前模式与片段类型走默认链路。
+- **选中片段与混选**：所有模式与引擎均可直接处理图片、视频、音频、动效工程与代码动画片段；同一轮可以混选不同类型片段，宿主按片段真实类型分别处理，不再拒绝混选或提示切换模式。选中的动效工程片段也可按用户要求直接改用 AIGC 视频模型（MiniMax H3）重新生成，按原时间点原位替换为视频片段、保留原时长并清除 `motionId`，同步分镜/制作单镜头引擎。
+- **互不替代**：用户明确指定 AIGC 的镜头 / 片段，模型应使用 AIGC 生成而不是动画工程、动画改稿或动画流水线替代；用户明确指定动画的镜头，模型也不应用 AIGC 视频生成替代。宿主负责执行用户明确指令并保留真实上下文校验。
 
-流程列表与系统提示词（`skills/pipeline/01-intake.md`、`03-script.md`、`06-video.md`、`src/features/agent/prompt.ts`、`server/local/agents.mjs`）都写入了同一套规则；模板和内置 Agent 对所有用户使用同一流程。
+流程列表与系统提示词（`skills/pipeline/01-intake.md`、`03-script.md`、`06-video.md`、`src/features/agent/prompt.ts`、`server/local/agents.mjs`）都写入了同一套推荐指导；模板和内置 Agent 对所有用户使用同一流程。
 
-## 11. 设置 · 创作流程（9 环）对所有 Agent 入口强制生效
+## 11. 设置 · 创作流程（9 环）对所有 Agent 入口共享的推荐指导
 
-设置页的「创作流程」把成片拆成 9 个逐环 Skill：需求澄清 → 导演构思 → 剧本与分镜 → 视觉设定 → 关键帧预演 → 视频生成 → 声音与旁白 → 剪辑与字幕 → 成片审查。用户可以为每一环选平台官方、Skill 专区或上传的 Skill。**这份配置不只约束内置 Stepframe Agent，也约束所有外部 Agent 入口。**
+设置页的「创作流程」把成片拆成 9 个推荐环节 Skill：需求澄清 → 导演构思 → 剧本与分镜 → 视觉设定 → 关键帧预演 → 视频生成 → 声音与旁白 → 剪辑与字幕 → 成片审查。用户可以为每一环选平台官方、Skill 专区或上传的 Skill。**这份配置由内置 Stepframe Agent、本机 CLI Agent 与所有外部 Agent 入口共享，作为推荐流程与质量指导，而不是硬门禁。**
 
 - **同步机制**：渲染进程在启动、`setStageSkill`、`resetStage`、`resetAll`、`refresh` 时把解析后的完整 9 环（`stageId / order / stageName / skillName / content / value / group / isDefault`）POST 到 `/local/creation-flow`，本地服务写入应用数据目录的 `generated/creation-flow.json`（不碰 LevelDB，也不修改第三方 Agent 的配置）。
-- **内置 Agent**：`systemPromptFor()` 将同一份 9 环按 1→9 注入系统提示词（`pipelineSkillsBlock`），用户替换的 Skill 立即生效。
-- **本机 CLI Agent（Codex / Claude Code / DSH 等）**：前端把结构化 `pipelineSkills` 随 `/local/agent/run` 传给本地服务；`buildRunPrompt()` 用与服务端相同的 `creationFlowPrompt()` 注入「本次创作流程 Skill（按 1→9 执行）」、逐环标题、用户替换标记与不可跳过规则。若请求没有带齐 9 环，服务端回落到 `creation-flow.json` / 官方默认流程，不能因为换成外部 CLI 就绕过。
-- **外部网关 / CLI / MCP**：`GET /local/v1/manifest`、`GET /local/v1/creation-flow`、`node scripts/stepframe.mjs flow` 与 MCP 的 `stepframe_flow` 读取同一份配置。外部提交的 brief 必须在 `flow.stages` 按顺序完成第 1–5 环并给出产出；缺环、乱序、标记 skipped 或带 `skipCreationFlow / bypassFlow / skipStages` 等绕过参数会被网关以 `E_CREATION_FLOW_INCOMPLETE` / `E_STAGE_SKIP` 拒绝（`server/local/gatewayPolicy.mjs`）。第 6–9 环由步帧渲染流程执行并写入任务阶段与 verdict。
+- **内置 Agent**：`systemPromptFor()` 将同一份 9 环注入所有对话模式的系统提示词（`pipelineSkillsBlock`），用户替换的 Skill 立即生效；提示词明确说明可以按用户当轮要求调整顺序、跳过或合并环节。
+- **本机 CLI Agent（Codex / Claude Code / DSH 等）**：前端把结构化 `pipelineSkills` 随 `/local/agent/run` 传给本地服务；`buildRunPrompt()` 用与服务端相同的 `creationFlowPrompt()` 注入「本次创作流程 Skill（推荐按 1→9 顺序执行）」、逐环标题与用户替换标记。若请求没有带齐 9 环，服务端回落到 `creation-flow.json` / 官方默认流程，避免换成外部 CLI 后丢失设置。所有本机 CLI 以最高权限/免审批参数运行，并可自由调用生成脚本、动效接口与外部工具。
+- **外部网关 / CLI / MCP**：`GET /local/v1/manifest`、`GET /local/v1/creation-flow`、`node scripts/stepframe.mjs flow` 与 MCP 的 `stepframe_flow` 读取同一份配置，并返回 `recommendedStages` / `recommendedBriefField`。`brief.flow.stages` 为可选进度记录：缺失、乱序、标记 skipped 或未知环节都不会拒绝请求；未知环节给出 `W_CREATION_FLOW_STAGE_IGNORED` 提示。`model` / `quantize` / `precision` / `backend` 覆盖仅给出 `W_MODEL_OVERRIDE_IGNORED` 提示，`skip*` / `bypass*` 等参数仅记录 `W_FLOW_SKIP_IGNORED` 提示，不再返回 `E_CREATION_FLOW_INCOMPLETE` / `E_STAGE_SKIP` / `E_MODEL_OVERRIDE`。基础结构校验、真实素材、限制、真实模板/动效 id 与知识库安全边界仍然生效。渲染时第 6–9 环由步帧渲染流程执行并写入任务阶段与 verdict。
 - **变更即生效**：任意环节的 Skill 被替换或重置后，外部入口下一次读取 manifest / creation-flow 会拿到新的 `fingerprint` 与正文；当前没有同步过配置时回落到仓库 `skills/pipeline/*.md` 的官方默认 9 环。
 

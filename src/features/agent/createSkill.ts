@@ -1,9 +1,9 @@
 import videoScriptSkill from '../../../skills/video-script/SKILL.md?raw'
-import type { CreativeEngineMode } from '@/stores/chatModeStore'
+import type { ConversationMode, CreativeEngineMode } from '@/stores/chatModeStore'
 import { buildAgentSystemPrompt, type AgentPipelineSkill } from './prompt'
 
 /**
- * 创作对话的兜底指导 Skill。
+ * 对话的兜底指导 Skill。
  * 正常情况下由设置页「创作流程」的 9 环 Skill 接管；
  * 只有没有加载到逐环选择时，才退回这份「短视频脚本导演」。
  */
@@ -11,8 +11,9 @@ export const CREATE_FLOW_SKILL_ID = 'short-video-script'
 export const CREATE_FLOW_SKILL_NAME = '短视频脚本导演 · grill-me + video-director'
 export const CREATE_FLOW_SKILL_CONTENT = videoScriptSkill
 
-/** 把默认 Skill 拼进系统提示词；只对创作对话生效。 */
+/** 把默认 Skill 拼进系统提示词；普通对话与创作对话共享完整能力。 */
 export function createFlowSystemPrompt(base: {
+  mode?: ConversationMode
   automation: 'default' | 'auto'
   creativeEngine?: CreativeEngineMode
   projectSummary?: string
@@ -32,7 +33,7 @@ export function createFlowSystemPrompt(base: {
     ...(base.extraSkills || []),
   ]
   return buildAgentSystemPrompt({
-    mode: 'create',
+    mode: base.mode || 'create',
     automation: base.automation,
     creativeEngine: base.creativeEngine || 'aigc',
     projectSummary: base.projectSummary,

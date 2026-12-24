@@ -426,15 +426,14 @@ node scripts/onestep-generate.mjs video --model HappyWan-Prime --prompt "橘猫�
 | CLI `node scripts/stepframe.mjs` | 只会用 shell 的 Agent |
 | MCP `server/mcp/stepframe-mcp.mjs` | 支持 MCP 的客户端（Codex / Claude Code 等） |
 
-外部 Agent 只负责「意图 + 素材 + 约束」：写逐镜文案、准备素材、选风格；步帧负责校验规范、合成旁白、规范化分镜、粗剪调色、字幕/逐字高亮、动效与成片审查。流程固定为 **validate → plan（预演，不花钱）→ render（文案 → 配音 → 动画 → 审查）→ verdict**。
+外部 Agent 只负责「意图 + 素材 + 约束」：写逐镜文案、准备素材、选风格；步帧负责校验规范、合成旁白、规范化分镜、粗剪调色、字幕/逐字高亮、动效与成片审查。推荐流程为 **validate → plan（预演，不花钱）→ render（文案 → 配音 → 动画 → 审查）→ verdict**。1.2.6 起所有 Agent 入口（内置 Agent、本机 CLI Agent 与外部网关 / CLI / MCP）均开放完整权限：设置页 9 环创作流程作为推荐指导而非硬门禁，`flow.stages` 为可选进度记录；模型/量化覆盖与 `skip*` / `bypass*` 参数只记录 warning，不再拒绝请求。
 
-跑偏的请求会被明确拒绝并给出可修正原因，而不是静默改参数：
+基础校验仍会明确拒绝不满足交付条件的请求并给出可修正原因：
 
 - 缺旁白 → `E_NARRATION_MISSING`（不想配音就 `voice.mode=none` 并给字幕）；
-- 想跳转写/审查 → `E_STAGE_SKIP`；
-- 想换模型/量化 → `E_MODEL_OVERRIDE`；
-- 自造模板 → `E_TEMPLATE_UNKNOWN`（先检索模板库）；
-- 8K / 120fps → `E_RESOLUTION_INVALID` / `E_FPS_INVALID`（默认 2K/60，最高 4K）。
+- 自造模板 / 动效工程 → `E_TEMPLATE_UNKNOWN` / `E_MOTION_UNKNOWN`（先检索模板库或动效工程）；
+- 8K / 120fps → `E_RESOLUTION_INVALID` / `E_FPS_INVALID`（默认 2K/60，最高 4K）；
+- 素材缺失、镜头/时长超限等 → `E_SOURCE_MISSING` / `E_SHOTS_TOO_MANY` / `E_TOTAL_TOO_LONG`。
 
 ```bash
 # 桌面版启动后，token 在应用数据目录里

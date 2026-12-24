@@ -1,7 +1,7 @@
 {
   "name": "stepframe",
   "private": true,
-  "version": "1.2.5",
+  "version": "1.2.6",
   "type": "module",
   "description": "Stepframe（步帧）— 本地化 AI 创作助手",
   "main": "electron/main.mjs",

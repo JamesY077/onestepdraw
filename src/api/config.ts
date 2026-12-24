@@ -1,4 +1,5 @@
 import { IS_DESKTOP_APP } from '@/utils/platform'
+import { STEPFRAME_TERMS_VERSION } from '@/features/auth/terms'
 
 export const ACCOUNT_API_BASE_URL = 'https://aiping.cn/api/v1'
 export const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
@@ -26,6 +27,18 @@ type StoredApiAuth = {
    * 同一个自然周内保持登录，跨周（周一 00:00）后失效。
    */
   verifiedDateCN: string
+  /** 登录时是否已勾选同意用户条款与风险提示。 */
+  termsAccepted: boolean
+  /** 用户同意时的条款版本。 */
+  termsVersion: string
+  /** 同意时间（毫秒时间戳）。 */
+  termsAcceptedAtEpochMs: number
+}
+
+export interface ApiTermsConsent {
+  termsAccepted?: boolean
+  termsVersion?: string
+  termsAcceptedAtEpochMs?: number
 }
 
 function getCurrentChinaDateParts(date = new Date()) {
@@ -126,6 +139,9 @@ function parseStoredApiAuth(): StoredApiAuth | null {
       sessionId: parsed.sessionId,
       verifiedAtEpochMs: Number(parsed.verifiedAtEpochMs) || Date.now(),
       verifiedDateCN: parsed.verifiedDateCN,
+      termsAccepted: parsed.termsAccepted === true,
+      termsVersion: typeof parsed.termsVersion === 'string' ? parsed.termsVersion : '',
+      termsAcceptedAtEpochMs: Number(parsed.termsAcceptedAtEpochMs) || 0,
     }
   } catch {
     return null
@@ -185,7 +201,21 @@ export function saveApiKey(apiKey: string): void {
   const current = parseStoredApiAuth()
   const normalizedBaseUrl = current?.apiBaseUrl || DEFAULT_API_BASE_URL
 
-  saveApiAuth(apiKey, normalizedBaseUrl)
+  saveApiAuth(apiKey, normalizedBaseUrl, {
+    termsAccepted: current?.termsAccepted,
+    termsVersion: current?.termsVersion,
+    termsAcceptedAtEpochMs: current?.termsAcceptedAtEpochMs,
+  })
+}
+
+/** 读取本机已记录的条款同意状态与版本，供设置页保留既有同意记录。 */
+export function getStoredTermsConsent(): ApiTermsConsent {
+  const current = parseStoredApiAuth()
+  return {
+    termsAccepted: current?.termsAccepted === true,
+    termsVersion: current?.termsVersion || '',
+    termsAcceptedAtEpochMs: current?.termsAcceptedAtEpochMs || 0,
+  }
 }
 
 export function clearApiKey(): void {
@@ -213,13 +243,25 @@ export function saveApiBaseUrl(baseUrl: string): void {
       sessionId: current?.sessionId || createSessionId(),
       verifiedAtEpochMs: current?.verifiedAtEpochMs || 0,
       verifiedDateCN: current?.verifiedDateCN || '',
+      termsAccepted: current?.termsAccepted === true,
+      termsVersion: current?.termsVersion || '',
+      termsAcceptedAtEpochMs: current?.termsAcceptedAtEpochMs || 0,
     } satisfies StoredApiAuth),
   )
   localStorage.removeItem(API_AUTH_STORAGE_KEY)
 }
 
-export function saveApiAuth(apiKey: string, baseUrl: string): void {
+export function saveApiAuth(
+  apiKey: string,
+  baseUrl: string,
+  consent: ApiTermsConsent = {},
+): void {
   const normalizedBaseUrl = baseUrl.trim().replace(/\/+$/, '')
+  const termsAccepted = consent.termsAccepted === true
+  const termsVersion = consent.termsVersion || STEPFRAME_TERMS_VERSION
+  const termsAcceptedAtEpochMs = termsAccepted
+    ? Number(consent.termsAcceptedAtEpochMs) || Date.now()
+    : 0
 
   authStore.setItem(
     API_AUTH_SESSION_STORAGE_KEY,
@@ -229,6 +271,9 @@ export function saveApiAuth(apiKey: string, baseUrl: string): void {
       sessionId: createSessionId(),
       verifiedAtEpochMs: Date.now(),
       verifiedDateCN: getCurrentChinaWeekStartDateKey(),
+      termsAccepted,
+      termsVersion,
+      termsAcceptedAtEpochMs,
     } satisfies StoredApiAuth),
   )
   localStorage.removeItem(API_AUTH_STORAGE_KEY)

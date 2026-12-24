@@ -8,7 +8,9 @@ import {
   hasActiveApiSession,
   markApiSessionReady,
   clearApiSessionReady,
+  getStoredTermsConsent,
   saveApiAuth,
+  type ApiTermsConsent,
 } from '@/api/config'
 import { testConnectionWithDetail } from '@/api/stepframe'
 import { restartApiSessionGuard, stopApiSessionGuard } from '@/utils/sessionGuard'
@@ -24,7 +26,11 @@ export const useApiStore = defineStore('api', () => {
   const hasApiKey = computed(() => !!apiKey.value)
   const hasApiConfig = computed(() => !!apiKey.value && !!apiBaseUrl.value)
 
-  async function testAndSave(key: string, baseUrl = apiBaseUrl.value): Promise<boolean> {
+  async function testAndSave(
+    key: string,
+    baseUrl = apiBaseUrl.value,
+    consent?: ApiTermsConsent,
+  ): Promise<boolean> {
     isTesting.value = true
     connectionError.value = ''
     const trimmedKey = key.trim()
@@ -32,7 +38,16 @@ export const useApiStore = defineStore('api', () => {
     try {
       const result = await testConnectionWithDetail(trimmedKey, trimmedBaseUrl)
       if (result.ok) {
-        saveApiAuth(trimmedKey, trimmedBaseUrl)
+        // 登录页传入本次勾选结果；设置页更新 Key 时沿用本机已记录的同意状态。
+        const stored = getStoredTermsConsent()
+        const termsConsent: ApiTermsConsent = consent
+          ? {
+              termsAccepted: consent.termsAccepted === true,
+              termsVersion: consent.termsVersion || stored.termsVersion || undefined,
+              termsAcceptedAtEpochMs: consent.termsAcceptedAtEpochMs,
+            }
+          : stored
+        saveApiAuth(trimmedKey, trimmedBaseUrl, termsConsent)
         apiKey.value = trimmedKey
         apiBaseUrl.value = getApiBaseUrlInputValue()
         markApiSessionReady()
