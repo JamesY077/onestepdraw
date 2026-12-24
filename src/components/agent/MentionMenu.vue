@@ -42,14 +42,17 @@ import { computed, nextTick, ref, watch } from 'vue'
 
 export interface MentionItem {
   key: string
-  kind: 'template' | 'attachment' | 'clip' | 'skill'
+  kind: 'template' | 'sfx' | 'attachment' | 'clip' | 'skill'
   label: string
   hint?: string
   thumb?: string
   glyph?: string
   tag: string
-  /** 插入到输入框的引用文本，例如 @模板1。 */
+  /** 插入到输入框的引用文本，例如 @模板1、@音效1。 */
   token: string
+  /** 搜索结果里直接引用模板库资源时，选中后先 apply 再插入对应 token。 */
+  sourceKind?: 'sfx'
+  sourceId?: string
 }
 
 export interface MentionGroup {
@@ -171,6 +174,18 @@ defineExpose({ hasItems })
   border-color: var(--sf-terra-soft);
   background: var(--sf-terra-wash);
   color: var(--sf-terra);
+}
+
+.mention-thumb.is-transition {
+  border-color: #d9a695;
+  background: rgba(210, 110, 72, 0.12);
+  color: var(--sf-terra-strong);
+}
+
+.mention-thumb.is-sfx {
+  border-color: #9fc9be;
+  background: rgba(44, 122, 103, 0.12);
+  color: #2c7a67;
 }
 
 .mention-copy {

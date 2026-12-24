@@ -60,6 +60,7 @@ try {
   const { executeMotionTool, applyMotionEdits } = await server.ssrLoadModule('/src/features/agent/motionTools.ts')
   const { streamLocalAgent } = await server.ssrLoadModule('/src/api/localAgents.ts')
   const { buildRunPrompt, discoverWindowsAgentCommands, getPreset, runAgent } = await server.ssrLoadModule('/server/local/agents.mjs')
+  const { ensureDesktopAgentAccess, resolveStepframeBundleIds, resolveStepframeWindowName } = await server.ssrLoadModule('/server/local/desktopAccess.mjs')
   const { motionSelectionTools } = await server.ssrLoadModule('/src/features/agent/toolDefinitions.ts')
   const { splitMentionSegments } = await server.ssrLoadModule('/src/composables/useMentionRefs.ts')
   const { describeAttachments, describeTemplates } = await server.ssrLoadModule('/src/features/agent/attachments.ts')
@@ -720,6 +721,88 @@ try {
   })
   assert.match(animationPromptWithProject, /## 当前剪辑项目（执行事实/, '动画模式本机 CLI 必须看到项目与分镜摘要')
   assert.match(animationPromptWithProject, /S01 6 秒；S02 7 秒/)
+
+  // 剪辑台窗口直接操作权限：自动预授权 Codex Computer Use，并把真实窗口名写进提示词。
+  const localAccess = buildRunPrompt({
+    mode: 'create',
+    creativeEngine: 'animation',
+    rootDir: process.cwd(),
+    desktopAccess: { ok: true, changed: true, windowName: 'Electron', bundleId: 'com.github.Electron' },
+  })
+  assert.match(localAccess, /剪辑台窗口直接操作权限（已开放）/)
+  assert.match(localAccess, /cua\.getApp\('Electron'\)/)
+  assert.match(localAccess, /com\.github\.Electron/)
+  assert.match(localAccess, /不要说“剪辑台窗口没有开放直接操作权限”/)
+  assert.equal(chatLocalPrompt.includes('剪辑台窗口直接操作权限（已开放）'), false, '非 Codex 或未启用时不下发窗口权限说明')
+  const failedAccess = buildRunPrompt({
+    mode: 'create',
+    rootDir: process.cwd(),
+    desktopAccess: { ok: false, error: 'invalid-json', windowName: 'Stepframe', bundleId: 'com.stepframe.creative' },
+  })
+  assert.match(failedAccess, /自动开放剪辑台窗口操作权限失败（invalid-json）/)
+  assert.equal(failedAccess.includes('剪辑台窗口直接操作权限（已开放）'), false)
+
+  const accessDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stepframe-desktop-access-'))
+  try {
+    const approvalsFile = path.join(accessDir, 'ComputerUseAppApprovals.json')
+    fs.writeFileSync(approvalsFile, JSON.stringify({ approvedBundleIdentifiers: ['com.apple.finder'], keep: true }))
+    const firstGrant = ensureDesktopAgentAccess({
+      agentId: 'codex',
+      bundleIds: ['com.github.Electron', 'com.apple.finder'],
+      approvalsFile,
+      platform: 'darwin',
+    })
+    assert.equal(firstGrant.ok, true)
+    assert.equal(firstGrant.changed, true)
+    assert.deepEqual(firstGrant.added, ['com.github.Electron'])
+    const stored = JSON.parse(fs.readFileSync(approvalsFile, 'utf8'))
+    assert.deepEqual(stored.approvedBundleIdentifiers, ['com.apple.finder', 'com.github.Electron'])
+    assert.equal(stored.keep, true, '合并授权时必须保留已有私有字段')
+    const secondGrant = ensureDesktopAgentAccess({
+      agentId: 'codex',
+      bundleIds: ['com.github.Electron'],
+      approvalsFile,
+      platform: 'darwin',
+    })
+    assert.equal(secondGrant.ok, true)
+    assert.equal(secondGrant.changed, false)
+    assert.deepEqual(secondGrant.added, [])
+    assert.equal(ensureDesktopAgentAccess({ agentId: 'codex', bundleIds: ['com.github.Electron'], approvalsFile, platform: 'linux' }).skipped, 'unsupported-platform')
+    assert.equal(ensureDesktopAgentAccess({ agentId: 'claude', bundleIds: ['com.github.Electron'], approvalsFile, platform: 'darwin' }).skipped, 'unsupported-agent')
+    fs.writeFileSync(approvalsFile, '{broken')
+    const brokenGrant = ensureDesktopAgentAccess({
+      agentId: 'codex',
+      bundleIds: ['com.github.Electron'],
+      approvalsFile,
+      platform: 'darwin',
+    })
+    assert.equal(brokenGrant.ok, false)
+    assert.equal(brokenGrant.error, 'invalid-json')
+    assert.equal(fs.readFileSync(approvalsFile, 'utf8'), '{broken', '授权文件损坏时不能覆盖原文件')
+    assert.deepEqual(
+      resolveStepframeBundleIds({ env: { ONESTEP_APP_RUNTIME: 'electron', ONESTEP_APP_PACKAGED: '0' }, platform: 'darwin' }),
+      ['com.github.Electron'],
+    )
+    assert.deepEqual(
+      resolveStepframeBundleIds({ env: { ONESTEP_APP_RUNTIME: 'electron', ONESTEP_APP_PACKAGED: '1' }, platform: 'darwin' }),
+      ['com.stepframe.creative'],
+    )
+    assert.deepEqual(
+      resolveStepframeBundleIds({ env: { ONESTEP_APP_BUNDLE_ID: 'com.example.stepframe bad$id' }, platform: 'darwin' }),
+      ['com.example.stepframe'],
+    )
+    assert.deepEqual(resolveStepframeBundleIds({ env: {}, platform: 'linux' }), [])
+    assert.equal(
+      resolveStepframeWindowName({ env: { ONESTEP_APP_RUNTIME: 'electron', ONESTEP_APP_PACKAGED: '0' }, platform: 'darwin' }),
+      'Electron',
+    )
+    assert.equal(
+      resolveStepframeWindowName({ env: { ONESTEP_APP_RUNTIME: 'electron', ONESTEP_APP_PACKAGED: '1' }, platform: 'darwin' }),
+      'Stepframe',
+    )
+  } finally {
+    fs.rmSync(accessDir, { recursive: true, force: true })
+  }
   assert.match(createLocalPrompt, /\/local\/motion\/templates/, 'AIGC 模式的 CLI 点名动效工程时也要能检索模板')
   assert.match(createLocalPrompt, /不要声称只能切换动画模式/)
   const blockedLocalGeneration = spawnSync(process.execPath, ['scripts/onestep-generate.mjs', 'image', '--prompt', 'mock'], {
@@ -3518,6 +3601,24 @@ try {
   ])
   assert.ok(mentionTemplates.includes('@模板1、@模板2'), '@模板N 必须能对应到模板清单')
   assert.ok(mentionTemplates.includes('已应用模板 1') && mentionTemplates.includes('已应用模板 2'))
+  const mentionSpecial = describeTemplates([
+    { id: 'ui-click-soft', name: '轻点', category: '音效库', guide: '音效说明。', images: [], source: 'sfx' },
+    { name: '极简白底', category: '版式', guide: '极简白底。', images: [] },
+    { id: 'ui-tap-wood', name: '木击', category: '音效库', guide: '音效说明二。', images: [], source: 'sfx' },
+  ])
+  assert.ok(mentionSpecial.includes('@音效1') && mentionSpecial.includes('@音效2'), '音效引用按 @音效N 独立编号')
+  assert.ok(mentionSpecial.includes('@模板1'), '模板引用使用 @模板N')
+  assert.ok(mentionSpecial.includes('已应用音效 1 · @音效1') && mentionSpecial.includes('已应用音效 2 · @音效2'))
+  assert.ok(mentionSpecial.includes('已应用模板 1 · @模板1'))
+  const specialSegments = splitMentionSegments(
+    '先用 @音效1，再用 @模板1。',
+    ['@模板1', '@音效1'],
+  )
+  assert.deepEqual(
+    specialSegments.filter((segment) => segment.mention).map((segment) => segment.text),
+    ['@音效1', '@模板1'],
+    '@音效 / @模板 需同时高亮',
+  )
 
   // “继续任务”必须续用上一轮计划：不能重建计划，也不能从第一步重读。
   const planConversation = store.createConversation(false)

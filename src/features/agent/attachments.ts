@@ -1,4 +1,9 @@
 import type { AgentAttachment, AgentAttachmentKind } from '@/types/agent'
+import {
+  templateMentionKind,
+  templateMentionLabel,
+  templateMentionTokens,
+} from '@/features/template/mention'
 import { getAudioDurationMs } from '@/features/voice/audio'
 import { MAX_DOCUMENT_CHARS, extensionOf, readDocumentText } from '@/features/agent/documentText'
 
@@ -314,23 +319,36 @@ export type TemplateLike = {
 /** 模板参考说明，放在用户消息后面一起交给模型；引用多个时逐条列出来。 */
 export function describeTemplates(templates: TemplateLike[] | undefined | null): string {
   if (!templates?.length) return ''
-  const note =
-    '\n消息里的 @模板1、@模板2 … 依次指下面第 1、2 … 个模板。' +
-    '\n每个模板都是「风格说明 + 参考图」的整包：参考图已随本消息作为图片附上，必须实际看图对齐，不要只读文字。'
+  const tokens = templateMentionTokens(templates)
+  const kinds = [...new Set(templates.map((template) => templateMentionKind(template.source)))]
+  const hasSpecial = kinds.some((kind) => kind !== 'template')
+  const note = hasSpecial
+    ? `\n消息里的 ${kinds.map((kind) => `@${templateMentionLabel(kind)}N`).join('、')} 依次指下面带相同引用标记的模板 / 音效。` +
+      '\n每个引用都是「说明 + 参考图（有则附图）」的整包：参考图已随本消息作为图片附上，必须实际看图对齐，不要只读文字。'
+    : '\n消息里的 @模板1、@模板2 … 依次指下面第 1、2 … 个模板。' +
+      '\n每个模板都是「风格说明 + 参考图」的整包：参考图已随本消息作为图片附上，必须实际看图对齐，不要只读文字。'
+  const counts: Record<string, number> = {}
   return note + templates
     .map((template, index) => {
-      const label = `模板 ${index + 1}`
+      const kind = templateMentionKind(template.source)
+      counts[kind] = (counts[kind] || 0) + 1
+      const token = tokens[index] || `@${templateMentionLabel(kind)}${counts[kind]}`
+      const label = `${templateMentionLabel(kind)} ${counts[kind]}`
       const images = template.images.length
         ? `\n参考图：${template.images.length} 张（${template.images.length > 1 ? '封面在前，其余参考图按顺序' : '封面'}；已随本消息附上）`
-        : '\n参考图：没有（按上面的风格说明复刻；动手前先列出你提取到的视觉特征，并在每一镜逐条对齐）。'
+        : template.source === 'sfx'
+          ? '\n参考图：无（音效文件已随模板素材清单附上，不需要复刻画面）。'
+          : '\n参考图：没有（按上面的风格说明复刻；动手前先列出你提取到的视觉特征，并在每一镜逐条对齐）。'
       const id = template.id ? ` · ID ${template.id}` : ''
       const hint =
         template.source === 'builtin'
           ? '\n说明：这是模板库的内置风格模板，没有可复制的工程文件；按上面的风格说明与参考图直接复刻，动效模板库检索不到它是正常的。'
           : template.source === 'motion'
             ? '\n说明：这是动效模板库的模板引用。用上面的 ID 调 read_motion_template 读取 motion.md 与可编辑工程，再创建独立副本；参考图只用于对齐画面，不要当成成片。'
-            : ''
-      return `\n\n[已应用${label}] ${template.name} · ${template.category}${id}\n${template.guide.trim()}${images}${hint}`
+            : template.source === 'sfx'
+              ? '\n说明：这是音效库的原创音效引用（CC0-1.0）。按上面的 peakAtSec 把峰值对齐到代码时间轴上的动作点：data-start = anchorSec − peakAtSec（不早于 0）；动画模式用 import_motion_asset 的 sfx:<ID> 把音频复制进工程后，用 <audio id="…" src="…" data-start="…" data-duration="…" data-track-index="…" data-volume="…"> 写入工程。'
+              : ''
+      return `\n\n[已应用${label} · ${token}] ${template.name} · ${template.category}${id}\n${template.guide.trim()}${images}${hint}`
     })
     .join('')
 }

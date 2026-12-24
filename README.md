@@ -96,6 +96,8 @@ npm run app:dmg         # 打包成 release/Stepframe-<version>-arm64.dmg
 
 发版前先更新 `package.json` 的版本号，再运行 `npm run release -- --download-base=... --note="本次更新说明"` 生成签名清单（默认自动使用隔离目录 `release/build-<version>` 与 `release/updates-<version>`，并清理旧版本目录和根目录旧安装包；需要保留历史产物时加 `--keep-old-releases`）；`--note` 会作为更新公告展示，安装包会自动下载所以务必把三个平台产物都放进 `--release-dir`（只重签已有安装包可加 `--skip-build`）。官网首页（`landing/`）仍是唯一手动下载入口，清单里的 `pageUrl` 默认指向官网首页；签名私钥与上传脚本位于项目外的 `~/stepframe-deploy/`，上传后已安装用户即可收到更新提示。
 
+模板库约定**每个版本上线前都重新扫描并入库**：`npm run release` 打包前会自动执行 `scripts/audit-templates.mjs` 与 `node scripts/update-template-library.mjs --release=<version> --scan`，校验全部资源并把新版清单写入 `public/template-library.json`；`--skip-build` 只重签安装包时也至少执行只读体检。新增转场 / 音效后运行 `npm run templates:scan` 可单独更新清单与 changelog，应用内模板库每 24 小时自动对比清单版本并记录更新历史，也可以点「检查更新」手动触发；如配置了 `STEPFRAME_TEMPLATE_FEED_URL`，只读取并校验远程 JSON 清单提示上游是否有新版本，不下载或执行远程代码。
+
 macOS 安装版默认保存到 `~/Library/Application Support/Stepframe/data/history/`。通过 `npm run app` 启动的开发版在其用户数据目录下使用 `data/history-dev/`。安装包只包含应用资源，新安装用户从空作品库开始。
 
 桌面版把同一套本地服务跑在 Electron 主进程里，窗口打开的是 `http://127.0.0.1:41739`（默认端口），所以 `/api` 反代、对话、剪辑台和网页版完全一致。区别有三处：
@@ -222,6 +224,13 @@ API Key 只保存在当前浏览器会话中，不会写入项目文件或上传
 - 素材来自 `code-animation-prompts`（原素材整理：哔哩哔哩「俯仰观照」），免费使用与转发，禁止包装成付费课程或付费 skill 销售；Lemo-Opuscar / mg-styles-15 / code-video 三个来源保留原 MIT 许可与署名；「财经解读」融合自 `wallstreet-explainer`（MIT），示例静帧只作风格参考；
 - 更新风格数据：`python3 scripts/import-code-animation-templates.py` 从镜像拉取提示词与静帧，压成 `src/features/template/builtin.ts`，并把 560px 宽的预览图写到 `public/templates/code-animation/`；`--source <仓库路径>` 改用本地克隆，`--keep-posters` 复用已有图片；手工维护的风格（如「财经解读」）放在 `src/features/template/extra.ts`，脚本重写 `builtin.ts` 时会自动合并，不会被覆盖；
 - 补生成示例图：`AIPING_API_KEY=... python3 scripts/generate-template-stills.py` 只处理没有静帧、也还没有 AI 示例的条目；`--only K4,Z1` 指定编号，`--force` 重新生成，`--workers` 控制并发。
+
+模板库另外新增「音效库」页签（与精选模板、动效模板库、我的模板并列）：
+
+- **音效库**：61 条由 `scripts/build-sfx-library.mjs` 程序化合成的原创音效（44.1kHz / 16-bit / mono WAV，CC0-1.0，不引用任何第三方音效包或脚本），分界面交互、文字与输入、转场与动效、提示与状态、氛围与质感 5 类，标注动作标签、时长、`peakAtSec` 峰值时间、建议音量与是否可循环，并提供 24 组动作预设（点击、打字、转场、重击、成功、错误、奖励、氛围铺底等）。动画模式按代码时间轴定位：把音频 `data-start` 设为 `anchorSec - peakAtSec`（不早于 0）让峰值正好落在动作上；可用 `import_motion_asset` 的 `sfx:<ID>` 或 `/local/motion/import-sfx` 导入工程，再用 HyperFrames `<audio id src data-start data-duration data-track-index data-volume>` 写入。
+- **@ 引用**：音效和模板都可以在创作对话框里用 `@` 直接搜索插入，分别显示为 `@音效N`、`@模板N`，随消息把音效峰值对齐与附件一起交给模型；也可以在模板库 / 音效库里点「引用到创作对话」。
+- **定期更新**：模板库顶部只保留「自动更新」状态与「手动更新」按钮；本地服务启动及每 24 小时自动检查一次 `public/template-library.json`，也可随时手动检查。发版前由 `npm run release` 自动校验并写入新清单，单独执行用 `npm run templates:scan`。
+- 资源维护命令：`npm run sfx:build`（重新合成 61 条 WAV 与音效目录）、`npm run templates:scan`（体检并刷新模板库清单与发版记录）。
 
 ### Skill 专区与内容蒸馏
 
@@ -405,6 +414,8 @@ node scripts/onestep-generate.mjs video --model HappyWan-Prime --prompt "橘猫�
 
 选择 DeepSeek Harness（`dsh`）时，本地服务会生成一份临时 dsh patch，把当前 AIPing 地址、密钥和所选模型接成 dsh 的 provider，因此桌面端安装的 dsh 也可以直接用步帧的配置执行。
 
+在 macOS 上选择 Codex 时，步帧会在启动任务前把当前桌面窗口自己的 bundle id 合并进 Codex Computer Use 的应用白名单（保留用户已有条目，只追加步帧自身：开发版 `com.github.Electron`、安装版 `com.stepframe.creative`），并告诉 Agent 可以直接用 `cua_repl` 读取和操作剪辑台窗口来核对时间轴。自动写入失败会在运行日志里提示，不会改动其他应用的授权；浏览器版运行或非 macOS 平台不会写这份文件。
+
 ## 让外部 Agent 直接调用步帧出片
 
 除了在界面里对话，Codex、dsh、Claude Code 这类超级 Agent 还可以把步帧当成一个工具直接调用。入口有三层，执行仍然是同一套流程：
@@ -452,12 +463,15 @@ MCP 配置：
 
 网关只监听 `127.0.0.1`，除 `/local/v1/health` 外都需要 Bearer Token；AIPing Key 只在单次请求内使用、不落盘。完整字段、产物清单、幂等与取消语义见 [`docs/external-agents.md`](docs/external-agents.md)。
 
-### 先查自己的 ima 知识库再写旁白
+### 先查知识库再写旁白
 
-模型最容易出错的地方不是画风，而是「客户叫什么、产品什么时候发布、参数是多少」这类事实。接入 [ima](https://ima.qq.com/) 知识库后，写旁白/文案前先检索一遍，把凭印象编的内容换成可核对的原文：
+模型最容易出错的地方不是画风，而是「客户叫什么、产品什么时候发布、参数是多少」这类事实。接入知识库后，写旁白/文案前先检索一遍，把凭印象编的内容换成可核对的原文。现在支持两种来源：
 
-- 对话里模型可以直接调用 `search_knowledge` / `read_knowledge`；外部 Agent 用 `/local/v1/knowledge/*`、CLI `knowledge search` 或 MCP 的 `stepframe_knowledge_*`；
-- 只读，不新建、不导入、不修改条目；凭证留在本机（环境变量、数据目录或 `~/.config/ima`），不进项目、不回传前端；
+- **我的知识库**：在对话输入框的知识库面板里新建库、上传 PDF / Word / PPT / Excel / Markdown / TXT，本机解析、离线可用；
+- **[ima](https://ima.qq.com/) 知识库**：在面板里填入 Client ID / API Key 连接（「打开 ima 获取 API Key ↗」是可点击超链接），勾选账号里的库；
+- **官方 ima Skill 内置**：`skills/ima-skill/` 是官方 `ima-skills-1.1.10` 原样文件，知识库与笔记操作默认按 `skills/internal/ima-knowledge.md` 的接口决策表执行；这套能力只在后台生效，不在 Skill 专区展示，也不需要用户启用；
+- 对话里模型可以直接调用 `search_knowledge` / `read_knowledge`；外部 Agent 用 `/local/v1/knowledge/*`、CLI `knowledge ...` 或 MCP 的 `stepframe_knowledge_*`；
+- ima 只读，不新建、不导入、不修改条目；凭证留在本机（环境变量、数据目录或 `~/.config/ima`），不进项目、不回传前端；
 - 支持笔记、网页、PDF（前 40 页）、Word / PPT / Excel、txt / md / csv / json；
 - 只用真实返回的内容，来源写成条目标题放在回复末尾；**查不到就说查不到**，不能拿模型知识冒充引用；
 - 知识库只影响「写什么」，不改交付参数、也不能跳过「文案 → 配音 → 动画」。
@@ -465,10 +479,10 @@ MCP 配置：
 ```bash
 node scripts/stepframe.mjs knowledge status                      # 是否配置、能否连通
 node scripts/stepframe.mjs knowledge search --query "产品发布时间" --read 1
-node scripts/stepframe.mjs knowledge read  --media media_xxx
+node scripts/stepframe.mjs knowledge local-search --query "续航"
 ```
 
-没配置时写作流程照常，只是回复里会说明没有知识库依据。凭证获取与放置、支持格式与排错见 [`docs/knowledge.md`](docs/knowledge.md)。
+没配置 ima 时写作流程照常，本机知识库也照常可用，只是回复里会说明没有 ima 依据。凭证获取与放置、支持格式与排错见 [`docs/knowledge.md`](docs/knowledge.md)。
 
 ## 技术栈
 
@@ -526,11 +540,13 @@ start-windows.bat         # Windows 一键启动
 npm test                   # Agent Harness + 素材/项目事务回归
 npm run test:agent-harness # 原生工具 SSE、多步回注、取消与刷新恢复（全 mock）
 npm run test:gateway       # 外部 Agent 网关：鉴权、规范拦截、预演产物、幂等、CLI 与 MCP
-npm run test:knowledge     # ima 知识库：凭证、检索、读笔记/网页/PDF、超限、CLI 与 MCP（本地 mock）
+npm run test:knowledge     # 知识库：ima（mock）+ 我的知识库（本机文件）
 npm run test:clip-revision # 固定片段、附件、模板、Skill 与原素材优先级
 npm run test:server        # 本地服务、静态资源、Range/HEAD 与历史媒体
 npm run test:history       # 本机作品历史库分层存储与旧目录兼容
 npm run test:updates       # 更新清单验签、版本比较、跳过/恢复、本地接口与发布脚本
+npm run test:template-library # 模板库清单/定期更新服务 + 音效库 + 动效资源导入
+npm run test:templates     # 模板 / 转场 / 音效资源、封面、许可证与清单体检
 npm run build              # TypeScript 类型检查 + 生产构建
 ```
 

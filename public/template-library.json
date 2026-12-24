@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "libraryVersion": "2026.12.24.4",
+  "updatedAt": "2026-12-24T07:11:23.393Z",
+  "appVersion": "1.2.5",
+  "contentHash": "6110be4bb46acd23",
+  "counts": {
+    "builtin": 356,
+    "motion": 345,
+    "sfx": 61,
+    "categories": 20,
+    "sfxCategories": 5,
+    "sfxActionPresets": 24
+  },
+  "sources": [
+    {
+      "id": "builtin",
+      "name": "精选模板（code-animation-prompts）",
+      "url": "https://github.com/XiaoyeCodes/code-animation-prompts",
+      "license": "按上游说明免费分享，禁止包装成付费课程 / 付费 skill 销售"
+    },
+    {
+      "id": "motion",
+      "name": "动效模板库（open-design.ai）",
+      "url": "https://open-design.ai/zh/templates/",
+      "license": "模板资源随动效模板库提供，仅用于本地可编辑工程复刻",
+      "updatedAt": "2026-12-24T07:11:23.393Z"
+    },
+    {
+      "id": "sfx",
+      "name": "音效库（Stepframe 原创程序化合成）",
+      "url": "local://stepframe-sfx",
+      "license": "CC0-1.0",
+      "revision": "1.0.0",
+      "updatedAt": "2026-12-24T03:10:21.404Z"
+    }
+  ],
+  "changelog": [
+    {
+      "version": "2026.12.24.4",
+      "at": "2026-12-24T07:11:23.393Z",
+      "appVersion": "1.2.5",
+      "summary": "Stepframe 1.2.5 上线扫描：精选 356 · 动效 345 · 音效 61",
+      "counts": {
+        "builtin": 356,
+        "motion": 345,
+        "sfx": 61,
+        "categories": 20,
+        "sfxCategories": 5,
+        "sfxActionPresets": 24
+      }
+    },
+    {
+      "version": "2026.12.24.3",
+      "at": "2026-12-24T03:42:36.651Z",
+      "appVersion": "1.2.4",
+      "summary": "模板库内容更新：精选 356 · 动效 345 · 音效 61",
+      "counts": {
+        "builtin": 356,
+        "motion": 345,
+        "sfx": 61,
+        "categories": 20,
+        "sfxCategories": 5,
+        "sfxActionPresets": 24
+      }
+    }
+  ],
+  "scan": {
+    "scannedAt": "2026-12-24T07:11:23.393Z",
+    "note": "已校验本地精选模板、动效模板库与音效库资源"
+  }
+}

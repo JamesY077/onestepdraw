@@ -76,12 +76,28 @@
         <button
           type="button"
           role="tab"
+          :aria-selected="templateStore.tab === 'sfx'"
+          :class="{ active: templateStore.tab === 'sfx' }"
+          @click="switchTab('sfx')"
+        >
+          音效库
+          <span class="tpl-count">{{ sfxCount }}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
           :aria-selected="templateStore.tab === 'custom'"
           :class="{ active: templateStore.tab === 'custom' }"
           @click="switchTab('custom')"
         >
           我的模板
           <span class="tpl-count">{{ templateStore.groups.length }}</span>
+        </button>
+      </div>
+      <div class="tpl-sync">
+        <span class="tpl-sync-auto"><span class="tpl-sync-dot fresh"></span>自动更新</span>
+        <button type="button" class="tpl-sync-btn" :disabled="libraryChecking" @click="runLibraryCheck">
+          {{ libraryChecking ? '更新中…' : '手动更新' }}
         </button>
       </div>
     </header>
@@ -179,6 +195,10 @@
 
       <div v-else-if="templateStore.tab === 'motion'" class="tpl-body tpl-skill-wrap">
         <MotionTemplateZone />
+      </div>
+
+      <div v-else-if="templateStore.tab === 'sfx'" class="tpl-body tpl-skill-wrap tpl-lib-wrap">
+        <SfxLibraryZone />
       </div>
 
       <div v-else class="tpl-body tpl-custom">
@@ -306,7 +326,7 @@
             </template>
           </div>
 
-      <footer class="tpl-foot">
+      <footer v-if="templateStore.tab === 'builtin' || templateStore.tab === 'custom'" class="tpl-foot">
         <div class="tpl-selection">
           <template v-if="selectedCount">
             <span class="tpl-selection-label">已选 {{ selectedCount }} 个</span>
@@ -316,7 +336,7 @@
           <template v-else-if="templateStore.applied.length">
             <span class="tpl-selection-label">当前引用 {{ templateStore.applied.length }} 个</span>
             <strong>{{ appliedNames }}</strong>
-            <small>输入框里会以 @模板N 的形式挂成引用</small>
+            <small>输入框里会以 @模板N / @音效N 挂成引用</small>
           </template>
           <span v-else class="tpl-selection-empty">点选模板，可多选，数量不限</span>
         </div>
@@ -345,7 +365,10 @@ import TextReveal from '@/components/ui/TextReveal.vue'
 import { useTemplateStore } from '@/stores/templateStore'
 import { useChatModeStore } from '@/stores/chatModeStore'
 import MotionTemplateZone from '@/components/template/MotionTemplateZone.vue'
+import SfxLibraryZone from '@/components/template/SfxLibraryZone.vue'
 import { MOTION_TEMPLATES } from '@/features/template/motionTemplateCatalog'
+import { SFX_TEMPLATES } from '@/features/template/sfxLibrary'
+import { checkTemplateLibrary } from '@/api/templateLibrary'
 import { confirmDialog } from '@/features/ui/dialog'
 import { useApiStore } from '@/stores/apiStore'
 import { openLoginPage } from '@/features/auth/access'
@@ -448,7 +471,7 @@ function toggleSelected(id: string) {
     : [...selectedIds.value, id]
 }
 
-function switchTab(tab: 'builtin' | 'custom' | 'motion') {
+function switchTab(tab: 'builtin' | 'custom' | 'motion' | 'sfx') {
   if (tab === 'motion' && motionLocked.value) return
   templateStore.tab = tab
   selectedIds.value = []
@@ -459,6 +482,23 @@ function goLogin() {
 }
 
 const motionCount = MOTION_TEMPLATES.length
+const sfxCount = SFX_TEMPLATES.length
+
+/* ------------------------------ 模板库定期更新 ------------------------------ */
+
+const libraryChecking = ref(false)
+
+async function runLibraryCheck() {
+  if (libraryChecking.value) return
+  libraryChecking.value = true
+  try {
+    await checkTemplateLibrary(true)
+  } catch {
+    // 更新失败时保持界面安静，自动更新会在下一周期重试。
+  } finally {
+    libraryChecking.value = false
+  }
+}
 
 /** 打开模板库时带的返回地址（例如从剪辑台进来）。 */
 function fromPath(): string {
@@ -630,7 +670,7 @@ onMounted(() => {
     void router.replace({ path: '/skill', query: route.query.from ? { from: String(route.query.from) } : {} })
     return
   }
-  if (tab === 'custom' || tab === 'builtin') {
+  if (tab === 'custom' || tab === 'builtin' || tab === 'sfx' || tab === 'motion') {
     templateStore.tab = tab
   }
   // 未登录时不开放动效模板库：停留在该页签时回到精选模板。
@@ -755,13 +795,21 @@ watch(
   gap: 4px;
   margin: 0 auto;
   padding: 0 28px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tpl-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .tpl-tabs button {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 5px;
   padding: 10px 12px;
+  white-space: nowrap;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
@@ -882,6 +930,65 @@ watch(
   max-width: 1180px;
   margin: 0 auto;
   padding-bottom: 96px;
+}
+
+.tpl-lib-wrap {
+  max-width: 1480px;
+}
+
+.tpl-sync {
+  display: flex;
+  max-width: 1480px;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto;
+  padding: 4px 28px 10px;
+  color: var(--sf-ink-4);
+  font-size: 10px;
+}
+
+.tpl-sync-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tpl-sync-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sf-ink-4);
+  opacity: 0.5;
+}
+
+.tpl-sync-dot.fresh {
+  background: #3b8a72;
+  opacity: 1;
+}
+
+.tpl-sync-btn {
+  flex: none;
+  height: 24px;
+  margin-left: auto;
+  padding: 0 9px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 999px;
+  background: var(--sf-surface);
+  color: var(--sf-ink-2);
+  font-family: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.tpl-sync-btn:hover:not(:disabled) {
+  border-color: var(--sf-line-strong);
+  color: var(--sf-ink);
+}
+
+.tpl-sync-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .tpl-skill-wrap :deep(.sz-zone) {

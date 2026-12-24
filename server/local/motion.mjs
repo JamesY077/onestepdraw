@@ -1257,10 +1257,58 @@ export function createMotionService({
     }
   }
 
+  /** 模板库内置的原创音效也可直接导入当前动效工程。 */
+  function importLibraryAsset(id, source) {
+    const assetId = source.slice(4).trim()
+    if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(assetId)) {
+      throw new Error('模板库资源 ID 不合法。')
+    }
+    const publicRoot = path.join(rootDir || MODULE_ROOT, 'public')
+    const file = path.resolve(publicRoot, 'sfx', `${assetId}.wav`)
+    if (!file.startsWith(path.resolve(publicRoot, 'sfx') + path.sep) || !fs.existsSync(file)) {
+      throw new Error(`音效库里没有 ${assetId}，请检查模板库音效 ID。`)
+    }
+    let meta = null
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(publicRoot, 'sfx', 'manifest.json'), 'utf8'))
+      meta = (manifest.items || []).find((item) => item.id === assetId) || null
+    } catch {
+      meta = null
+    }
+    const relativeTarget = `assets/sfx/${assetId}.wav`
+    const target = resolveInside(id, relativeTarget)
+    if (!target) throw new Error('工程素材路径不合法')
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.copyFileSync(file, target)
+    writeMeta(id, {})
+    return {
+      ok: true,
+      kind: 'sfx',
+      motionId: id,
+      libraryId: assetId,
+      path: relativeTarget,
+      url: `/local/motion/view/${encodeURIComponent(id)}/${relativeTarget.split('/').map(encodeURIComponent).join('/')}`,
+      meta: meta
+        ? {
+            name: meta.name,
+            durationSec: meta.durationSec,
+            peakAtSec: meta.peakAtSec,
+            volume: meta.volume,
+            loop: meta.loop,
+            license: meta.license,
+            hint: `把 data-start 设为 anchorSec - ${meta.peakAtSec}（不早于 0），让峰值落在动作点上；参考标签：<audio id="sfx-${assetId}" src="./${relativeTarget}" data-start="0.000" data-duration="${meta.durationSec.toFixed(3)}" data-track-index="8" data-volume="${Number(meta.volume).toFixed(2)}"></audio>`,
+          }
+        : null,
+    }
+  }
+
   function importAsset(body) {
     const id = safeId(body?.id)
     if (!readMeta(id)) throw new Error('动效工程不存在')
     const source = String(body?.source || '').trim()
+    if (source.startsWith('sfx:')) {
+      return importLibraryAsset(id, source)
+    }
     let parsed
     try {
       parsed = new URL(source, 'http://127.0.0.1')
@@ -1986,6 +2034,14 @@ export function createMotionService({
 
       if (pathname === '/local/motion/import' && req.method === 'POST') {
         sendJson(res, 200, importAsset(await readBody()))
+        return
+      }
+
+      if (pathname === '/local/motion/import-sfx' && req.method === 'POST') {
+        const body = await readBody()
+        const sfxId = String(body.sfxId || body.sfx || body.assetId || '').trim()
+        if (!sfxId) throw new Error('缺少 sfxId。')
+        sendJson(res, 200, importAsset({ id: body.id || body.motionId, source: `sfx:${sfxId}` }))
         return
       }
 

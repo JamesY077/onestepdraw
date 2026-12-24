@@ -34,7 +34,9 @@ try {
 }
 
 /** 一个最小的 ima OpenAPI mock，只实现步帧会调用的接口。 */
+let imaRequests = 0
 const mock = http.createServer((req, res) => {
+  imaRequests += 1
   const url = new URL(req.url || '/', 'http://127.0.0.1')
   const send = (status, payload, headers = {}) => {
     const body = typeof payload === 'string' ? payload : JSON.stringify(payload)
@@ -140,6 +142,7 @@ delete process.env.ONESTEP_GATEWAY_TOKEN
 
 const { startServer } = await import('../server/local/server.mjs')
 const { describeKnowledge, resolveKnowledgeCredentials } = await import('../server/local/knowledge.mjs')
+const { buildRunPrompt } = await import('../server/local/agents.mjs')
 
 const server = await startServer({ port: 0, open: false, quiet: true })
 const base = server.url
@@ -230,7 +233,21 @@ try {
   )
   assert.equal(describeKnowledge({ dataDir: emptyDir, env: {}, homeDir: emptyHome }).configured, true)
 
-  // 2. 状态：配置 + 真连通 + 能列出库。
+  // 2. 状态：惰性探测 —— 宿主未打开 ima 页签时 probe=0，绝不访问 ima。
+  imaRequests = 0
+  const lazyStatus = await request('/local/knowledge/status?probe=0', { auth: false })
+  assert.equal(lazyStatus.status, 200)
+  assert.equal(lazyStatus.data.configured, true)
+  assert.equal(lazyStatus.data.reachable, undefined)
+  assert.equal(imaRequests, 0, '未主动打开 ima 页签时不应发出任何 ima 请求')
+
+  // 用户主动打开 ima 页签（probe=1）后才探测连通并拉库。
+  const probedStatus = await request('/local/knowledge/status?probe=1', { auth: false })
+  assert.equal(probedStatus.status, 200)
+  assert.equal(probedStatus.data.reachable, true)
+  assert.ok(imaRequests > 0)
+
+  // 2.1 状态：配置 + 真连通 + 能列出库。
   const status = await request('/local/v1/knowledge/status')
   assert.equal(status.status, 200)
   assert.equal(status.data.configured, true)
@@ -336,7 +353,161 @@ try {
   assert.equal(JSON.parse(byId.get(3).result.content[0].text).configured, true)
   assert.equal(JSON.parse(byId.get(4).result.content[0].text).items.length, 3)
 
+  // 10.1 没选知识库 / 只选本机知识库时绝不经过 ima；本机 Agent 提示块也按选中来源收口。
+  imaRequests = 0
+  const emptyContext = await request('/local/v1/knowledge/context', {
+    method: 'POST',
+    body: { query: '任意问题', refs: [] },
+  })
+  assert.equal(emptyContext.status, 200)
+  assert.equal(emptyContext.data.text, '')
+  assert.equal(imaRequests, 0, '未选知识库时上下文接口不应访问 ima')
+
+  const noKbPrompt = buildRunPrompt({ mode: 'chat', rootDir: projectRoot, baseUrl: base, agentName: 'Test Agent' })
+  assert.ok(noKbPrompt.includes('用户本轮没有选择任何知识库：不要调用 /local/knowledge/* 或 ima'))
+  const localOnlyPrompt = buildRunPrompt({
+    mode: 'chat',
+    rootDir: projectRoot,
+    baseUrl: base,
+    agentName: 'Test Agent',
+    knowledge: { refs: [{ source: 'local', baseId: 'kb_local', baseName: '本机资料' }], context: '' },
+  })
+  assert.ok(localOnlyPrompt.includes('本机知识库接口'))
+  assert.ok(!localOnlyPrompt.includes('ima 知识库接口：检索'))
+  assert.ok(localOnlyPrompt.includes('只允许访问这些已选知识库'))
+  const imaPrompt = buildRunPrompt({
+    mode: 'chat',
+    rootDir: projectRoot,
+    baseUrl: base,
+    agentName: 'Test Agent',
+    knowledge: { refs: [{ source: 'ima', baseId: 'kb_1', baseName: '品牌资料' }], context: '', configured: true },
+  })
+  assert.ok(imaPrompt.includes('ima 知识库接口：检索'))
+  assert.ok(!imaPrompt.includes('本机知识库接口：检索'))
+
+  // 11. 我的知识库：建库 → 上传原件 → 解析入库 → 文件夹 → 检索 → 读原文 → 自动取证。
+  const created = await request('/local/knowledge/local/bases', {
+    method: 'POST',
+    auth: false,
+    body: { name: '品牌资料', description: '对外口径' },
+  })
+  assert.equal(created.status, 200, JSON.stringify(created.data))
+  assert.equal(created.data.base.name, '品牌资料')
+  const kbId = created.data.base.id
+
+  const duplicated = await request('/local/knowledge/local/bases', {
+    method: 'POST',
+    auth: false,
+    body: { name: '品牌资料' },
+  })
+  assert.equal(duplicated.status, 409)
+  assert.equal(duplicated.data.error.code, 'E_KB_DUPLICATE')
+
+  const sample = '# 星尘 Pro\n\n星尘 Pro 于 2025 年 3 月发布，主打低功耗与离线运行。\n\n续航 18 小时，支持 4K 60 帧。'
+  const uploadResponse = await fetch(`${base}/local/upload`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/markdown', 'X-File-Name': encodeURIComponent('产品手册.md') },
+    body: sample,
+  })
+  assert.equal(uploadResponse.status, 200)
+  const uploaded = await uploadResponse.json()
+  assert.ok(uploaded.path, JSON.stringify(uploaded))
+
+  const folderCreated = await request('/local/knowledge/local/folders', {
+    method: 'POST',
+    auth: false,
+    body: { action: 'create', baseId: kbId, name: '产品资料' },
+  })
+  assert.equal(folderCreated.status, 200, JSON.stringify(folderCreated.data))
+  const folderId = folderCreated.data.folder.id
+
+  const imported = await request('/local/knowledge/local/import', {
+    method: 'POST',
+    auth: false,
+    body: { baseId: kbId, folderId, filePath: uploaded.path, name: '产品手册.md' },
+  })
+  assert.equal(imported.status, 200, JSON.stringify(imported.data))
+  assert.equal(imported.data.document.title, '产品手册.md')
+  assert.ok(imported.data.document.chunkCount >= 1)
+  assert.equal(imported.data.document.folderId, folderId)
+  const docId = imported.data.document.id
+
+  const items = await request(`/local/knowledge/local/items?baseId=${encodeURIComponent(kbId)}`, { auth: false })
+  assert.equal(items.status, 200)
+  assert.equal(items.data.folders.length, 1)
+  assert.equal(items.data.folders[0].docCount, 1)
+
+  const localSearch = await request('/local/v1/knowledge/local/search', {
+    method: 'POST',
+    body: { query: '什么时候发布', baseIds: [kbId] },
+  })
+  assert.equal(localSearch.status, 200, JSON.stringify(localSearch.data))
+  assert.ok(localSearch.data.items.length >= 1)
+  assert.ok(localSearch.data.items[0].text.includes('2025 年 3 月'))
+
+  const localRead = await request('/local/v1/knowledge/local/read', {
+    method: 'POST',
+    body: { baseId: kbId, docId },
+  })
+  assert.equal(localRead.status, 200)
+  assert.ok(localRead.data.text.includes('续航 18 小时'))
+
+  const context = await request('/local/v1/knowledge/context', {
+    method: 'POST',
+    body: { query: '发布时间与续航', refs: [{ source: 'local', baseId: kbId, baseName: '品牌资料' }] },
+  })
+  assert.equal(context.status, 200, JSON.stringify(context.data))
+  assert.ok(context.data.text.includes('2025 年 3 月'))
+  assert.equal(context.data.items[0].source, 'local')
+  imaRequests = 0
+  const localOnlyContext = await request('/local/knowledge/context', {
+    method: 'POST',
+    body: { query: '发布时间与续航', refs: [{ source: 'local', baseId: kbId, baseName: '品牌资料' }] },
+  })
+  assert.equal(localOnlyContext.status, 200)
+  assert.ok(localOnlyContext.data.text.includes('2025 年 3 月'))
+  assert.equal(imaRequests, 0, '只选本机知识库时不得访问 ima')
+
+  const moved = await request('/local/knowledge/local/documents', {
+    method: 'POST',
+    auth: false,
+    body: { action: 'move', baseId: kbId, docId, folderId: '' },
+  })
+  assert.equal(moved.status, 200)
+  assert.equal(moved.data.folderId, '')
+
+  const removedDoc = await request('/local/knowledge/local/documents', {
+    method: 'POST',
+    auth: false,
+    body: { action: 'delete', baseId: kbId, docId },
+  })
+  assert.equal(removedDoc.status, 200)
+
+  const removedBase = await request('/local/knowledge/local/bases/delete', {
+    method: 'POST',
+    auth: false,
+    body: { baseId: kbId },
+  })
+  assert.equal(removedBase.status, 200)
+  assert.equal(removedBase.data.removed, kbId)
+  const afterDelete = await request('/local/knowledge/local/bases', { auth: false })
+  assert.equal(afterDelete.data.items.length, 0)
+
+  // 官方 ima-skill 随包安装，知识库规范由 Skill 提供而不是散落在提示词里。
+  const imaSkillDir = path.join(projectRoot, 'skills', 'ima-skill')
+  for (const file of ['SKILL.md', 'meta.json', 'ima_api.cjs', 'knowledge-base/SKILL.md', 'notes/SKILL.md']) {
+    assert.ok(fs.existsSync(path.join(imaSkillDir, file)), `缺少 ima-skill/${file}`)
+  }
+  const imaMeta = JSON.parse(fs.readFileSync(path.join(imaSkillDir, 'meta.json'), 'utf8'))
+  assert.equal(imaMeta.version, '1.1.10')
+  const bridgeSkill = fs.readFileSync(path.join(projectRoot, 'skills', 'internal', 'ima-knowledge.md'), 'utf8')
+  for (const needle of ['search_knowledge', 'get_media_info', '/local/knowledge/local/search', '参考来源']) {
+    assert.ok(bridgeSkill.includes(needle), `知识库取证 Skill 缺少 ${needle}`)
+  }
+
   console.log('✓ ima 知识库：凭证解析、状态、列库、检索、读笔记/网页、超限与文件夹、参数校验、Origin、CLI 与 MCP 全部通过（mock 服务，不访问真实账号）')
+  console.log('✓ 我的知识库：建库/查重、上传解析、文件夹、检索、读原文、自动取证、移动/删除全部通过（本机文件，不联网）')
+  console.log('✓ 官方 ima-skill 1.1.10 内置生效，知识库取证按 skills/internal/ima-knowledge.md 执行')
 } finally {
   mock.close()
   server.close?.()

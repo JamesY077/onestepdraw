@@ -77,6 +77,11 @@ export interface LocalAgentStreamOptions {
   pipelineSkills?: LocalAgentPipelineStage[]
   /** 设置页「视频模型」：对话 AIGC 默认视频模型。 */
   agentVideoModel?: string
+  /** 仅本轮用户明确选中的知识库与取证原文；未选择时服务端不提示访问 ima。 */
+  knowledge?: {
+    refs: Array<{ source: 'local' | 'ima'; baseId: string; baseName: string }>
+    context?: string
+  }
   custom?: CustomAgentConfig
   signal?: AbortSignal
   onStart?: (agent: { id: string; name: string; vendor: string }) => void
@@ -146,6 +151,7 @@ export async function streamLocalAgent(options: LocalAgentStreamOptions): Promis
       skills: options.skills || '',
       pipelineSkills: options.pipelineSkills || [],
       agentVideoModel: options.agentVideoModel || '',
+      knowledge: options.knowledge || { refs: [], context: '' },
       custom: options.custom || null,
     }),
     signal: options.signal,

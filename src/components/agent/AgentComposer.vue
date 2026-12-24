@@ -41,15 +41,15 @@
         </span>
       </div>
 
-      <div v-if="templateStore.applied.length" class="applied-templates" aria-label="已引用模板">
-        <span class="applied-templates-label">模板</span>
+      <div v-if="templateStore.applied.length" class="applied-templates" :aria-label="`已引用${appliedGroupLabel}`">
+        <span class="applied-templates-label">{{ appliedGroupLabel }}</span>
         <span
           v-for="(template, index) in templateStore.applied"
           :key="template.id"
           class="applied-template-chip"
           :title="`${template.name} · ${template.category} · 参考图 ${template.images.length} 张（随消息一起交给 AI）`"
         >
-          <span class="applied-template-ref">@模板{{ index + 1 }}</span>
+          <span class="applied-template-ref">{{ appliedMentionTokens[index] }}</span>
           <img
             v-if="template.images[0]"
             class="applied-template-thumb"
@@ -109,6 +109,30 @@
         >
           +
         </button>
+      </div>
+
+      <div v-if="knowledgeStore.refs.length" class="applied-knowledge" aria-label="已引用知识库">
+        <span class="applied-knowledge-label">知识库</span>
+        <span
+          v-for="kbRef in knowledgeStore.refs"
+          :key="`kb-${kbRef.source}-${kbRef.baseId}`"
+          class="applied-knowledge-chip"
+          :title="`${kbRef.baseName} · ${kbRef.source === 'ima' ? 'ima 知识库' : '我的知识库'}（写作前自动检索原文）`"
+        >
+          <span class="applied-knowledge-dot" :class="kbRef.source" aria-hidden="true">{{ kbRef.source === 'ima' ? 'i' : '库' }}</span>
+          <span class="applied-knowledge-name">{{ kbRef.baseName }}</span>
+          <button
+            type="button"
+            class="applied-knowledge-remove"
+            :aria-label="`移除知识库 ${kbRef.baseName}`"
+            title="移除这个知识库"
+            @click="knowledgeStore.removeRef(kbRef.source, kbRef.baseId)"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </span>
       </div>
 
       <div v-if="attachments.length || pendingCount > 0" class="attach-tray" aria-live="polite">
@@ -267,6 +291,8 @@
               </button>
             </div>
           </div>
+
+          <KnowledgePicker />
 
           <input
             ref="fileInputRef"
@@ -536,6 +562,7 @@ import AgentMark from '@/components/agent/AgentMark.vue'
 import CreativeEngineSwitch from '@/components/agent/CreativeEngineSwitch.vue'
 import MentionMenu, { type MentionGroup, type MentionItem } from '@/components/agent/MentionMenu.vue'
 import MentionInput from '@/components/agent/MentionInput.vue'
+import KnowledgePicker from '@/components/agent/KnowledgePicker.vue'
 import WorkspacePicker from '@/components/workspace/WorkspacePicker.vue'
 import { useMentionRefs } from '@/composables/useMentionRefs'
 import { BUILTIN_AGENT_NAME, BUILTIN_ENGINE_ID, useLocalAgentStore } from '@/stores/localAgentStore'
@@ -544,6 +571,7 @@ import { useChatModeStore, type CreativeEngineMode } from '@/stores/chatModeStor
 import { useTemplateStore } from '@/stores/templateStore'
 import { useSkillStore } from '@/stores/skillStore'
 import { useApiStore } from '@/stores/apiStore'
+import { useKnowledgeStore } from '@/stores/knowledgeStore'
 import {
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
@@ -556,6 +584,13 @@ import {
 import type { AgentAttachment, ComposerSendAck, ComposerSubmit } from '@/types/agent'
 import { useComposerDraftStore } from '@/stores/composerDraftStore'
 import { placePopover } from '@/features/ui/popoverPlacement'
+import { SFX_TEMPLATES } from '@/features/template/sfxLibrary'
+import {
+  templateMentionKind,
+  templateMentionLabel,
+  templateMentionTokenAt,
+  templateMentionTokens,
+} from '@/features/template/mention'
 
 const props = withDefaults(
   defineProps<{
@@ -619,6 +654,7 @@ const skillStore = useSkillStore()
 const apiStore = useApiStore()
 /** Skill 专区需要登录；未登录时入口灰掉，不可点击。 */
 const canOpenSkillZone = computed(() => apiStore.isConnected)
+const knowledgeStore = useKnowledgeStore()
 const composerDrafts = useComposerDraftStore()
 /** tone=auto 跟随模式开关；剪辑台里固定为创作色。 */
 const isCreateTone = computed(() =>
@@ -639,6 +675,13 @@ const mentionInputRef = ref<InstanceType<typeof MentionInput> | null>(null)
 const textareaRef = computed(() => mentionInputRef.value?.getTextarea() || null)
 const mention = useMentionRefs(textareaRef)
 
+const appliedMentionTokens = computed(() => templateMentionTokens(templateStore.applied))
+const appliedGroupLabel = computed(() => {
+  const kinds = new Set(templateStore.applied.map((item) => templateMentionKind(item.source)))
+  if (kinds.size === 1) return templateMentionLabel([...kinds][0] || 'template')
+  return '引用'
+})
+
 /** 输入框里可高亮的引用标记。 */
 const mentionTokens = computed(() => mentionGroups.value.flatMap((group) => group.items.map((item) => item.token)))
 const mentionPosition = computed<Record<string, string> | undefined>(() => ({
@@ -648,24 +691,60 @@ const mentionPosition = computed<Record<string, string> | undefined>(() => ({
   bottom: 'calc(100% + 8px)',
 }))
 
-/** @ 面板的候选：已引用的模板 → 已添加的附件 → 已启用的 Skill。 */
+/** @ 面板的候选：已引用的模板 / 音效 → 搜索到的音效 → 参考素材 → Skill。 */
 const mentionGroups = computed<MentionGroup[]>(() => {
   const groups: MentionGroup[] = []
+  const query = mention.query.value.trim().toLowerCase()
 
-  groups.push({
-    key: 'template',
-    label: '模板',
-    items: templateStore.applied.map((template, index) => ({
-      key: `template-${template.id}`,
-      kind: 'template' as const,
-      label: template.name,
-      hint: template.category,
-      thumb: template.images[0],
-      glyph: '模',
-      tag: `@模板${index + 1}`,
-      token: `@模板${index + 1}`,
-    })),
-  })
+  for (const group of [
+    { key: 'template' as const, label: '模板' },
+    { key: 'sfx' as const, label: '音效' },
+  ]) {
+    const items: MentionItem[] = templateStore.applied.flatMap((template, index) => {
+      if (templateMentionKind(template.source) !== group.key) return []
+      const token = appliedMentionTokens.value[index]
+      return [{
+        key: `${group.key}-${template.id}`,
+        kind: group.key,
+        label: template.name,
+        hint: template.category,
+        thumb: template.images[0],
+        glyph: group.key === 'sfx' ? '音' : '模',
+        tag: token,
+        token,
+      }]
+    })
+    groups.push({ key: group.key, label: group.label, items })
+  }
+
+  // 输入关键词时直接搜索音效库，选中即自动引用并插入 @音效N。
+  if (query) {
+    const matches = (values: string[]) => values.join(' ').toLowerCase().includes(query)
+    const nextSfxToken = `@音效${
+      templateStore.applied.filter((item) => templateMentionKind(item.source) === 'sfx').length + 1
+    }`
+    const sfxItems: MentionItem[] = SFX_TEMPLATES
+      .filter(
+        (item) =>
+          !templateStore.isApplied(item.id) &&
+          matches(['音效', '音效库', item.id, item.name, item.nameEn, item.categoryLabel, item.description, ...item.actions, ...item.tags]),
+      )
+      .slice(0, 8)
+      .map((item) => ({
+        key: `library-sfx-${item.id}`,
+        kind: 'sfx' as const,
+        label: item.name,
+        hint: `${item.categoryLabel} · ${templateMentionLabel('sfx')}模板`,
+        glyph: '音',
+        tag: nextSfxToken,
+        token: nextSfxToken,
+        sourceKind: 'sfx' as const,
+        sourceId: item.id,
+      }))
+    if (sfxItems.length) {
+      groups.push({ key: 'library-sfx', label: '搜索到的音效', items: sfxItems })
+    }
+  }
 
   groups.push({
     key: 'attachment',
@@ -696,7 +775,6 @@ const mentionGroups = computed<MentionGroup[]>(() => {
     })),
   })
 
-  const query = mention.query.value.trim().toLowerCase()
   return groups.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
@@ -713,7 +791,7 @@ const mentionFlat = computed(() => mentionGroups.value.flatMap((group) => group.
 const mentionEmptyHint = computed(() =>
   mention.query.value.trim()
     ? `没有匹配「${mention.query.value.trim()}」的引用，换个关键词试试。`
-    : '还没有可引用的内容：先在下方添加参考素材、模板或 Skill。',
+    : '还没有可引用的内容：先添加参考素材、模板 / 音效或 Skill。',
 )
 
 /**
@@ -722,6 +800,18 @@ const mentionEmptyHint = computed(() =>
  */
 
 function insertMention(item: MentionItem) {
+  if (item.sourceKind && item.sourceId) {
+    if (item.sourceKind === 'sfx') {
+      const template = SFX_TEMPLATES.find((entry) => entry.id === item.sourceId)
+      if (template) {
+        templateStore.applySfx(template)
+        const token = templateMentionTokenAt(templateStore.applied, templateStore.applied.length - 1)
+        mention.insert(token || item.token)
+        nextTick(resize)
+        return
+      }
+    }
+  }
   mention.insert(item.token)
   nextTick(resize)
 }
@@ -1158,6 +1248,8 @@ function buildPayload(): ComposerSubmit {
     content: text.value.trim(),
     attachments: [...attachments.value],
     templates: [...templateStore.applied],
+    // 知识库是长期引用：发出去之后继续挂着，方便连续改稿。
+    knowledge: [...knowledgeStore.refs],
   }
 }
 
@@ -1656,6 +1748,95 @@ defineExpose({ focus })
 .applied-skills-add:disabled:hover {
   border-color: var(--sf-line-strong);
   color: var(--sf-ink-3);
+}
+
+.applied-knowledge {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 7px 12px 0;
+  padding: 4px 7px;
+  overflow-x: auto;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 9px;
+  background: var(--sf-surface-2);
+  scrollbar-width: none;
+}
+
+.applied-knowledge::-webkit-scrollbar {
+  display: none;
+}
+
+.applied-knowledge-label {
+  flex: none;
+  color: var(--sf-ink-3);
+  font-size: 8.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.applied-knowledge-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 3px 2px 5px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 999px;
+  background: var(--sf-surface);
+}
+
+.applied-knowledge-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
+  background: var(--sf-surface-3);
+  color: var(--sf-ink-3);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.applied-knowledge-dot.ima {
+  background: var(--sf-terra-wash);
+  color: var(--sf-terra);
+}
+
+.applied-knowledge-name {
+  max-width: 150px;
+  overflow: hidden;
+  color: var(--sf-ink-2);
+  font-size: 9.5px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.applied-knowledge-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--sf-ink-4);
+  cursor: pointer;
+}
+
+.applied-knowledge-remove svg {
+  width: 9px;
+  height: 9px;
+}
+
+.applied-knowledge-remove:hover {
+  background: #fdf2ef;
+  color: var(--sf-terra);
 }
 
 .attach-tray {

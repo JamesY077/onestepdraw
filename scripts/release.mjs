@@ -165,6 +165,33 @@ const targets = [
 ]
 if (!targets.length) fail('package.json 里没有可发布的 macOS / Windows 目标。')
 
+// 约定：每个版本上线前都重新扫描模板库并登记清单；--skip-build 只重签已有安装包时
+// 至少跑只读体检，避免把过期清单或坏资源签进版本。
+function scanTemplateLibrary() {
+  const audit = spawnSync(process.execPath, [path.join(root, 'scripts', 'audit-templates.mjs')], {
+    cwd: root,
+    stdio: 'inherit',
+  })
+  if (audit.status !== 0) fail('模板库体检未通过，先修复模板 / 转场 / 音效资源再发布。')
+  if (skipBuild) {
+    console.log('▶ 跳过打包，沿用现有模板库清单（仅执行只读模板体检）…')
+    return
+  }
+  console.log('▶ 发版前扫描并更新模板库清单（scripts/update-template-library.mjs --scan）…')
+  const scan = spawnSync(
+    process.execPath,
+    [
+      path.join(root, 'scripts', 'update-template-library.mjs'),
+      `--release=${version}`,
+      '--scan',
+    ],
+    { cwd: root, stdio: 'inherit' },
+  )
+  if (scan.status !== 0) fail('模板库扫描 / 清单更新失败，先解决后再发布。')
+}
+
+scanTemplateLibrary()
+
 const missing = targets.filter((target) => !fs.existsSync(target.file))
 if (skipBuild) {
   if (missing.length) {

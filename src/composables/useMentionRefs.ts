@@ -5,7 +5,7 @@ export interface MentionEntry {
   key: string
   token: string
   label: string
-  kind: 'template' | 'attachment' | 'clip' | 'skill'
+  kind: 'template' | 'sfx' | 'attachment' | 'clip' | 'skill'
   index: number
 }
 
@@ -74,10 +74,12 @@ export function useMentionRefs(textarea: Ref<HTMLTextAreaElement | null>) {
     const next = `${before}${insertText}${after}`
     el.value = next
     const pos = before.length + insertText.length
+    // 同步派发 input，让 v-model 立刻拿到新文本；否则选中模板库资源时，
+    // 响应式渲染会先按旧 model 把 textarea 的值覆盖回去。
+    el.dispatchEvent(new Event('input', { bubbles: true }))
     nextTick(() => {
       el.focus()
       el.setSelectionRange(pos, pos)
-      el.dispatchEvent(new Event('input', { bubbles: true }))
     })
     close()
   }

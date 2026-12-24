@@ -8,6 +8,7 @@
  */
 import { app, BrowserWindow, Menu, dialog, screen, shell, ipcMain } from 'electron'
 import fs from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { createHistory } from '../server/local/workHistory.mjs'
 import { verifyArtifactDigest, startUpdateInstall } from './updateInstaller.mjs'
 import path from 'node:path'
@@ -39,9 +40,31 @@ app.setAboutPanelOptions({
   credits: '素材与项目只保存在这台设备上',
 })
 
+/** 读取当前桌面窗口真实的 bundle id：本机 Agent 的窗口操作权限要按它授权。 */
+function resolveBundleIdentifier() {
+  const fallback = app.isPackaged ? 'com.stepframe.creative' : 'com.github.Electron'
+  if (process.platform !== 'darwin') return fallback
+  try {
+    const appBundle = path.resolve(path.dirname(process.execPath), '../..')
+    const plist = path.join(appBundle, 'Contents', 'Info.plist')
+    if (!fs.existsSync(plist)) return fallback
+    const raw = execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', plist], {
+      encoding: 'utf8',
+      timeout: 2000,
+    }).trim()
+    return /^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(raw) ? raw : fallback
+  } catch {
+    return fallback
+  }
+}
+
 /** 素材落到用户数据目录，不写进 .app 包体（升级不会丢，也不会被签名校验拦下）。 */
 process.env.ONESTEP_DATA_DIR = path.join(app.getPath('userData'), 'data')
 process.env.ONESTEP_APP_VERSION = app.getVersion()
+process.env.ONESTEP_APP_RUNTIME = 'electron'
+process.env.ONESTEP_APP_PACKAGED = app.isPackaged ? '1' : '0'
+process.env.ONESTEP_APP_BUNDLE_ID = resolveBundleIdentifier()
+process.env.ONESTEP_APP_WINDOW_NAME = app.isPackaged ? 'Stepframe' : 'Electron'
 process.env.ONESTEP_UPLOAD_LIMIT_BYTES = process.env.ONESTEP_UPLOAD_LIMIT_BYTES || '0'
 
 const historyDir = path.join(process.env.ONESTEP_DATA_DIR, app.isPackaged ? 'history' : 'history-dev')

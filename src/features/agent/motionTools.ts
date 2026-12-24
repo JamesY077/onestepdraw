@@ -496,10 +496,10 @@ export async function executeMotionTool(
     const shot = activeAnimationShot(conversation)
     if (shot && shot.motionId !== motionId) throw new Error(`${shot.id} 只能导入到自己的工程 ${shot.motionId || '(尚未创建)'}。`)
     const payload = await importMotionAsset(motionId, source, String(call.args.fileName || ''))
-    return {
-      ...payload,
-      message: `素材已复制到 ${payload.path}。请在 index.html 中使用这个相对路径，不要再调用图片/视频生成。`,
-    }
+    const libraryNote = source.startsWith('sfx:')
+      ? `音效已复制到 ${payload.path}，请按 meta 里的 durationSec / peakAtSec 对齐动作点，并用 <audio> 标签写入工程。`
+      : `素材已复制到 ${payload.path}。请在 index.html 中使用这个相对路径，不要再调用图片/视频生成。`
+    return { ...payload, message: libraryNote }
   }
 
   if (call.name === 'read_motion_project') {

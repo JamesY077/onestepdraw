@@ -95,6 +95,7 @@ src/components/agent/AgentRunTrace.vue
 - **显式引擎路由**：单镜点名只覆盖该镜，其他镜头保持当前模式或历史分镜引擎；被指定动画的镜头不得被 AIGC 视频生成替代。
 - **引擎只决定默认路径**：两种创作模式共享工具但按当前模式排序；用户没有明确指定引擎时，AIGC 模式优先 AIGC 链路，动画模式优先动画链路。规则同时写入系统提示词、本机 Agent 提示词与设置页「创作流程」的官方 Skill，所有用户默认使用同一流程。
 - **本机 CLI Agent 同样遵循设置页创作流程**：`/local/agent/run` 接收结构化 `pipelineSkills` 时由 `buildRunPrompt()` 注入完整 9 环 Skill、执行顺序与「不得跳过前置环节」规则；未带齐 9 环时使用本地服务同步的 `creation-flow.json` / 官方默认流程。外部 CLI 不能再被当作普通「已启用 Skill」绕过流程。
+- **Codex 剪辑台窗口权限自动开放**：在 macOS 上启动 Codex 任务前，本地服务把步帧当前窗口的 bundle id 合并写入 Codex Computer Use 的 `ComputerUseAppApprovals.json` 白名单（保留已有授权，只增加步帧自身；开发版 `com.github.Electron`、安装版 `com.stepframe.creative`，桌面端启动时从 Info.plist 读取真实值），并把窗口名与 bundle id 注入提示词，让 `cua_repl` 可以直接读取/操作剪辑台窗口、核对时间轴实际应用结果；不会再回复“剪辑台窗口没有开放直接操作权限”。写入失败只记录运行日志，不影响本地 HTTP 工程校验。
 
 结构化 `AgentCreativeHandoff` 持久化在 assistant 消息中，界面显示「是否切换到创作模式继续任务？」：
 

@@ -9,6 +9,7 @@ import {
 } from '@/features/template/motionTemplateTypes'
 import { motionAssetUrl } from '@/api/motion'
 import type { BuiltinTemplate, UserTemplateGroup } from '@/features/template/types'
+import { buildSfxPrompt, type SfxTemplate } from '@/features/template/sfxLibrary'
 
 const GROUPS_KEY = 'onestep_template_groups_v1'
 const APPLIED_KEY = 'onestep_template_applied_v1'
@@ -48,6 +49,7 @@ function loadGroups(): UserTemplateGroup[] {
 
 function normalizeApplied(value: any): AgentTemplateRef | null {
   if (!value || typeof value.id !== 'string' || typeof value.name !== 'string') return null
+  if (value.source === 'transition') return null
   return {
     ...value,
     images: Array.isArray(value.images)
@@ -90,7 +92,7 @@ function save(key: string, value: unknown) {
 }
 
 export const useTemplateStore = defineStore('template', () => {
-  const tab = ref<'builtin' | 'custom' | 'motion'>('builtin')
+  const tab = ref<'builtin' | 'custom' | 'motion' | 'sfx'>('builtin')
   const groups = ref<UserTemplateGroup[]>(loadGroups())
   const applied = ref<AgentTemplateRef[]>(loadApplied())
   const draftGroupId = ref<string | null>(null)
@@ -165,6 +167,30 @@ export const useTemplateStore = defineStore('template', () => {
       guide: buildMotionTemplateGuide(template),
       images: template.cover ? [motionAssetUrl(template.cover)] : [],
       source: 'motion',
+    })
+  }
+
+  /** 音效库 → @模板 引用：带动作峰值对齐与 <audio> 接入提示，并把音频挂进模板素材。 */
+  function applySfx(template: SfxTemplate) {
+    applyTemplate({
+      id: template.id,
+      name: template.name,
+      category: '音效库',
+      guide: buildSfxPrompt(template),
+      images: [],
+      assets: [
+        {
+          id: `sfx-asset-${template.id}`,
+          kind: 'audio',
+          name: `${template.name}.wav`,
+          mime: 'audio/wav',
+          size: 0,
+          url: template.path,
+          duration: template.durationSec,
+          createdAt: Date.now(),
+        },
+      ],
+      source: 'sfx',
     })
   }
 
@@ -258,6 +284,7 @@ export const useTemplateStore = defineStore('template', () => {
     applyTemplate,
     applyBuiltin,
     applyMotion,
+    applySfx,
     applyGroup,
     clearApplied,
     removeApplied,

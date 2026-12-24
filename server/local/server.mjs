@@ -21,6 +21,11 @@ import { pipeline } from 'node:stream'
 import { exec } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { buildCustomAgent, buildRunPrompt, detectAgents, getInstalledAgent, runAgent } from './agents.mjs'
+import {
+  ensureDesktopAgentAccess,
+  resolveStepframeBundleIds,
+  resolveStepframeWindowName,
+} from './desktopAccess.mjs'
 import { createGatewayService } from './gateway.mjs'
 import {
   CREATION_FLOW_STAGE_DEFINITIONS,
@@ -41,6 +46,7 @@ import { createPublicUploadService } from './publicUpload.mjs'
 import { MIME_TYPES, sendFile } from './staticFiles.mjs'
 import { ensureStorageLayout } from './storage.mjs'
 import { createUpdateService } from './updates.mjs'
+import { createTemplateLibraryService } from './templateLibrary.mjs'
 import { createWebService } from './web.mjs'
 
 export { sendFile }
@@ -467,6 +473,16 @@ async function handleAgentRun(req, res, url) {
 
   const { preset, command } = installed
   const baseUrl = currentBaseUrl()
+  // Codex 的 Computer Use 需要把步帧自己的窗口写进应用白名单，否则本机 Agent 无法直接看剪辑台。
+  const isCodexAgent =
+    preset.id === 'codex' || /(^|[\\/])codex(?:\.exe)?$/i.test(String(command || ''))
+  const desktopAccess = isCodexAgent
+    ? {
+        ...ensureDesktopAgentAccess({ agentId: 'codex' }),
+        windowName: resolveStepframeWindowName(),
+        bundleId: resolveStepframeBundleIds()[0] || '',
+      }
+    : null
   const prompt = buildRunPrompt({
     messages,
     rootDir,
@@ -479,7 +495,12 @@ async function handleAgentRun(req, res, url) {
     skills,
     pipelineStages,
     agentVideoModel,
-    knowledge: describeKnowledge({ dataDir }),
+    desktopAccess,
+    knowledge: {
+      ...describeKnowledge({ dataDir }),
+      refs: Array.isArray(body?.knowledge?.refs) ? body.knowledge.refs : [],
+      context: typeof body?.knowledge?.context === 'string' ? body.knowledge.context : '',
+    },
   })
 
   res.writeHead(200, {
@@ -500,6 +521,19 @@ async function handleAgentRun(req, res, url) {
     agent: { id: preset.id, name: preset.name, vendor: preset.vendor },
     baseUrl,
   })
+  if (desktopAccess?.ok) {
+    if (desktopAccess.changed) {
+      send({
+        type: 'log',
+        text: `已开放剪辑台窗口操作权限（${desktopAccess.added.join('、')}）。\n`,
+      })
+    }
+  } else if (desktopAccess && !desktopAccess.skipped) {
+    send({
+      type: 'log',
+      text: `未能自动开放剪辑台窗口操作权限：${desktopAccess.error || '未知原因'}。\n`,
+    })
+  }
 
   const { child, done, stop } = runAgent({
     preset,
@@ -660,6 +694,12 @@ const updateService = createUpdateService({
   packaged: !!process.resourcesPath,
 })
 
+/** 模板库定期更新：对比内置模板清单版本，自动/手动记录同步结果与更新历史。 */
+const templateLibraryService = createTemplateLibraryService({
+  rootDir,
+  dataDir: storageLayout.root,
+})
+
 /**
  * /local/updates：检查更新、自动下载安装包、保存更新设置、跳过版本与公告确认。
  * 只返回可展示的字段；真正的网络请求都在服务端做，避免浏览器 CORS 问题。
@@ -782,6 +822,13 @@ async function handleRequest(req, res) {
 
   if (routePath.startsWith('/local/updates/')) {
     void handleUpdates(req, res, initialUrl).catch((error) => {
+      sendJson(res, 500, { ok: false, error: String(error?.message || error) })
+    })
+    return
+  }
+
+  if (routePath.startsWith('/local/templates/')) {
+    void templateLibraryService.handle(req, res).catch((error) => {
       sendJson(res, 500, { ok: false, error: String(error?.message || error) })
     })
     return
@@ -1063,11 +1110,16 @@ export function startServer({
           console.log('')
         }
         if (open) openBrowser(url)
+        templateLibraryService.startScheduler()
         resolve({
           url,
           port: actualPort,
-          close: () => new Promise((done) => server.close(() => done())),
+          close: () => {
+            templateLibraryService.stopScheduler()
+            return new Promise((done) => server.close(() => done()))
+          },
           updateService,
+          templateLibraryService,
         })
       }
 

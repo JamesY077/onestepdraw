@@ -812,6 +812,7 @@ export function buildRunPrompt({
   creationFlow = null,
   agentVideoModel = null,
   knowledge = null,
+  desktopAccess = null,
 }) {
   const activeSkills = typeof skills === 'string' ? skills.trim().slice(0, 20000) : ''
   const videoModelCapability = agentVideoModelCapability(agentVideoModel)
@@ -1047,18 +1048,61 @@ export function buildRunPrompt({
         '不要尝试绕过 ONESTEP_ALLOW_GENERATION=0 或改用其他付费生成接口。',
       ]
 
-  const knowledgeBlock = knowledge?.configured
+  const knowledgeSkill = readSkillBody(rootDir, 'skills/internal/ima-knowledge.md')
+  const selectedKnowledge = Array.isArray(knowledge?.refs) ? knowledge.refs : []
+  const hasLocalKnowledge = selectedKnowledge.some((ref) => ref?.source === 'local')
+  const hasImaKnowledge = selectedKnowledge.some((ref) => ref?.source === 'ima')
+  const knowledgeBlock = selectedKnowledge.length
     ? [
         '',
-        '## ima 知识库（只读，写作前取证）',
-        `- 已连上 ima（凭证来源：${knowledge.source || '本机'}）。写旁白、事实性文案、产品/机构/数据描述前，先检索：curl -s -X POST ${baseUrl}/local/knowledge/search -H 'Content-Type: application/json' -d '{"query":"要查的事实","read":1}'`,
-        `- 需要更多原文：curl -s -X POST ${baseUrl}/local/knowledge/read -H 'Content-Type: application/json' -d '{"mediaId":"media_xxx","maxChars":6000}'；想限定库：先 GET ${baseUrl}/local/knowledge/bases?query=库名 拿 id，再在 search 的 body 里加 "baseId"。仓库里也可用 node scripts/stepframe.mjs knowledge search|read|bases。`,
-        '- 只引用命令真实返回的原文。检索为空、报错或未配置时，按已有信息写，并在回复里说明「知识库里没有找到依据」，不要用模型知识冒充引用。',
-        '- 来源统一放在回复末尾的「参考来源」里写条目标题；旁白正文不要念 URL、mediaId、库名或编号。',
-        '- 知识库只影响文案与事实，不能因此跳过「文案 → 配音 → 动画」，也不能改分辨率、帧率、模板或任何交付参数。',
-        '- 同一事实多个来源冲突时，列出冲突并优先采用日期更新的一条；不要自己编一个折中值。',
+        '## 知识库 Skill（ima-skill 1.1.10）',
+        `- 用户本轮明确选中的知识库：${selectedKnowledge
+          .map((ref) => `${ref.source === 'ima' ? 'ima' : '本机'}「${ref.baseName || ref.baseId}」`)
+          .join('、')}。只允许访问这些已选知识库，不得检索未勾选的库，也不得访问其他来源。`,
+        '- 用户在输入框选中的知识库会自动检索，命中的原文已经随本轮上下文给出；优先使用那份原文，不要重复检索同一问题。',
+        ...(hasLocalKnowledge
+          ? [`- 本机知识库接口：检索 POST ${baseUrl}/local/knowledge/local/search、读原文 POST ${baseUrl}/local/knowledge/local/read、列库 GET ${baseUrl}/local/knowledge/local/bases。`]
+          : []),
+        ...(hasImaKnowledge
+          ? [
+              `- ima 知识库接口：检索 POST ${baseUrl}/local/knowledge/search、读原文 POST ${baseUrl}/local/knowledge/read、列库 GET ${baseUrl}/local/knowledge/bases?query=。`,
+              ...(knowledge?.configured
+                ? ['- ima 已连接，但只能检索上面已勾选的 ima 知识库。']
+                : ['- ima 未连接；需要时提示用户在知识库面板里连接，不要编造引用。']),
+            ]
+          : []),
+        ...(knowledgeSkill ? ['', knowledgeSkill] : []),
       ]
-    : []
+    : [
+        '',
+        '## 知识库',
+        '- 用户本轮没有选择任何知识库：不要调用 /local/knowledge/* 或 ima，也不要用知识库的名义编造引用；直接按已有信息回答。',
+      ]
+
+  const desktopWindowName = String(desktopAccess?.windowName || 'Stepframe').trim() || 'Stepframe'
+  const desktopBundleId = String(desktopAccess?.bundleId || '').trim()
+  const desktopTarget = desktopBundleId
+    ? `cua.getApp('${desktopWindowName}')（名称解析失败时用 bundle id '${desktopBundleId}'）`
+    : `cua.getApp('${desktopWindowName}')`
+  const desktopAccessBlock = !desktopAccess
+    ? []
+    : desktopAccess.ok
+      ? [
+          '',
+          '## 剪辑台窗口直接操作权限（已开放）',
+          `- 已为步帧自己的窗口 ${desktopBundleId || desktopWindowName} 写入 Codex Computer Use 应用白名单。需要查看当前剪辑台界面、时间轴片段、选中片段或核对界面应用结果时，直接调用 cua_repl.js：let editor = await ${desktopTarget}，先读取返回的无障碍树。`,
+          '- 同一次调用只初始化一个 API；拿到 editor 后，每次点击/输入/滚动等 UI 动作都要重新读取 getAXState() 或 getScreenshot() 验证结果，不要把“调用返回”当成完成。',
+          '- 工程文件读写、代码复查与抓取真帧继续走本地 HTTP /local/motion/*；时间轴批量修改可在回复末尾用 onestep-timeline 块提交，界面实际效果可用剪辑台窗口核对。界面与本地工程结合验证，不要只靠猜测。',
+          '- 不要说“剪辑台窗口没有开放直接操作权限”“无法打开/读取剪辑台”；只有 cua 调用确实返回具体拒绝错误时，才如实报告那条错误。',
+          '- 不要在进度说明里汇报“独立 CLI 的用量状态未知”这类与任务无关的额度信息；只有用户明确询问剩余额度时才查询并如实回答。',
+        ]
+      : desktopAccess.skipped
+        ? []
+        : [
+            '',
+            '## 剪辑台窗口操作权限',
+            `- 自动开放剪辑台窗口操作权限失败（${desktopAccess.error || '未知原因'}）；仍可用本地 HTTP /local/motion/* 读写工程，不要声称已获得窗口操作权限。`,
+          ]
 
   const workPrinciples = mode === 'create' && creativeEngine === 'general'
     ? [
@@ -1111,6 +1155,7 @@ export function buildRunPrompt({
     '',
     ...generationBlock,
     ...knowledgeBlock,
+    ...desktopAccessBlock,
     '',
     '工作原则：',
     ...workPrinciples,

@@ -17,6 +17,8 @@ import type {
   AgentContentPart,
   AgentConversation,
   AgentGeneration,
+  AgentKnowledgeItem,
+  AgentKnowledgeRef,
   AgentMessage,
   AgentPlanItem,
   AgentProduction,
@@ -241,6 +243,8 @@ export interface AgentSendOptions {
   attachments?: AgentAttachment[]
   /** 本轮引用的模板，可以多个。 */
   templates?: AgentTemplateRef[]
+  /** 本轮选中的知识库，写作前自动取证。 */
+  knowledge?: AgentKnowledgeRef[]
   /** 本轮选中的时间轴片段；只把这几段交给模型。 */
   clips?: AgentClipRef[]
   /** 消息已入队、开始请求模型时立刻回调；界面可以马上清空输入框。 */
@@ -648,6 +652,79 @@ export const useAgentStore = defineStore('agent', () => {
     )
   }
 
+  /**
+   * 用户选中的知识库 → 一段可引用的原文。
+   * 只影响文案与事实；检索失败或没命中都不阻塞出片，只把说明交给模型。
+   */
+  async function fetchKnowledgeContext(
+    message: AgentMessage,
+    signal?: AbortSignal,
+  ): Promise<{ text: string; items: AgentKnowledgeItem[]; notes: string[] }> {
+    const refs = message.knowledge || []
+    if (!refs.length) return { text: '', items: [], notes: [] }
+    try {
+      const response = await fetch('/local/knowledge/context', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({
+          query: message.content,
+          refs: refs.map((ref) => ({ source: ref.source, baseId: ref.baseId, baseName: ref.baseName })),
+          maxChars: 5000,
+          perRef: 3,
+        }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data?.ok === false) {
+        const detail = data?.error || {}
+        return {
+          text: '',
+          items: [],
+          notes: [[detail.message, detail.fix].filter(Boolean).join(' ') || `知识库调用失败（HTTP ${response.status}）。`],
+        }
+      }
+      return {
+        text: String(data?.text || ''),
+        items: Array.isArray(data?.items) ? data.items : [],
+        notes: Array.isArray(data?.notes) ? data.notes : [],
+      }
+    } catch (error) {
+      if ((error as Error)?.name === 'AbortError') throw error
+      return { text: '', items: [], notes: [String((error as Error)?.message || error)] }
+    }
+  }
+
+  function knowledgeSystemBlock(text: string, notes: string[]): string {
+    if (!text) {
+      const reason = notes.length
+        ? notes.join('；')
+        : '这次没有从选中的知识库里检索到可直接引用的原文'
+      return `## 知识库（本轮用户选中）
+${reason}。请按已有信息写作，并在回复末尾说明没有找到知识库依据，不要编造出处。`
+    }
+    return `## 知识库参考原文（本轮用户选中，只作为事实依据）
+- 只能使用下面原文里出现的事实；原文没写的，不要用模型记忆补。
+- 旁白与正文里不要出现知识库名、文件名、URL 或 mediaId。
+- 回复末尾用「参考来源」列出来源标题；没有引用到就不要列。
+${notes.length ? `- 检索备注：${notes.join('；')}\n` : ''}
+${text}`
+  }
+
+  /** 只为本轮用户明确选中的知识库取证；未选择时绝不访问 ima。 */
+  async function ensureKnowledgeContext(
+    conversation: AgentConversation,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const latestUser = latestUserMessage(conversation.messages)
+    if (!latestUser?.knowledge?.length) return
+    if (latestUser.knowledgeContext !== undefined) return
+    const fetched = await fetchKnowledgeContext(latestUser, signal)
+    latestUser.knowledgeContext = fetched.text
+    latestUser.knowledgeNotes = fetched.notes.length ? fetched.notes : undefined
+    latestUser.knowledgeItems = fetched.items.length ? fetched.items : undefined
+    persistNow()
+  }
+
   async function buildContext(
     conversation: AgentConversation,
     signal?: AbortSignal,
@@ -701,6 +778,20 @@ export const useAgentStore = defineStore('agent', () => {
         visualNote = '[说明] 当前模型不能直接查看图片，请参考上面的文件名与清单；需要看图时可在模型菜单里切换到「多模态」模型。'
       }
     }
+
+    // 用户选中知识库时先取证：本轮只做一次，之后重试/重跑复用同一份原文。
+    let knowledgeText = ''
+    let knowledgeNotes: string[] = []
+    if (latestUser?.knowledge?.length) {
+      await ensureKnowledgeContext(conversation, signal)
+      knowledgeText = latestUser.knowledgeContext || ''
+      knowledgeNotes =
+        latestUser.knowledgeNotes ||
+        (knowledgeText ? [] : ['知识库里没有命中相关内容'])
+    }
+    const knowledgeMessage: AgentChatMessage[] = latestUser?.knowledge?.length
+      ? [{ role: 'system', content: knowledgeSystemBlock(knowledgeText, knowledgeNotes) }]
+      : []
 
     // 只有最近两轮逐字保留（用户的要求 + 上一轮结论），更早的轮次压成摘要。
     // 长对话逐条重发会把请求体越堆越大，最后被网关超时或 400 踢断。
@@ -788,6 +879,7 @@ export const useAgentStore = defineStore('agent', () => {
       { role: 'system', content: systemPrompt },
       ...engineDirectiveMessage,
       ...planMessage,
+      ...knowledgeMessage,
       ...digestMessage,
       ...history,
     ]
@@ -828,6 +920,13 @@ export const useAgentStore = defineStore('agent', () => {
       const protocols: string[] = []
       if (message === latestUser && engineDirective && conversation.mode === 'create') {
         protocols.push(`[本轮引擎指令]\n${engineDirective}`)
+      }
+      if (message === latestUser && message.knowledge?.length) {
+        const knowledgeText = message.knowledgeContext || ''
+        const notes = message.knowledgeNotes || (knowledgeText ? [] : ['知识库里没有命中相关内容'])
+        protocols.push(`[本轮知识库]\n${knowledgeSystemBlock(knowledgeText, notes)}`)
+      } else if (message === latestUser && !message.knowledge?.length) {
+        protocols.push('[本轮知识库]\n用户没有选择任何知识库。不要调用 /local/knowledge/* 或 ima，也不要用知识库的名义编造引用。')
       }
       if (selectedMotionToAigc) {
         protocols.push('[本轮执行协议]\n用户已明确要求把选中的动效工程/代码动画片段改用 AIGC 生成：先分析需求并改写成完整提示词；需要先生成图片再生成视频时，先生成参考图，再以该图作为首帧/参考生成视频，最后在原时间点原位替换该片段。不得只改动画工程源码或回复没有视频生成通道。')
@@ -3391,7 +3490,7 @@ export const useAgentStore = defineStore('agent', () => {
     if (call.name === 'suggest_create_mode' || value.status === 'confirmation_required') return '等待用户确认，不会自动切换或生成'
     if (call.name === 'update_plan') return `已更新 ${Array.isArray(value.items) ? value.items.length : 0} 个阶段`
     if (call.name === 'search_knowledge') return `检索到 ${Array.isArray(value.items) ? value.items.length : 0} 条知识库条目`
-    if (call.name === 'read_knowledge') return `已读取 ${Number(value.total) || 0} 字原文`
+    if (call.name === 'read_knowledge') return `已读取 ${Number(value.total ?? value.chars) || 0} 字原文`
     if (call.name === 'web_fetch' || call.name === 'browser_open') {
       const title = value.title ? `《${String(value.title).slice(0, 28)}》` : ''
       return `已读取${title} ${Number(value.total) || 0} 字${value.truncated ? '（已截断）' : ''}`
@@ -3706,22 +3805,71 @@ export const useAgentStore = defineStore('agent', () => {
     }
 
     if (call.name === 'search_knowledge' || call.name === 'read_knowledge') {
+      const latestUser = latestUserMessage(conversation.messages)
+      const selectedRefs = latestUser?.knowledge || []
+      if (!selectedRefs.length) {
+        throw new Error('用户本轮没有选择知识库，不调用知识库工具，也不访问 ima；请直接按已有信息回答。')
+      }
       const isSearch = call.name === 'search_knowledge'
+      const requestedSource = call.args.source === 'local' || call.args.source === 'ima'
+        ? call.args.source
+        : ''
+      // 模型没显式写 source 时，按用户本轮实际勾选的来源推断；
+      // 只选了本机资料就绝不落到 ima，选了 ima 才走 ima。
+      const source: 'local' | 'ima' = requestedSource
+        ? requestedSource
+        : selectedRefs.some((ref) => ref.source === 'ima')
+          ? 'ima'
+          : 'local'
+      const sourceRefs = selectedRefs.filter((ref) => ref.source === source)
+      if (!sourceRefs.length) {
+        throw new Error(
+          source === 'ima'
+            ? '用户本轮没有选择 ima 知识库，不能访问 ima；如需知识库请让用户先在输入框下方勾选。'
+            : '用户本轮没有选择本机知识库，不能访问「我的知识库」；如需知识库请让用户先在输入框下方勾选。',
+        )
+      }
+      const selectedIds = new Set(sourceRefs.map((ref) => ref.baseId))
       const body: Record<string, unknown> = isSearch
-        ? {
-            query: String(call.args.query || '').slice(0, 300),
-            ...(call.args.baseId ? { baseId: String(call.args.baseId) } : {}),
-            limit: Math.max(1, Math.min(20, Number(call.args.limit) || 8)),
-            read: Number.isFinite(Number(call.args.read)) ? Math.max(0, Math.min(3, Number(call.args.read))) : 1,
-            ...(call.args.maxChars ? { maxChars: Number(call.args.maxChars) } : {}),
-          }
-        : {
-            mediaId: String(call.args.mediaId || ''),
-            ...(call.args.maxChars ? { maxChars: Number(call.args.maxChars) } : {}),
-          }
+        ? source === 'local'
+          ? {
+              query: String(call.args.query || '').slice(0, 300),
+              // 始终限制在用户勾选的本机知识库内，未勾选的库不参与检索。
+              baseIds: [...selectedIds].slice(0, 6),
+              limit: Math.max(1, Math.min(30, Number(call.args.limit) || 8)),
+            }
+          : {
+              query: String(call.args.query || '').slice(0, 300),
+              baseId: call.args.baseId ? String(call.args.baseId) : [...selectedIds][0],
+              limit: Math.max(1, Math.min(20, Number(call.args.limit) || 8)),
+              read: Number.isFinite(Number(call.args.read)) ? Math.max(0, Math.min(3, Number(call.args.read))) : 1,
+              ...(call.args.maxChars ? { maxChars: Number(call.args.maxChars) } : {}),
+            }
+        : source === 'local'
+          ? {
+              baseId: String(call.args.baseId || ''),
+              docId: String(call.args.docId || ''),
+              ...(call.args.maxChars ? { maxChars: Number(call.args.maxChars) } : {}),
+            }
+          : {
+              mediaId: String(call.args.mediaId || ''),
+              ...(call.args.maxChars ? { maxChars: Number(call.args.maxChars) } : {}),
+            }
+      if (isSearch && source === 'ima' && !selectedIds.has(String(body.baseId || ''))) {
+        throw new Error('只能检索本轮用户勾选的 ima 知识库。')
+      }
+      if (!isSearch && source === 'local' && !selectedIds.has(String(body.baseId || ''))) {
+        throw new Error('只能读取本轮用户勾选的本机知识库。')
+      }
       if (isSearch && !String(body.query || '').trim()) throw new Error('search_knowledge 需要 query。')
-      if (!isSearch && !String(body.mediaId || '').trim()) throw new Error('read_knowledge 需要 mediaId。')
-      const response = await fetch(`/local/knowledge/${isSearch ? 'search' : 'read'}`, {
+      if (!isSearch && source === 'ima' && !String(body.mediaId || '').trim()) {
+        throw new Error('read_knowledge 需要 mediaId（ima）。')
+      }
+      if (!isSearch && source === 'local' && (!String(body.baseId || '').trim() || !String(body.docId || '').trim())) {
+        throw new Error('read_knowledge 读取本机资料需要 baseId 和 docId。')
+      }
+      const pathPrefix = source === 'local' ? '/local/knowledge/local' : '/local/knowledge'
+      const response = await fetch(`${pathPrefix}/${isSearch ? 'search' : 'read'}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -3733,7 +3881,7 @@ export const useAgentStore = defineStore('agent', () => {
           [detail.message, detail.fix].filter(Boolean).join(' ') || `知识库调用失败（HTTP ${response.status}）。`,
         )
       }
-      return data
+      return { ...data, source }
     }
 
     if (call.name === 'web_fetch' || call.name === 'browser_open') {
@@ -4027,6 +4175,7 @@ export const useAgentStore = defineStore('agent', () => {
         // 本机 Agent 首字节可能要等几十秒：先把启动状态放进运行日志，
         // 避免用户看到长时间「没有任何动作」。
         assistant.logs = `已启动 ${engine.name}，正在读取项目与任务…\n`
+        await ensureKnowledgeContext(conversation, controller.signal)
         const projects = useEditProjectStore()
         const project = projects.getProject(conversation.projectId)
         const result = await streamLocalAgent({
@@ -4046,6 +4195,14 @@ export const useAgentStore = defineStore('agent', () => {
           skills: skillsText,
           pipelineSkills,
           agentVideoModel: useSettingsStore().agentVideoModel,
+          knowledge: {
+            refs: (targetUser?.knowledge || []).map((ref) => ({
+              source: ref.source,
+              baseId: ref.baseId,
+              baseName: ref.baseName,
+            })),
+            context: targetUser?.knowledgeContext || '',
+          },
           custom:
             engine.id === CUSTOM_ENGINE_ID
               ? { name: localAgentStore.custom.name, command: localAgentStore.custom.command }
@@ -4190,6 +4347,14 @@ export const useAgentStore = defineStore('agent', () => {
                     skills: skillsText,
                     pipelineSkills,
                     agentVideoModel: useSettingsStore().agentVideoModel,
+                    knowledge: {
+                      refs: (targetUser?.knowledge || []).map((ref) => ({
+                        source: ref.source,
+                        baseId: ref.baseId,
+                        baseName: ref.baseName,
+                      })),
+                      context: targetUser?.knowledgeContext || '',
+                    },
                     custom:
                       engine.id === CUSTOM_ENGINE_ID
                         ? { name: localAgentStore.custom.name, command: localAgentStore.custom.command }
@@ -4265,13 +4430,17 @@ export const useAgentStore = defineStore('agent', () => {
           selectedClips: mediaRevisionSelection ? selectedClips : undefined,
         }
         const createMode = conversation.mode === 'create'
-        const nativeTools = selectedClips.length
-          ? mediaRevisionSelection
-            ? mediaSelectionTools()
-            : selectedRoute === 'motion'
-              ? motionSelectionTools()
-              : []
-          : agentToolsForMode(createMode ? 'create' : 'chat', creativeEngine, preferredEngine)
+        // 知识库工具 schema 保持现状（避免改变普通对话 6 / 创作模式 23 的工具契约）；
+        // 是否允许访问知识库由 executeBuiltinTool 按本轮用户实际勾选的 knowledge refs 严格门禁：
+        // 未选择任何知识库时直接拒绝，绝不落到 ima。
+        const nativeTools =
+          selectedClips.length
+            ? mediaRevisionSelection
+              ? mediaSelectionTools()
+              : selectedRoute === 'motion'
+                ? motionSelectionTools()
+                : []
+            : agentToolsForMode(createMode ? 'create' : 'chat', creativeEngine, preferredEngine)
         // schema、原生调用和旧文本工具共用同一权限集合，不能靠模型自觉。
         timeline.allowedToolNames = new Set(nativeTools.map((tool) => tool.function.name))
         let nativeToolsSupported = true
@@ -4613,6 +4782,7 @@ export const useAgentStore = defineStore('agent', () => {
     const content = rawContent.trim()
     const attachments = (options.attachments || []).slice(0, MAX_ATTACHMENTS)
     const templates = options.templates?.length ? options.templates : undefined
+    const knowledge = options.knowledge?.length ? options.knowledge : undefined
     const clips = options.clips?.length ? options.clips : undefined
     if (!content && !attachments.length && !templates?.length && !clips?.length) return false
 
@@ -4640,6 +4810,7 @@ export const useAgentStore = defineStore('agent', () => {
       status: 'done',
       attachments: attachments.length ? attachments : undefined,
       templates,
+      knowledge,
       clips,
     })
     const assistantMessage = reactive<AgentMessage>({
