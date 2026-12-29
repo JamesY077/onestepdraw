@@ -985,6 +985,31 @@ export function createMotionService({
         }
       }
     }
+    // 官网可编辑工程是整包 ZIP（可能带一层顶层目录），解到工程目录即可运行。
+    if (
+      template?.editable &&
+      typeof template.projectZipUrl === 'string' &&
+      template.projectZipUrl &&
+      !fs.existsSync(path.join(dir, 'index.html'))
+    ) {
+      try {
+        const cached = await download(template.projectZipUrl)
+        const entries = readZipEntries(fs.readFileSync(cached))
+        const names = entries.map((entry) => entry.name)
+        const firstSegments = new Set(names.map((name) => name.split('/')[0]))
+        const hasCommonRoot = firstSegments.size === 1 && names.every((name) => name.includes('/'))
+        const prefix = hasCommonRoot ? `${[...firstSegments][0]}/` : ''
+        for (const entry of entries) {
+          const relative = prefix && entry.name.startsWith(prefix) ? entry.name.slice(prefix.length) : entry.name
+          const target = resolveInside(id, relative)
+          if (!target) continue
+          fs.mkdirSync(path.dirname(target), { recursive: true })
+          fs.writeFileSync(target, entry.data)
+        }
+      } catch (error) {
+        failures.push({ path: 'project.zip', error: String(error?.message || error) })
+      }
+    }
 
     // GSAP 随工程落盘，预览与渲染都不依赖外网 CDN。
     const gsapSource = path.join(rootDir, 'node_modules', 'gsap', 'dist', 'gsap.min.js')

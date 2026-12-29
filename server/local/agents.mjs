@@ -981,6 +981,12 @@ export function buildRunPrompt({
     '- 新建或改完后需要入轨时，在回复最后单独输出 ```onestep-motion-clip 块：{"motionId":"motion_xxx","name":"S01 标题","start":0,"duration":6}',
   ]
 
+  // 参考链接与网页取证：CLI 没有宿主工具，必须把本机 /local/web/* 接口写清楚。
+  const webRuntimeLines = [
+    `- 网页读取：POST ${baseUrl}/local/web/fetch {"url":"https://...","maxChars":8000}；页面依赖 JS 渲染或抓取为空时用 POST ${baseUrl}/local/web/browser {"url":"...","selector":"...","waitMs":800}`,
+    `- 参考视频分析：POST ${baseUrl}/local/web/video {"url":"https://...","frames":6} → 返回 duration/width/height/fps 与 frames[].path（已抽出的关键帧绝对路径）。先用文件读取工具查看关键帧图片，再逐镜分析并写 motion.md；支持直接视频地址（mp4/webm/mov）和含 og:video / <video> 的公开页面。页面没有直接视频时接口会返回提示与摘录，按提示继续用 fetch/browser 读取页面，不要只说无法访问。`,
+  ]
+
   const animationStandardBlock =
     [
           '',
@@ -1022,6 +1028,8 @@ export function buildRunPrompt({
         '旁白可以直接生成：node scripts/onestep-generate.mjs voice --text "旁白全文" --tone narration，输出里的 /generated 链接直接放进回复即可入轨。',
         '选择代码动画/动效工程时走本地服务；上传资产必须复制进工程 assets/ 后再引用：',
         ...motionRuntimeLines,
+        '网页与参考视频链接处理（所有模式可用）：',
+        ...webRuntimeLines,
       ]
     : creativeEngine === 'animation'
     ? [
@@ -1033,6 +1041,8 @@ export function buildRunPrompt({
         '- 视频参考素材可用 --reference_image / --reference_video / --reference_task_type edit|extend（按所选模型能力）；生成的 /generated 链接会进入时间轴。',
         '动效工程走本地服务；上传资产必须复制进工程 assets/ 后再引用：',
         ...motionRuntimeLines,
+        '用户粘贴参考视频链接要做同款/复刻时，先调用 /local/web/video 下载并查看关键帧，再逐镜分析写 motion.md 并搭建工程；网页取证接口：',
+        ...webRuntimeLines,
       ]
     : [
         '生成能力（已开放全部权限，已注入 STEPFRAME_API_KEY 与 STEPFRAME_BASE_URL 环境变量，直接运行即可）：',
@@ -1047,6 +1057,8 @@ export function buildRunPrompt({
         '旁白可以直接生成：node scripts/onestep-generate.mjs voice --text "旁白全文" --tone narration，输出里的 /generated 链接直接放进回复即可入轨。',
         '动效工程本机接口如下（可直接使用）：',
         ...motionRuntimeLines,
+        '网页与参考视频链接处理：',
+        ...webRuntimeLines,
       ]
 
   const knowledgeSkill = readSkillBody(rootDir, 'skills/internal/ima-knowledge.md')
@@ -1117,6 +1129,7 @@ export function buildRunPrompt({
     : creativeEngine === 'animation'
     ? [
         '- 有 动效模板库 模板 ID 时先读取模板资料，创建独立工程，再导入用户素材并写回完整 动效工程 HTML。',
+        '- 用户粘贴参考视频链接要做同款/复刻时，先 POST /local/web/video 抽帧并查看关键帧，逐镜写成 motion.md 再搭建工程；不要停在文字方案或声称无法访问链接。',
         '- 换风格、换模板或用户中途改方向时，用 list_motion_templates / read_motion_template 先检索模板库再重建；选中片段时这些工具仍然可用，不要声称“没有模板检索工具”。',
         '- 动画任务同样按 grill-me 澄清会改变整支片方向的前提（用途/受众、时长与画幅、风格或模板取向、必须出现的文案），一次只问一个，默认模式最多 2 问；能自己决定的不问，用户说「直接做 / 按推荐 / 你决定」就立刻按推荐值执行，不走 AIGC 分镜生成流程。',
         '- 创作顺序固定为「文案 → 配音 → 动画」：先写定逐镜旁白，再配音，最后按旁白真实句读排画面。配音是时间基准，不要让配音迁就分镜时长，也不要用静止帧/循环格把画面拉长；画面不能停，配音也不能停。规范见 docs/creation-flow.md。',

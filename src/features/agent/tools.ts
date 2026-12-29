@@ -41,6 +41,7 @@ export type AgentToolName =
   | 'read_knowledge'
   | 'web_fetch'
   | 'browser_open'
+  | 'inspect_reference_video'
   | 'generate_image'
   | 'generate_video'
   | 'generate_storyboard'
@@ -86,6 +87,7 @@ export const AGENT_TOOL_NAMES: AgentToolName[] = [
   'read_knowledge',
   'web_fetch',
   'browser_open',
+  'inspect_reference_video',
   'generate_image',
   'generate_video',
   'generate_storyboard',

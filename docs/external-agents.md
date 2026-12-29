@@ -19,6 +19,10 @@
 
 ## 2. 三种接入方式
 
+> 设置页「安装与接入 → Skill 安装」已经把这些内容打包成可复制 / 可下载的 `SKILL.md` 与 MCP 配置：
+> `GET /local/agent-skill` 返回 Skill 文本、安装指令和路径；`GET /local/agent-skill/stepframe.md` 可直接下载 `SKILL.md`。
+> Skill 不写入真实 Token，只给出 Token 文件路径，CLI 与 MCP 均支持 `STEPFRAME_TOKEN_FILE` 指向它。
+
 ### HTTP
 
 ```bash

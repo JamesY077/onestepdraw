@@ -70,6 +70,8 @@ function fail(message, extra = {}) {
 
 function tokenCandidates() {
   const list = []
+  const explicit = String(process.env.STEPFRAME_TOKEN_FILE || '').trim()
+  if (explicit) list.push(path.resolve(explicit))
   const dataDir = process.env.ONESTEP_DATA_DIR
   if (dataDir) list.push(path.join(dataDir, 'generated', 'gateway', 'token'))
   list.push(path.join(projectRoot, 'generated', 'gateway', 'token'))

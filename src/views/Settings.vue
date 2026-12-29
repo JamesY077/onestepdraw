@@ -268,6 +268,141 @@
             </div>
           </section>
 
+          <!-- Skill 安装 -->
+          <section id="agent-skill" class="panel">
+            <div class="panel-head panel-head-row">
+              <div>
+                <h2>Skill 安装</h2>
+                <p>
+                  把步帧安装成其他 Agent（Claude Code、Codex、Cursor、dsh 等）的 Skill 或 MCP 工具。
+                  对方写脚本、做策划或剪辑时，可以直接调用步帧出片、配音、检索模板与动效工程。
+                </p>
+              </div>
+              <button
+                class="btn ghost"
+                type="button"
+                :disabled="agentSkillLoading"
+                @click="loadAgentSkill"
+              >
+                {{ agentSkillLoading ? '读取中…' : '刷新' }}
+              </button>
+            </div>
+
+            <p v-if="agentSkillError" class="notice error">{{ agentSkillError }}</p>
+            <template v-else-if="agentSkill">
+              <div class="engine-summary agent-skill-summary">
+                <div class="engine-current">
+                  <span
+                    class="engine-status-dot"
+                    :class="{ local: !agentSkill.hasToken }"
+                    aria-hidden="true"
+                  />
+                  <div class="engine-current-copy">
+                    <strong>{{ agentSkill.title }} · {{ agentSkill.filename }}</strong>
+                    <small>接口 {{ agentSkill.baseUrl }}/local/v1 · Token 文件已就绪</small>
+                  </div>
+                </div>
+                <span :class="['tag', agentSkill.hasToken ? 'ok' : 'idle']">
+                  {{ agentSkill.hasToken ? '可调用' : '缺少 Token' }}
+                </span>
+              </div>
+
+              <div class="agent-skill-actions">
+                <button class="btn solid" type="button" @click="copyAgentSkill('skill')">
+                  {{ copiedAgentSkill === 'skill' ? '已复制 Skill' : '复制 Skill' }}
+                </button>
+                <button class="btn ghost" type="button" @click="downloadAgentSkill">
+                  下载 SKILL.md
+                </button>
+                <button class="btn ghost" type="button" @click="copyAgentSkill('install')">
+                  {{ copiedAgentSkill === 'install' ? '已复制安装指令' : '复制给 Agent 自行安装' }}
+                </button>
+                <button class="btn ghost" type="button" @click="copyAgentSkill('mcp')">
+                  {{ copiedAgentSkill === 'mcp' ? '已复制 MCP 配置' : '复制 MCP 配置' }}
+                </button>
+              </div>
+              <p
+                v-if="agentSkillNotice"
+                :class="['notice', agentSkillNoticeError ? 'error' : 'success']"
+              >
+                {{ agentSkillNotice }}
+              </p>
+
+              <div class="agent-skill-steps">
+                <div class="agent-skill-step">
+                  <span>1</span>
+                  <div>
+                    <strong>拿到 Skill</strong>
+                    <p>
+                      点「复制 Skill」或「下载 SKILL.md」；文件内已包含本机服务地址、鉴权方式、CLI 与 MCP 用法。
+                    </p>
+                  </div>
+                </div>
+                <div class="agent-skill-step">
+                  <span>2</span>
+                  <div>
+                    <strong>装进其他 Agent</strong>
+                    <p>
+                      点「复制给 Agent 自行安装」并粘贴到对方对话里，它会把 Skill 写入自己的 Skills 目录；
+                      也可以手动放到 <code>skills/stepframe/SKILL.md</code>。
+                    </p>
+                  </div>
+                </div>
+                <div class="agent-skill-step">
+                  <span>3</span>
+                  <div>
+                    <strong>直接调用步帧</strong>
+                    <p>
+                      对方就会按 Skill 调用 <code>/local/v1</code> 出片、查模板与动效工程；支持 MCP 的客户端还可以用下方配置注册工具。
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <details class="advanced-block">
+                <summary>Skill 预览（SKILL.md）</summary>
+                <pre class="agent-skill-pre">{{ agentSkill.markdown }}</pre>
+              </details>
+
+              <details class="advanced-block">
+                <summary>MCP 配置（可选）</summary>
+                <pre class="agent-skill-pre">{{ agentSkill.mcpConfigText }}</pre>
+                <p class="field-hint agent-skill-hint">
+                  把配置加入支持 MCP 的客户端（如 <code>.mcp.json</code>）。需要平台合成旁白时，在
+                  <code>env</code> 里补 <code>STEPFRAME_API_KEY</code>。
+                </p>
+              </details>
+
+              <details class="advanced-block">
+                <summary>本机路径与常见安装位置</summary>
+                <div class="agent-skill-paths">
+                  <div class="agent-skill-path-row">
+                    <span>CLI 脚本</span>
+                    <code>{{ agentSkill.paths.cliScript }}</code>
+                  </div>
+                  <div class="agent-skill-path-row">
+                    <span>MCP 脚本</span>
+                    <code>{{ agentSkill.paths.mcpScript }}</code>
+                  </div>
+                  <div class="agent-skill-path-row">
+                    <span>Token 文件</span>
+                    <code>{{ agentSkill.paths.tokenFile }}</code>
+                  </div>
+                  <div v-for="target in agentSkill.targets" :key="target.id" class="agent-skill-path-row">
+                    <span>{{ target.label }}</span>
+                    <code>{{ target.path }}</code>
+                  </div>
+                </div>
+              </details>
+
+              <p class="field-hint agent-skill-safety">
+                Token 只保存在本机，Skill 文件里不会写入真实 Token；复制或分享 Skill 时不会带出凭据。
+                请勿把 Token 文件内容发给外部服务。
+              </p>
+            </template>
+            <p v-else class="notice">正在读取本机 Skill 信息…</p>
+          </section>
+
           <!-- 本机 Agent -->
           <section id="agents" class="panel">
             <div class="panel-head panel-head-row">
@@ -844,6 +979,7 @@ import { DEFAULT_QUALITY_SKILLS } from '@/features/skill/builtin'
 import { maskApiKey } from '@/utils/format'
 import { SESSION_SCOPE, STORAGE_SCOPE, formatUpdateTargetLabel } from '@/utils/platform'
 import { testConnectionWithDetail } from '@/api/stepframe'
+import { fetchAgentSkill, type AgentSkillInfo } from '@/api/agentSkill'
 import { getErrorEntriesByCategory } from '@/features/errors/codes'
 import { normalizeApiKeyInput } from '@/features/auth/access'
 import BetaBadge from '@/components/common/BetaBadge.vue'
@@ -1005,6 +1141,82 @@ async function removeCustomAgent() {
 const maskedKeyText = computed(() => (apiStore.apiKey ? maskApiKey(apiStore.apiKey) : '未设置'))
 const historyRootPath = ref('')
 
+/* ---------------------------------- Skill 安装 ---------------------------------- */
+
+const agentSkill = ref<AgentSkillInfo | null>(null)
+const agentSkillLoading = ref(false)
+const agentSkillError = ref('')
+const agentSkillNotice = ref('')
+const agentSkillNoticeError = ref(false)
+const copiedAgentSkill = ref('')
+let copiedAgentSkillTimer: ReturnType<typeof setTimeout> | null = null
+let agentSkillNoticeTimer: ReturnType<typeof setTimeout> | null = null
+
+async function loadAgentSkill() {
+  if (agentSkillLoading.value) return
+  agentSkillLoading.value = true
+  agentSkillError.value = ''
+  try {
+    agentSkill.value = await fetchAgentSkill()
+  } catch (error) {
+    agentSkillError.value = (error as Error)?.message || '读取 Skill 失败。'
+  } finally {
+    agentSkillLoading.value = false
+  }
+}
+
+function flashAgentSkillNotice(message: string, error = false) {
+  agentSkillNotice.value = message
+  agentSkillNoticeError.value = error
+  if (agentSkillNoticeTimer) clearTimeout(agentSkillNoticeTimer)
+  agentSkillNoticeTimer = setTimeout(() => {
+    agentSkillNotice.value = ''
+  }, 2600)
+}
+
+async function copyAgentSkill(kind: 'skill' | 'install' | 'mcp') {
+  const skill = agentSkill.value
+  if (!skill) return
+  const text =
+    kind === 'skill'
+      ? skill.markdown
+      : kind === 'install'
+        ? skill.installPrompt
+        : skill.mcpConfigText
+  if (!text) return
+  if (!(await copyText(text))) {
+    flashAgentSkillNotice('复制失败，请检查剪贴板权限，或使用「下载 SKILL.md」。', true)
+    return
+  }
+  copiedAgentSkill.value = kind
+  if (copiedAgentSkillTimer) clearTimeout(copiedAgentSkillTimer)
+  copiedAgentSkillTimer = setTimeout(() => {
+    if (copiedAgentSkill.value === kind) copiedAgentSkill.value = ''
+  }, 2000)
+  flashAgentSkillNotice(
+    kind === 'skill'
+      ? '已复制完整 SKILL.md，可以粘贴到其他 Agent 或保存为 skills/stepframe/SKILL.md。'
+      : kind === 'install'
+        ? '已复制安装指令，粘贴给其他 Agent 即可让它自行安装。'
+        : '已复制 MCP 配置，可以粘贴到支持 MCP 的客户端设置里。',
+  )
+}
+
+function downloadAgentSkill() {
+  const skill = agentSkill.value
+  if (!skill) return
+  const blob = new Blob([skill.markdown], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = skill.filename || 'SKILL.md'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+  flashAgentSkillNotice('已下载 SKILL.md，可以放到其他 Agent 的 skills/stepframe/ 目录。')
+}
+
 async function openHistoryDirectory() {
   try { await openHistoryFolder() }
   catch { await alertDialog({ title: '无法打开目录', message: '请检查本机作品目录是否可访问。' }) }
@@ -1109,6 +1321,7 @@ const navGroups = [
   {
     label: '安装与接入',
     items: [
+      { id: 'agent-skill', label: 'Skill 安装' },
       { id: 'agents', label: '本机 Agent' },
     ],
   },
@@ -1161,8 +1374,12 @@ onMounted(() => {
   skillStore.loadFromStorage()
   pipelineStore.loadFromStorage()
   localAgentStore.ensureScanned()
+  void loadAgentSkill()
   if (desktopHistory()) void getHistoryRoot().then((path) => { historyRootPath.value = path })
   setupSectionObserver()
+  if (window.location.hash === '#agent-skill') {
+    window.setTimeout(() => scrollToSection('agent-skill'), 120)
+  }
   if (window.location.hash === '#agents') {
     window.setTimeout(() => scrollToSection('agents'), 120)
   }
@@ -1179,6 +1396,8 @@ onUnmounted(() => {
   observer = null
   if (pipelineRefreshTimer) clearTimeout(pipelineRefreshTimer)
   if (videoModelStatusTimer) clearTimeout(videoModelStatusTimer)
+  if (copiedAgentSkillTimer) clearTimeout(copiedAgentSkillTimer)
+  if (agentSkillNoticeTimer) clearTimeout(agentSkillNoticeTimer)
 })
 
 /* ---------------------------------- 账号操作 ---------------------------------- */
@@ -2121,6 +2340,152 @@ label {
 
 .sub-block > .field:first-of-type {
   margin-top: 14px;
+}
+
+/* ---------------------------------- Skill 安装 ---------------------------------- */
+
+.agent-skill-summary {
+  margin-top: 0;
+}
+
+.agent-skill-summary .engine-current-copy small {
+  overflow: visible;
+  white-space: normal;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.agent-skill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.agent-skill-actions .btn {
+  min-height: 32px;
+}
+
+.agent-skill-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.agent-skill-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 13px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 11px;
+  background: var(--sf-surface);
+}
+
+.agent-skill-step > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--sf-surface-3);
+  color: var(--sf-ink-2);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.agent-skill-step strong {
+  display: block;
+  color: var(--sf-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.agent-skill-step p {
+  margin: 4px 0 0;
+  color: var(--sf-ink-3);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.agent-skill-step code,
+.agent-skill-hint code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--sf-surface-3);
+  color: #66665e;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+}
+
+.agent-skill-pre {
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  padding: 12px 14px;
+  border-top: 1px solid var(--sf-paper-3);
+  background: #f7f7f2;
+  color: #4f4f48;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-skill-hint {
+  margin: 0;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--sf-surface-3);
+}
+
+.agent-skill-paths {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 14px 10px;
+}
+
+.agent-skill-path-row {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--sf-surface-3);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.agent-skill-path-row:last-child {
+  border-bottom: 0;
+}
+
+.agent-skill-path-row span {
+  color: var(--sf-ink-3);
+}
+
+.agent-skill-path-row code {
+  color: #55554d;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.agent-skill-safety {
+  margin-top: 12px;
+}
+
+@media (max-width: 760px) {
+  .agent-skill-steps {
+    grid-template-columns: 1fr;
+  }
+
+  .agent-skill-path-row {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
 }
 
 /* ---------------------------------- Skill ---------------------------------- */

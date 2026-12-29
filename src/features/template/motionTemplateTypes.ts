@@ -31,10 +31,12 @@ export interface MotionTemplate {
   motionGuide: string
   /** 原作链接，用于署名。 */
   sourceUrl: string
-  /** 是否有可编辑工程（index.html + 文件清单）。 */
+  /** 是否有可编辑工程（index.html + 文件清单，或官方工程 ZIP）。 */
   editable: boolean
   indexUrl: string
   files: MotionTemplateFile[]
+  /** open-design.ai 提供的可编辑工程 ZIP；存在时创建工程会自动解包。 */
+  projectZipUrl?: string
 }
 
 export function motionTemplateTags(template: MotionTemplate): string[] {
@@ -87,7 +89,7 @@ export function buildReferenceRemakePrompt(url: string): string {
   return [
     '使用说明：请使用 Stepframe 的动效工程能力（内置动效引擎）做参考复刻，产物是可编辑工程。',
     `参考视频链接：${url}`,
-    '创作要求：先获取并逐镜分析这条参考（开场钩子、镜头顺序、运动路径、停留点、转场、字幕与配色），写成 motion.md 再开始搭建工程。',
+    '创作要求：先用 inspect_reference_video（本机 CLI 用 POST /local/web/video）下载这条参考并查看关键帧，逐镜分析开场钩子、镜头顺序、运动路径、停留点、转场、字幕与配色，写成 motion.md 再开始搭建工程；如果链接是页面且没有直接视频地址，先按返回提示读取页面信息，不要直接说无法访问。',
     '保留参考的创作结构与动效语言，换成我的主题、文案与品牌；不承诺像素级复刻，交付时说明差距。',
     '先核对产品名与功能文案，缺截图、录屏或 Logo 等必要材料时先告诉我；未提供音频时静音。',
     '我的要求：',

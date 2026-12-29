@@ -103,13 +103,13 @@ try {
   assert.equal(parsed.toolCalls[1].args.items[0].content, '读取项目')
   assert.equal(parsed.toolCalls[1].rawArguments, '{"items":[{"content":"读取项目","status":"in_progress"}]}')
   assert.equal(requestBody.tool_choice, 'auto')
-  assert.equal(requestBody.tools.length, 23)
+  assert.equal(requestBody.tools.length, 24)
   assert.equal('execute' in requestBody.tools[0].function, false)
   const animationTools = agentToolsForMode('create', 'animation').map((tool) => tool.function.name)
   const aigcTools = agentToolsForMode('create', 'aigc').map((tool) => tool.function.name)
   // 两种引擎都拿到完整工具集：模式只决定默认路径，用户明确点名时允许跨模式调用。
-  assert.equal(animationTools.length, 23)
-  assert.equal(aigcTools.length, 23)
+  assert.equal(animationTools.length, 24)
+  assert.equal(aigcTools.length, 24)
   assert.ok(animationTools.includes('create_motion_project'))
   assert.ok(animationTools.includes('prepare_storyboard'))
   assert.ok(animationTools.includes('import_motion_asset'))
@@ -130,6 +130,14 @@ try {
   assert.ok(
     agentToolsForMode('chat', 'animation').some((tool) => tool.function.name === 'browser_open'),
     '普通对话必须开放浏览器工具',
+  )
+  assert.ok(
+    agentToolsForMode('chat', 'animation').some((tool) => tool.function.name === 'inspect_reference_video'),
+    '普通对话必须开放参考视频分析工具',
+  )
+  assert.ok(
+    animationTools.includes('inspect_reference_video'),
+    '动效创作必须开放参考视频抽帧分析工具',
   )
   assert.ok(
     animationTools.indexOf('create_motion_project') < animationTools.indexOf('generate_image'),
@@ -717,6 +725,8 @@ try {
   assert.match(animationLocalPrompt, /明确点名要 AIGC/)
   assert.match(animationLocalPrompt, /不要要求用户切换模式/)
   assert.match(animationLocalPrompt, /\/local\/motion\/create/, '本机动画 Agent 必须拿到真实动效接口')
+  assert.match(animationLocalPrompt, /\/local\/web\/video/, '本机动画 Agent 必须拿到参考视频分析接口')
+  assert.match(animationLocalPrompt, /先.*关键帧/, '用户粘贴参考视频链接时必须先抽帧查看再搭建工程')
   assert.match(animationLocalPrompt, /\/local\/motion\/templates/, '换风格时必须能检索模板库')
   assert.match(animationLocalPrompt, /动画成片规范（stepframe-motion\/v1/, '本机 CLI 提示词必须注入与内置一致的成片规范')
   assert.match(animationLocalPrompt, /写回前自查/, '本机 CLI 必须注入写回前自查清单')
@@ -1328,6 +1338,21 @@ try {
         links: [], selector: 'main', selectorMatched: 1,
       }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
+    if (href.includes('/local/web/video')) {
+      const body = JSON.parse(init.body)
+      assert.equal(body.url, 'https://example.com/reference.mp4')
+      assert.equal(body.includeImages, true)
+      return new Response(JSON.stringify({
+        ok: true, source: 'reference_video', url: body.url, finalUrl: body.url,
+        contentType: 'video/mp4', width: 1280, height: 720, duration: 12.5, fps: 30, hasAudio: true,
+        frameCount: 2,
+        frames: [
+          { index: 1, timeSec: 0.2, color: '#102030', url: '/generated/reference-videos/mock/frame-01.jpg' },
+          { index: 2, timeSec: 6.3, color: '#f0e0d0', url: '/generated/reference-videos/mock/frame-02.jpg' },
+        ],
+        images: ['data:image/jpeg;base64,AAAA', 'data:image/jpeg;base64,BBBB'],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
     if (href.includes('/local/agent/run')) {
       const body = JSON.parse(init.body)
       localAgentRequests.push(body)
@@ -1440,7 +1465,7 @@ try {
   assert.equal(store.activeConversation.messages.at(-1).content, '这是一条完整广告文案，不是素材生成任务。', JSON.stringify({ messages: store.activeConversation.messages, modelRequests }))
   assert.equal(store.activeConversation.messages.at(-1).creativeHandoff, undefined)
   assert.equal(generationRequests.length, 0)
-  assert.equal(modelRequests[0].tools.length, 23, '普通对话已开放完整工具集')
+  assert.equal(modelRequests[0].tools.length, 24, '普通对话已开放完整工具集')
   assert.ok(modelRequests[0].tools.some((tool) => tool.function.name === 'web_fetch'))
   assert.ok(modelRequests[0].tools.some((tool) => tool.function.name === 'browser_open'))
   assert.ok(modelRequests[0].tools.some((tool) => tool.function.name === 'generate_voiceover'))
@@ -1482,7 +1507,7 @@ try {
   assert.ok(store.activeConversation.messages.length > originalMessageCount)
   assert.equal(generationRequests.length, 0)
   assert.equal(modelRequests.length, 6)
-  assert.equal(modelRequests[5].tools.length, 23, 'AIGC 模式也拿到完整工具集，只是排序不同')
+  assert.equal(modelRequests[5].tools.length, 24, 'AIGC 模式也拿到完整工具集，只是排序不同')
   assert.ok(modelRequests[5].messages.some((message) => message.role === 'user' && message.content === '接下来生成具体视频素材'))
   assert.match(modelRequests[5].messages.filter((message) => message.role === 'user').at(-1).content, /请按上述要求生成具体视频素材/)
 
@@ -1510,6 +1535,25 @@ try {
   const webToolResults = modelRequests.at(-1).messages.filter((message) => message.role === 'tool')
   assert.ok(webToolResults.some((message) => String(message.content).includes('网页正文示例')))
   assert.ok(webToolResults.some((message) => String(message.content).includes('浏览器渲染完成')))
+
+  // 参考视频链接做同款：内置 Agent 调用 inspect_reference_video 抽帧，不把链接当成不可访问的文字。
+  const videoConversation = store.createConversation('chat')
+  queuedResponses.push(
+    { name: 'inspect_reference_video', args: { url: 'https://example.com/reference.mp4', frames: 6 } },
+    { content: '已查看参考视频关键帧并整理出镜头结构。', toolCalls: [] },
+  )
+  await store.sendMessage('参考这个视频链接做同款 https://example.com/reference.mp4', {
+    conversationId: videoConversation.id,
+  })
+  const videoMessage = store.activeConversation.messages.at(-1)
+  assert.equal(videoMessage.content, '已查看参考视频关键帧并整理出镜头结构。')
+  const videoActivity = videoMessage.run.activities.find((item) => item.name === 'inspect_reference_video')
+  assert.equal(videoActivity?.status, 'succeeded')
+  assert.match(videoActivity?.summary || '', /12\.5 秒/)
+  assert.match(videoActivity?.summary || '', /1280×720/)
+  const videoActivityTitles = modelRequests.at(-1).messages
+  assert.ok(JSON.stringify(videoActivityTitles).includes('reference_video'))
+  assert.ok(JSON.stringify(videoActivityTitles).includes('frame-01.jpg'))
   store.selectConversation(textConversationId)
 
   // 动效模板库 + Logo：动画模式必须进入 Agent 和 motion 工具，不得被“替换”字样送入旧图片编辑。
@@ -1671,7 +1715,7 @@ try {
   })
   const targetedRequest = modelRequests[targetedRequestStart]
   const targetedTools = targetedRequest.tools.map((tool) => tool.function.name)
-  assert.equal(targetedTools.length, 23, '选中片段同样开放完整工具集')
+  assert.equal(targetedTools.length, 24, '选中片段同样开放完整工具集')
   assert.ok(targetedTools.includes('create_motion_project'))
   assert.ok(targetedTools.includes('generate_video'))
   assert.ok(targetedTools.includes('generate_voiceover'))
@@ -3582,7 +3626,7 @@ try {
     assert.equal(modelRequests.length, mixedGuardModelsBefore + 1, '混选应直接进入模型')
     assert.equal(videoCreateRequests.length, mixedGuardVideosBefore, '仅分析需求不触发视频生成')
     const mixedRequest = modelRequests.at(-1)
-    assert.equal(mixedRequest.tools.length, 23, '混选也开放完整工具集')
+    assert.equal(mixedRequest.tools.length, 24, '混选也开放完整工具集')
     assert.match(JSON.stringify(mixedRequest.messages), /整体不要放大/)
     assert.match(JSON.stringify(mixedRequest.messages), /左上角补一段说明文字/)
   }

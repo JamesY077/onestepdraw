@@ -1,4 +1,4 @@
-import { MOTION_TEMPLATES } from '@/features/template/motionTemplateCatalog'
+import { currentMotionTemplates } from '@/features/template/motionTemplateRuntime'
 import { BUILTIN_TEMPLATES } from '@/features/template/builtin'
 import { AESTHETIC_SPEC, aestheticBrief } from '@/features/template/aestheticSpec'
 import type { BuiltinTemplate } from '@/features/template/types'
@@ -198,7 +198,7 @@ async function importMotionAsset(motionId: string, source: string, fileName = ''
 
 function findTemplate(id: unknown): MotionTemplate {
   const key = String(id || '').trim()
-  const template = MOTION_TEMPLATES.find((item) => item.id === key)
+  const template = currentMotionTemplates().find((item) => item.id === key)
   if (!template) throw new Error(`目录里没有模板 ${key || '(空)'}，请先用 list_motion_templates 检索。`)
   return template
 }
@@ -302,7 +302,7 @@ export async function executeMotionTool(
     const query = String(call.args.query || '').trim().toLowerCase()
     const tag = String(call.args.tag || '').trim()
     const limit = Math.min(12, Math.max(1, Number(call.args.limit) || 6))
-    const matches = MOTION_TEMPLATES.filter((template) => {
+    const matches = currentMotionTemplates().filter((template) => {
       if (call.args.editableOnly && !template.editable) return false
       if (tag && !motionTemplateTags(template).includes(tag)) return false
       if (!query) return true

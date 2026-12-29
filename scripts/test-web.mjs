@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import {
   extractReadablePage,
   fetchPage,
@@ -19,6 +20,16 @@ import {
 } from '../server/local/web.mjs'
 
 const LONG_TEXT = '超长网页内容测试。'.repeat(120)
+const clipPath = path.join(os.tmpdir(), `stepframe-test-clip-${process.pid}.mp4`)
+let clipBuffer = null
+{
+  const made = spawnSync('ffmpeg', [
+    '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=2:size=160x90:rate=15',
+    '-c:v', 'mpeg4', '-q:v', '8', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', clipPath,
+  ], { encoding: 'utf8', timeout: 30_000 })
+  if (made.status === 0 && fs.existsSync(clipPath)) clipBuffer = fs.readFileSync(clipPath)
+  fs.rmSync(clipPath, { force: true })
+}
 const mock = http.createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://127.0.0.1')
   if (url.pathname === '/page') {
@@ -60,6 +71,19 @@ const mock = http.createServer((req, res) => {
   if (url.pathname === '/missing') {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
     res.end('not found')
+    return
+  }
+  if (url.pathname === '/video-page') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(`<!doctype html><html><head>
+      <title>参考视频页</title>
+      <meta name="description" content="页面里的参考视频">
+    </head><body><video src="/clip.mp4" controls></video></body></html>`)
+    return
+  }
+  if (url.pathname === '/clip.mp4' && clipBuffer) {
+    res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': clipBuffer.length })
+    res.end(clipBuffer)
     return
   }
   if (url.pathname === '/dynamic') {
@@ -220,6 +244,44 @@ try {
   const direct = await fetchPage(`${mockBase}/page`, { maxChars: 500 })
   assert.equal(direct.ok, true)
   assert.equal(direct.source, 'web_fetch')
+
+  // 8. 参考视频分析：页面里提取视频地址 → 下载 → ffprobe → 抽帧并保存关键帧。
+  assert.equal(typeof status.data.ffmpegAvailable, 'boolean')
+  const noVideo = await request('/local/web/video', { url: `${mockBase}/page` })
+  assert.equal(noVideo.status, 422)
+  assert.equal(noVideo.data.error.code, 'E_WEB_NO_VIDEO')
+  const badVideoUrl = await request('/local/web/video', { url: 'file:///tmp/a.mp4' })
+  assert.equal(badVideoUrl.status, 400)
+  assert.equal(badVideoUrl.data.error.code, 'E_WEB_URL')
+
+  if (clipBuffer) {
+    const videoPage = await request('/local/web/video', {
+      url: `${mockBase}/video-page`, frames: 3, includeImages: true,
+    })
+    assert.equal(videoPage.status, 200, JSON.stringify(videoPage.data))
+    assert.equal(videoPage.data.ok, true)
+    assert.equal(videoPage.data.source, 'reference_video')
+    assert.equal(videoPage.data.title, '参考视频页')
+    assert.equal(videoPage.data.width, 160)
+    assert.equal(videoPage.data.height, 90)
+    assert.ok(videoPage.data.duration > 1.5 && videoPage.data.duration < 2.5)
+    assert.equal(videoPage.data.frameCount, 3)
+    assert.equal(videoPage.data.frames.length, 3)
+    assert.equal(videoPage.data.images?.length, 3)
+    for (const frame of videoPage.data.frames) {
+      assert.match(frame.color, /^#[0-9a-f]{6}$/i)
+      assert.match(frame.dataUrl, /^data:image\/jpeg;base64,/)
+      assert.match(frame.url, /^\/generated\/reference-videos\/[0-9a-f]+\/frame-\d+\.jpg$/)
+      assert.ok(fs.existsSync(frame.path), `关键帧应保存到磁盘：${frame.path}`)
+    }
+    const directVideo = await request('/local/web/video', { url: `${mockBase}/clip.mp4`, frames: 1 })
+    assert.equal(directVideo.status, 200)
+    assert.equal(directVideo.data.frames.length, 1)
+    assert.equal(directVideo.data.images, undefined, '未要求内联图片时不返回 dataUrl 数组')
+    console.log('✓ 参考视频分析：视频页提取、下载、元数据与关键帧抽帧全部通过')
+  } else {
+    console.log('… 未检测到 ffmpeg，跳过参考视频抽帧正向用例')
+  }
 
   console.log('✓ 网页读取：URL/内网拦截、正文提取、重定向、超限与错误、Origin、无头浏览器渲染全部通过')
 } finally {

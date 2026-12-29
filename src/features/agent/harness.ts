@@ -165,6 +165,29 @@ function throwIfAborted(signal: AbortSignal) {
   if (signal.aborted) throw abortError()
 }
 
+/**
+ * 工具可能带回参考视频关键帧等图片（例如 inspect_reference_video）。
+ * 图片不塞进 tool 文本结果，而是由 Harness 作为紧随其后的一条用户消息附图，
+ * 兼容 OpenAI 兼容接口对 tool message 只接受纯文本的限制。
+ */
+function extractToolImages(value: unknown): { value: unknown; images: string[] } {
+  if (!value || typeof value !== 'object') return { value, images: [] }
+  const raw = value as Record<string, any>
+  const images = Array.isArray(raw.images)
+    ? raw.images.filter((item: unknown): item is string => typeof item === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/i.test(item)).slice(0, 12)
+    : []
+  if (!images.length && !('images' in raw)) return { value, images }
+  const { images: _dropped, ...rest } = raw
+  if (Array.isArray(rest.frames)) {
+    rest.frames = rest.frames.map((frame: any) => {
+      if (!frame || typeof frame !== 'object' || !('dataUrl' in frame)) return frame
+      const { dataUrl: _frameDataUrl, ...clean } = frame
+      return clean
+    })
+  }
+  return { value: rest, images }
+}
+
 function serializedToolResult(value: unknown): string {
   const text = typeof value === 'string' ? value : JSON.stringify(value ?? { ok: true })
   if (!text) return '{"ok":true}'
@@ -522,8 +545,24 @@ export async function runAgentHarness(options: AgentHarnessOptions): Promise<Age
         if (completedToolIds.has(id)) throw new Error('检测到重复的工具调用 ID，已阻止重复执行。')
         const value = await options.executeTool(call, step, options.signal)
         completedToolIds.add(id)
-        content = serializedToolResult(value)
+        const extracted = extractToolImages(value)
+        content = serializedToolResult(extracted.value)
         options.onToolEnd?.({ call, step, result: value })
+        // 普通业务错误也回注，让下一 Step 能修正参数或向用户解释。
+        messages.push({ role: 'tool', tool_call_id: id, name: call.name, content })
+        if (extracted.images.length) {
+          messages.push({
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: `[参考视频关键帧] 上面 ${call.name} 已下载并抽取出 ${extracted.images.length} 张关键帧，按时间顺序附在下面；请先真正查看这些画面，再逐镜分析镜头顺序、运动、转场、字幕与配色。`,
+              },
+              ...extracted.images.map((url) => ({ type: 'image_url' as const, image_url: { url } })),
+            ],
+          })
+        }
+        continue
       } catch (error: any) {
         if (error?.name === 'AbortError' || options.signal.aborted) {
           options.onToolEnd?.({ call, step, error: '已停止' })

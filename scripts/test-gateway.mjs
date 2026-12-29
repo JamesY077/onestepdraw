@@ -453,6 +453,14 @@ try {
   assert.ok(Array.isArray(templates.data.items))
 
   // 9. CLI：stdout 必须是可解析的 JSON，方便外层 Agent 直接消费。
+  // CLI 也能只靠 STEPFRAME_TOKEN_FILE 读取 Token（Skill / MCP 配置推荐的接入方式）。
+  const cliTokenFile = await runNode(
+    ['scripts/stepframe.mjs', 'manifest', '--base-url', base],
+    { STEPFRAME_TOKEN: '', STEPFRAME_TOKEN_FILE: tokenFile },
+  )
+  assert.equal(cliTokenFile.code, 0, cliTokenFile.stderr)
+  assert.equal(JSON.parse(cliTokenFile.stdout).policy, 'stepframe-film/v1')
+
   const cliManifest = await runNode(['scripts/stepframe.mjs', 'manifest', '--base-url', base, '--token', token])
   assert.equal(cliManifest.code, 0, cliManifest.stderr)
   const cliJson = JSON.parse(cliManifest.stdout)
@@ -501,6 +509,47 @@ try {
   assert.ok((cliBadJson.violations || []).some((item) => item.code === 'E_SHOTS_MISSING'))
   assert.ok((cliBadJson.warnings || []).some((item) => item.code === 'W_MODEL_OVERRIDE_IGNORED'))
 
+  // 1.1 设置页「Skill 安装」：无需 Token 即可读取供其他 Agent 使用的 Skill / 安装指令 / MCP 配置。
+  const info = await request('/local/info', { auth: false })
+  assert.equal(info.status, 200)
+  assert.equal(info.data.gateway.baseUrl, base)
+  assert.equal(info.data.agentSkill.endpoint, '/local/agent-skill')
+  assert.equal(info.data.agentSkill.markdown, '/local/agent-skill/stepframe.md')
+
+  const skillResponse = await fetch(`${base}/local/agent-skill`)
+  assert.equal(skillResponse.status, 200)
+  const skillPayload = await skillResponse.json()
+  assert.equal(skillPayload.ok, true)
+  assert.equal(skillPayload.skill.id, 'stepframe')
+  assert.equal(skillPayload.skill.filename, 'SKILL.md')
+  assert.equal(skillPayload.skill.baseUrl, base)
+  assert.equal(skillPayload.skill.tokenFile, tokenFile)
+  assert.equal(skillPayload.skill.hasToken, true)
+  assert.match(skillPayload.skill.markdown, /^---\nname: stepframe\n/m)
+  assert.match(skillPayload.skill.markdown, new RegExp(base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  assert.match(skillPayload.skill.markdown, /local\/v1\/manifest/)
+  assert.match(skillPayload.skill.markdown, /STEPFRAME_TOKEN_FILE/)
+  assert.match(skillPayload.skill.markdown, /stepframe_render/)
+  assert.ok(!skillPayload.skill.markdown.includes(token), 'Skill 中不能写入真实 Token')
+  assert.ok(skillPayload.skill.installPrompt.includes(skillPayload.skill.markdown))
+  assert.match(skillPayload.skill.installPrompt, /--- BEGIN SKILL\.md ---/)
+  assert.equal(skillPayload.skill.mcpConfig.mcpServers.stepframe.command, 'node')
+  assert.equal(skillPayload.skill.mcpConfig.mcpServers.stepframe.args[0], path.join(projectRoot, 'server/mcp/stepframe-mcp.mjs'))
+  assert.equal(skillPayload.skill.mcpConfig.mcpServers.stepframe.env.STEPFRAME_BASE_URL, base)
+  assert.equal(skillPayload.skill.mcpConfig.mcpServers.stepframe.env.STEPFRAME_TOKEN_FILE, tokenFile)
+  assert.ok(skillPayload.skill.paths.cliScript.endsWith(path.join('scripts', 'stepframe.mjs')))
+
+  const skillMd = await fetch(`${base}/local/agent-skill/stepframe.md?download=1`)
+  assert.equal(skillMd.status, 200)
+  assert.match(skillMd.headers.get('content-type') || '', /text\/markdown/)
+  assert.match(skillMd.headers.get('content-disposition') || '', /attachment; filename="SKILL\.md"/)
+  assert.equal(await skillMd.text(), skillPayload.skill.markdown)
+
+  const skillPost = await request('/local/agent-skill', { method: 'POST', auth: false, body: {} })
+  assert.equal(skillPost.status, 405)
+  const skillUnknown = await request('/local/agent-skill/not-real.md', { auth: false })
+  assert.equal(skillUnknown.status, 404)
+
   // 10. MCP：initialize → tools/list → 真调一次 guide。
   const mcp = await runMcp([
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1' } } },
@@ -527,15 +576,30 @@ try {
   const mcpSettings = JSON.parse(byId.get(5).result.content[0].text)
   assert.equal(mcpSettings.agentSettings.agentVideoModel, 'HappyWan')
 
+  // Skill 里的 MCP 配置只传 STEPFRAME_TOKEN_FILE，不把 Token 写进配置；客户端也必须能正常调用。
+  const mcpByTokenFile = await runMcp(
+    [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1' } } },
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'stepframe_guide', arguments: {} } },
+    ],
+    { STEPFRAME_TOKEN: '', STEPFRAME_TOKEN_FILE: tokenFile },
+  )
+  const tokenFileGuide = mcpByTokenFile.messages.find((item) => item.id === 2)
+  assert.equal(JSON.parse(tokenFileGuide.result.content[0].text).policy, 'stepframe-film/v1')
+
   console.log('✓ 外部 Agent 网关：鉴权/Origin、manifest、规范拦截（模型覆盖/跳阶段/分辨率/帧率/缺旁白/缺素材/重复镜号/未知模板/未知动效）、应用内素材地址、预演产物、幂等、dryRun、取消语义、CLI 与 MCP 全部通过（不发起付费渲染）')
 } finally {
   await server.close()
   fs.rmSync(dataDir, { recursive: true, force: true })
 }
 
-function runNode(args) {
+function runNode(args, extraEnv = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, args, { cwd: projectRoot, env: { ...process.env, STEPFRAME_TOKEN: token } })
+    const child = spawn(process.execPath, args, {
+      cwd: projectRoot,
+      env: { ...process.env, STEPFRAME_TOKEN: token, ...extraEnv },
+    })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk) => (stdout += chunk))
@@ -544,11 +608,11 @@ function runNode(args) {
   })
 }
 
-function runMcp(messages) {
+function runMcp(messages, extraEnv = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['server/mcp/stepframe-mcp.mjs'], {
       cwd: projectRoot,
-      env: { ...process.env, STEPFRAME_BASE_URL: base, STEPFRAME_TOKEN: token },
+      env: { ...process.env, STEPFRAME_BASE_URL: base, STEPFRAME_TOKEN: token, ...extraEnv },
     })
     const collected = []
     let buffer = ''

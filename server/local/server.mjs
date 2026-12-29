@@ -27,6 +27,7 @@ import {
   resolveStepframeWindowName,
 } from './desktopAccess.mjs'
 import { createGatewayService } from './gateway.mjs'
+import { createAgentSkillService } from './agentSkill.mjs'
 import {
   CREATION_FLOW_STAGE_DEFINITIONS,
   readCreationFlow,
@@ -553,21 +554,14 @@ async function handleAgentRun(req, res, url) {
   const finish = (payload) => {
     if (closed) return
     closed = true
-    clearTimeout(timer)
     send(payload)
     if (!res.writableEnded) res.end()
   }
 
-  const timer = setTimeout(() => {
-    stop('SIGTERM')
-    finish({ type: 'error', message: 'Agent 运行超过 30 分钟，已自动停止。' })
-  }, 30 * 60 * 1000)
-  timer.unref?.()
-
+  // 任务只由用户主动暂停/停止或子进程自行结束来收尾，不再设置自动超时硬停。
   res.on('close', () => {
     if (closed) return
     closed = true
-    clearTimeout(timer)
     stop('SIGTERM')
   })
 
@@ -667,7 +661,7 @@ const pipelineService = createPipelineService({
 /** ima 知识库：只读检索，供写旁白/文案前取证，不参与成片流水线。 */
 const knowledgeService = createKnowledgeService({ dataDir, sendJson })
 /** 网页读取：内置 Agent 分析用户给出的网址（静态抓取 + 无头浏览器渲染）。 */
-const webService = createWebService({ sendJson })
+const webService = createWebService({ sendJson, generatedDir: storageLayout.generated })
 
 /**
  * 外部 Agent 网关：Codex / dsh 等超级 Agent 通过 /local/v1 调用步帧出片。
@@ -681,6 +675,16 @@ const gatewayService = createGatewayService({
   getServerUrl: () => `http://127.0.0.1:${server.address()?.port || process.env.PORT || 41739}`,
   pipelineService,
   knowledgeService,
+})
+
+/** 设置页「Skill 安装」：生成可复制 / 下载的 SKILL.md 与 MCP 配置，让其他 Agent 接入步帧。 */
+const agentSkillService = createAgentSkillService({
+  rootDir,
+  tokenFile: gatewayService.tokenFile,
+  hasToken: !!gatewayService.token,
+  version: appVersion,
+  getBaseUrl: () => currentBaseUrl(),
+  sendJson,
 })
 
 /** 版本更新：检查清单、自动下载并校验安装包、记录更新公告展示状态。 */
@@ -805,6 +809,13 @@ async function handleRequest(req, res) {
   if ((req.url || '') === '/local/agent-settings' || (req.url || '').startsWith('/local/agent-settings?')) {
     void handleAgentSettingsRoute(req, res).catch((error) => {
       sendJson(res, 500, { ok: false, error: { message: String(error?.message || error) } })
+    })
+    return
+  }
+
+  if (routePath === '/local/agent-skill' || routePath.startsWith('/local/agent-skill/')) {
+    void agentSkillService.handle(req, res).catch((error) => {
+      sendJson(res, 500, { ok: false, error: String(error?.message || error) })
     })
     return
   }
@@ -971,9 +982,15 @@ async function handleRequest(req, res) {
         },
         // 外部 Agent 接入：Agent 只需要知道 manifest 与 token 文件位置。
         gateway: {
+          baseUrl: currentBaseUrl(),
           manifest: '/local/v1/manifest',
           tokenFile: gatewayService.tokenFile,
           hasToken: !!gatewayService.token,
+        },
+        agentSkill: {
+          endpoint: '/local/agent-skill',
+          markdown: '/local/agent-skill/stepframe.md',
+          download: '/local/agent-skill/stepframe.md?download=1',
         },
       }),
     )

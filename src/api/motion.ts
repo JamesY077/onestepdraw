@@ -272,12 +272,13 @@ export async function getMotionRenderJob(jobId: string): Promise<MotionRenderJob
  */
 export async function publishMotionTemplateCatalog(): Promise<void> {
   try {
-    const [{ MOTION_TEMPLATES }, { BUILTIN_TEMPLATES }] = await Promise.all([
-      import('@/features/template/motionTemplateCatalog'),
+    const [{ refreshMotionTemplateCatalog }, { BUILTIN_TEMPLATES }] = await Promise.all([
+      import('@/features/template/motionTemplateRuntime'),
       import('@/features/template/builtin'),
     ])
+    const motionTemplates = await refreshMotionTemplateCatalog()
     await request('/local/motion/templates', {
-      motion: MOTION_TEMPLATES,
+      motion: motionTemplates,
       builtin: BUILTIN_TEMPLATES.map((template) => ({
         id: template.id,
         code: template.code,

@@ -105,10 +105,24 @@ const counts = {
 
 const scanNote = scanEnabled ? '已校验本地精选模板、动效模板库与音效库资源' : ''
 
+const motionCatalogPath = path.join(root, 'public', 'motion-template-catalog.json')
+let motionCatalogMeta = { officialHash: '', editableCount: 0, count: 0 }
+try {
+  const motionCatalog = JSON.parse(fs.readFileSync(motionCatalogPath, 'utf8'))
+  motionCatalogMeta = {
+    officialHash: String(motionCatalog.officialHash || ''),
+    editableCount: Number(motionCatalog.editableCount) || 0,
+    count: Number(motionCatalog.count) || 0,
+  }
+} catch {
+  // 旧版本没有运行时目录快照时仍按数量计算。
+}
+
 const contentSeed = JSON.stringify({
   counts,
   sfxVersion: sfxManifest.version || '',
   sfxIds: (sfxManifest.items || []).map((item) => item.id),
+  motionCatalog: motionCatalogMeta,
 })
 const contentHash = crypto.createHash('sha256').update(contentSeed).digest('hex').slice(0, 16)
 
@@ -196,6 +210,7 @@ const manifest = {
       updatedAt: sfxManifest.generatedAt,
     },
   ],
+  motionCatalog: motionCatalogMeta,
   changelog: makeChangelog(),
   scan: {
     scannedAt: now.toISOString(),

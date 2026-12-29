@@ -4,6 +4,7 @@ import App from './App.vue'
 import router from './router'
 import { enforceApiSessionGuard } from './utils/sessionGuard'
 import { publishMotionTemplateCatalog } from './api/motion'
+import { refreshMotionTemplateCatalog } from './features/template/motionTemplateRuntime'
 import { usePipelineStore } from './stores/pipelineStore'
 import { useSettingsStore } from './stores/settingsStore'
 import '@fontsource-variable/inter'
@@ -32,7 +33,7 @@ enforceApiSessionGuard()
 app.mount('#app')
 
 // 首屏空出来后再登记模板目录；本机 CLI Agent 换风格时靠它检索模板库。
-const publishTemplates = () => { void publishMotionTemplateCatalog() }
+const publishTemplates = () => { void refreshMotionTemplateCatalog({ force: true }).then(() => publishMotionTemplateCatalog()) }
 if (typeof window !== 'undefined') {
   if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(publishTemplates, { timeout: 8000 })
   else setTimeout(publishTemplates, 3000)

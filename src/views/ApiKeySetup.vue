@@ -235,7 +235,7 @@ const error = ref('')
 const termsAccepted = ref(false)
 const termsOpen = ref(false)
 const apiKeyInputRef = ref<HTMLInputElement | null>(null)
-const appVersion = String(import.meta.env.VITE_APP_VERSION || '1.2.6').trim()
+const appVersion = String(import.meta.env.VITE_APP_VERSION || '1.2.7').trim()
 
 const reason = computed(() => (typeof route.query.reason === 'string' ? route.query.reason : ''))
 

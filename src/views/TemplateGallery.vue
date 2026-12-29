@@ -96,6 +96,7 @@
       </div>
       <div class="tpl-sync">
         <span class="tpl-sync-auto"><span class="tpl-sync-dot fresh"></span>自动更新</span>
+        <span v-if="libraryNotice" class="tpl-sync-note" :title="libraryNotice">{{ libraryNotice }}</span>
         <button type="button" class="tpl-sync-btn" :disabled="libraryChecking" @click="runLibraryCheck">
           {{ libraryChecking ? '更新中…' : '手动更新' }}
         </button>
@@ -366,7 +367,8 @@ import { useTemplateStore } from '@/stores/templateStore'
 import { useChatModeStore } from '@/stores/chatModeStore'
 import MotionTemplateZone from '@/components/template/MotionTemplateZone.vue'
 import SfxLibraryZone from '@/components/template/SfxLibraryZone.vue'
-import { MOTION_TEMPLATES } from '@/features/template/motionTemplateCatalog'
+import { motionTemplates, refreshMotionTemplateCatalog } from '@/features/template/motionTemplateRuntime'
+import { publishMotionTemplateCatalog } from '@/api/motion'
 import { SFX_TEMPLATES } from '@/features/template/sfxLibrary'
 import { checkTemplateLibrary } from '@/api/templateLibrary'
 import { confirmDialog } from '@/features/ui/dialog'
@@ -481,20 +483,35 @@ function goLogin() {
   openLoginPage('locked', route.fullPath)
 }
 
-const motionCount = MOTION_TEMPLATES.length
+const motionCount = computed(() => motionTemplates.value.length)
 const sfxCount = SFX_TEMPLATES.length
 
 /* ------------------------------ 模板库定期更新 ------------------------------ */
 
 const libraryChecking = ref(false)
+const libraryNotice = ref('')
+
+async function refreshLibraryCatalog(force = false) {
+  const templates = await refreshMotionTemplateCatalog({ force })
+  await publishMotionTemplateCatalog()
+  return templates
+}
 
 async function runLibraryCheck() {
   if (libraryChecking.value) return
   libraryChecking.value = true
+  libraryNotice.value = '正在检查官网最新模板…'
   try {
-    await checkTemplateLibrary(true)
-  } catch {
-    // 更新失败时保持界面安静，自动更新会在下一周期重试。
+    const result = await checkTemplateLibrary(true)
+    const templates = await refreshLibraryCatalog(true)
+    const editable = templates.filter((item) => item.editable).length
+    const summary = result?.state?.lastResult?.summary || ''
+    const officialError = result?.state?.lastResult?.official?.error
+    libraryNotice.value = officialError
+      ? `官网检查失败：${officialError}`
+      : `${summary || `模板库已是最新`} · 可编辑 ${editable} 条`
+  } catch (error) {
+    libraryNotice.value = `更新失败：${String((error as Error)?.message || error)}`
   } finally {
     libraryChecking.value = false
   }
@@ -664,6 +681,7 @@ function handleKeydown(event: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown)
+  void refreshLibraryCatalog()
   const tab = String(route.query.tab || '')
   // Skill 专区已搬到 /skill；旧链接与收藏直接跳过去。
   if (tab === 'skill') {
@@ -965,6 +983,13 @@ watch(
 .tpl-sync-dot.fresh {
   background: #3b8a72;
   opacity: 1;
+}
+
+.tpl-sync-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tpl-sync-btn {

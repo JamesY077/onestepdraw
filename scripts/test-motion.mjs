@@ -141,15 +141,18 @@ try {
     '黑五营销精选应已并入模板库',
   )
   const editable = MOTION_TEMPLATES.filter((item) => item.editable)
-  assert.ok(editable.length >= 4, '可编辑工程模板不应为空')
-  assert.ok(editable.every((item) => item.files.length > 0))
-  assert.ok(editable.every((item) => item.files.some((file) => file.path === 'index.html')))
-  assert.ok(editable.every((item) => item.files.every((file) => file.url)))
-  assert.equal(
-    MOTION_TEMPLATES.find((item) => item.id === 'motion-dac924da-010f-4445-baf3-a39cb033e48f')?.editable,
-    false,
-    '缺少 motion.js 下载地址的上游草稿必须按参考复刻处理',
+  assert.ok(editable.length >= 280, `可编辑工程模板数量异常：${editable.length}`)
+  assert.ok(editable.every((item) => item.projectZipUrl || item.files.length > 0), '可编辑模板必须带工程 ZIP 或文件清单')
+  assert.ok(editable.filter((item) => item.projectZipUrl).length >= 280, '官网可编辑工程应带 ZIP 下载地址')
+  assert.ok(
+    editable.filter((item) => item.files.length > 0).every((item) =>
+      item.files.some((file) => file.path === 'index.html') && item.files.every((file) => file.url),
+    ),
+    '旧版逐文件清单必须包含 index.html 且每个文件有下载地址',
   )
+  const draftTemplate = MOTION_TEMPLATES.find((item) => item.id === 'motion-dac924da-010f-4445-baf3-a39cb033e48f')
+  assert.equal(draftTemplate?.editable, true, '官网标记为 editable_project 且提供工程 ZIP 的模板应可编辑')
+  assert.ok(draftTemplate?.projectZipUrl)
 
   // 2. 标签拆分与复刻交接提示词。
   const sample = MOTION_TEMPLATES.find((item) => item.motionDoc) || MOTION_TEMPLATES[0]
@@ -499,10 +502,11 @@ try {
   const cloneLatest = await request(service, `/local/motion/render/latest?id=${cloned.id}&end=4`)
   assert.equal(cloneLatest.payload.url, '', '新克隆工程不能复用原工程的渲染产物')
 
-  const incompleteTemplate = MOTION_TEMPLATES.find((item) => item.id === 'motion-dac924da-010f-4445-baf3-a39cb033e48f')
+  const referenceTemplate = MOTION_TEMPLATES.find((item) => !item.editable)
+  assert.ok(referenceTemplate, '官网参考视频模板必须保留为参考型条目')
   const referenceDraft = await request(service, '/local/motion/create', {
     name: '参考复刻',
-    template: { ...incompleteTemplate, motionDoc: '', motionGuide: '' },
+    template: { ...referenceTemplate, editable: false, motionDoc: '', motionGuide: '' },
   })
   const referenceIndex = await request(service, '/local/motion/read', { id: referenceDraft.payload.project.id, path: 'index.html' })
   assert.ok(referenceIndex.payload.content.includes('window.__timelines'), '参考型模板必须从完整空白工程开始')
@@ -553,10 +557,58 @@ try {
   const untouched = localizeRemoteScripts('<script src="assets/gsap.min.js"></script>', { resolveAsset: () => '' })
   assert.equal(untouched.source, '<script src="assets/gsap.min.js"></script>', '本地脚本不应被改动')
 
+  const storedZip = (files) => {
+    const local = []
+    const central = []
+    let offset = 0
+    for (const [name, content] of Object.entries(files)) {
+      const nameBytes = Buffer.from(name, 'utf8')
+      const data = Buffer.from(content)
+      const header = Buffer.alloc(30)
+      header.writeUInt32LE(0x04034b50, 0)
+      header.writeUInt16LE(20, 4)
+      header.writeUInt16LE(0, 6)
+      header.writeUInt32LE(0, 14)
+      header.writeUInt32LE(data.length, 18)
+      header.writeUInt32LE(data.length, 22)
+      header.writeUInt16LE(nameBytes.length, 26)
+      header.writeUInt16LE(0, 28)
+      local.push(header, nameBytes, data)
+      const directory = Buffer.alloc(46)
+      directory.writeUInt32LE(0x02014b50, 0)
+      directory.writeUInt16LE(20, 4)
+      directory.writeUInt16LE(20, 6)
+      directory.writeUInt16LE(0, 8)
+      directory.writeUInt32LE(0, 16)
+      directory.writeUInt32LE(data.length, 20)
+      directory.writeUInt32LE(data.length, 24)
+      directory.writeUInt16LE(nameBytes.length, 28)
+      directory.writeUInt32LE(offset, 42)
+      central.push(directory, nameBytes)
+      offset += header.length + nameBytes.length + data.length
+    }
+    const centralBytes = Buffer.concat(central)
+    const end = Buffer.alloc(22)
+    end.writeUInt32LE(0x06054b50, 0)
+    end.writeUInt16LE(Object.keys(files).length, 8)
+    end.writeUInt16LE(Object.keys(files).length, 10)
+    end.writeUInt32LE(centralBytes.length, 12)
+    end.writeUInt32LE(offset, 16)
+    return Buffer.concat([...local, centralBytes, end])
+  }
+  const zipTemplateHtml = [
+    '<!doctype html><html><head><meta charset="utf-8"></head><body>',
+    '<main id="root" data-composition-id="zip-template" data-start="0" data-duration="3" data-width="800" data-height="600">',
+    '<section><h1>ZIP 模板</h1></section></main></body></html>',
+  ].join('')
   const originalTemplateFetch = globalThis.fetch
   const templateFiles = {
     'https://r.open-design.ai/files/portrait-index': portraitTemplateHtml,
     'https://r.open-design.ai/files/portrait-style': 'html,body{margin:0;background:#111}',
+    'https://r.open-design.ai/files/project.zip': storedZip({
+      'project-root/index.html': zipTemplateHtml,
+      'project-root/assets/extra.txt': 'zip asset',
+    }),
   }
   globalThis.fetch = async (url) => {
     const body = templateFiles[String(url)]
@@ -594,6 +646,26 @@ try {
       content: templateIndex,
     })
     assert.equal(templateWrite.status, 200, '官方模板源码写回不能被轨道校验误拦')
+
+    // 官网可编辑工程整包 ZIP：解压时剥掉公共顶层目录，并保留真实画幅。
+    const zipProject = await request(service, '/local/motion/create', {
+      name: 'ZIP 工程模板',
+      width: 1280,
+      height: 720,
+      shotId: 'S01',
+      template: {
+        id: 'motion-zip-fake', editable: true, width: 1280, height: 720,
+        projectZipUrl: 'https://r.open-design.ai/files/project.zip',
+      },
+    })
+    assert.equal(zipProject.status, 200)
+    assert.equal(zipProject.payload.project.sourceReady, true, 'ZIP 模板解压后应直接可用')
+    assert.equal(zipProject.payload.project.width, 800, 'ZIP 模板应读取根合成真实画幅')
+    assert.equal(zipProject.payload.project.height, 600)
+    const zipDir = path.join(dataDir, 'motion-projects', zipProject.payload.project.id)
+    assert.ok(fs.readFileSync(path.join(zipDir, 'index.html'), 'utf8').includes('ZIP 模板'))
+    assert.equal(fs.readFileSync(path.join(zipDir, 'assets', 'extra.txt'), 'utf8'), 'zip asset')
+    assert.ok(!fs.existsSync(path.join(zipDir, 'project-root')), '公共顶层目录应被剥离')
   } finally {
     globalThis.fetch = originalTemplateFetch
   }

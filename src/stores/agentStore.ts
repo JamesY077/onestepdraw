@@ -3419,6 +3419,12 @@ ${text}`
       const title = value.title ? `《${String(value.title).slice(0, 28)}》` : ''
       return `已读取${title} ${Number(value.total) || 0} 字${value.truncated ? '（已截断）' : ''}`
     }
+    if (call.name === 'inspect_reference_video') {
+      const duration = Number(value.duration) || 0
+      const size = value.width && value.height ? `${value.width}×${value.height}` : ''
+      const frames = Number(value.frameCount) || (Array.isArray(value.frames) ? value.frames.length : 0)
+      return `已分析参考视频${duration ? ` ${duration.toFixed(1)} 秒` : ''}${size ? ` · ${size}` : ''} · ${frames} 张关键帧`
+    }
     if (call.name === 'read_project') return value.project ? '最新项目状态已回注' : '当前对话未关联项目'
     if (call.name === 'edit_timeline') return `已应用 ${Number(value.applied) || 0} 项，跳过 ${Number(value.skipped) || 0} 项`
     if (call.name === 'prepare_storyboard' || call.name === 'generate_storyboard') {
@@ -3701,19 +3707,24 @@ ${text}`
       return { ...data, source }
     }
 
-    if (call.name === 'web_fetch' || call.name === 'browser_open') {
+    if (call.name === 'web_fetch' || call.name === 'browser_open' || call.name === 'inspect_reference_video') {
       const isBrowser = call.name === 'browser_open'
+      const isVideo = call.name === 'inspect_reference_video'
       const url = String(call.args.url || '').trim()
       if (!url) throw new Error(`${call.name} 需要 url。`)
       const body: Record<string, unknown> = {
         url,
-        ...(call.args.maxChars ? { maxChars: Number(call.args.maxChars) } : {}),
+        ...(!isVideo && call.args.maxChars ? { maxChars: Number(call.args.maxChars) } : {}),
       }
       if (isBrowser) {
         if (call.args.waitMs !== undefined) body.waitMs = Number(call.args.waitMs)
         if (call.args.selector) body.selector = String(call.args.selector).slice(0, 300)
       }
-      const response = await fetch(`/local/web/${isBrowser ? 'browser' : 'fetch'}`, {
+      if (isVideo) {
+        if (call.args.frames !== undefined) body.frames = Number(call.args.frames)
+        body.includeImages = true
+      }
+      const response = await fetch(`/local/web/${isVideo ? 'video' : isBrowser ? 'browser' : 'fetch'}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -3721,10 +3732,41 @@ ${text}`
       const data = await response.json().catch(() => ({}))
       if (!response.ok || data?.ok === false) {
         const detail = data?.error || {}
+        const extra = detail.excerpt ? ` 页面摘录：${String(detail.excerpt).slice(0, 400)}` : ''
         throw new Error(
-          [detail.message, detail.fix].filter(Boolean).join(' ') ||
-            `${isBrowser ? '浏览器读取' : '网页抓取'}失败（HTTP ${response.status}）。`,
+          `${[detail.message, detail.fix].filter(Boolean).join(' ') || `${isVideo ? '参考视频分析' : isBrowser ? '浏览器读取' : '网页抓取'}失败（HTTP ${response.status}）。`}${extra}`,
         )
+      }
+      if (isVideo && Array.isArray(data.images) && data.images.length) {
+        const model = useModelStore()
+        if (model.selectedModel.kind !== 'vision') {
+          const visionModel = model.models.find((item) => item.kind === 'vision')
+          const images = data.images.slice(0, 6)
+          let described = ''
+          if (visionModel) {
+            try {
+              described = await analyzeImages(images, visionModel.id)
+            } catch {
+              described = ''
+            }
+          }
+          const frames = Array.isArray(data.frames)
+            ? data.frames.map((frame: any) => ({
+                index: frame.index,
+                timeSec: frame.timeSec,
+                color: frame.color,
+                ...(frame.url ? { url: frame.url } : {}),
+              }))
+            : []
+          const { images: _images, ...rest } = data
+          return {
+            ...rest,
+            frames,
+            ...(described
+              ? { visualAnalysis: `[视觉分析 · ${visionModel?.id}]\n${described}` }
+              : { visualNote: '当前模型不能直接查看关键帧，可切换到多模态模型，或先用页面/元数据信息分析。' }),
+          }
+        }
       }
       return data
     }

@@ -5,7 +5,7 @@
         <span class="om-kicker">动效模板库 · 动效引擎</span>
         <strong>贴个视频链接，做同款</strong>
         <p>
-          从 动效模板库的 {{ MOTION_TEMPLATES.length }} 个动效模板直接复刻：保留镜头顺序、节奏与动效语言，
+          从 动效模板库的 {{ motionTemplates.length }} 个动效模板直接复刻：保留镜头顺序、节奏与动效语言，
           换成你的品牌和文案。产物是可编辑工程，不是一次性视频。
         </p>
         <div class="om-intro-links">
@@ -197,9 +197,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { MOTION_TEMPLATES } from '@/features/template/motionTemplateCatalog'
+import { motionTemplates, refreshMotionTemplateCatalog } from '@/features/template/motionTemplateRuntime'
 import {
   buildMotionTemplateHandoff,
   buildReferenceRemakePrompt,
@@ -244,11 +244,11 @@ const doc = ref('')
 const docLoading = ref(false)
 const docError = ref('')
 
-const editableCount = computed(() => MOTION_TEMPLATES.filter((item) => item.editable).length)
+const editableCount = computed(() => motionTemplates.value.filter((item) => item.editable).length)
 
 const tagOptions = computed(() => {
   const counts = new Map<string, number>()
-  for (const template of MOTION_TEMPLATES) {
+  for (const template of motionTemplates.value) {
     for (const value of motionTemplateTags(template)) counts.set(value, (counts.get(value) || 0) + 1)
   }
   return [...counts.entries()]
@@ -259,7 +259,7 @@ const tagOptions = computed(() => {
 
 const filtered = computed(() => {
   const keyword = query.value.trim().toLowerCase()
-  const list = MOTION_TEMPLATES.filter((template) => {
+  const list = motionTemplates.value.filter((template) => {
     if (editableOnly.value && !template.editable) return false
     if (tag.value && !motionTemplateTags(template).includes(tag.value)) return false
     if (!keyword) return true
@@ -300,6 +300,10 @@ function closeDetail() {
   detail.value = null
   doc.value = ''
 }
+
+onMounted(() => {
+  void refreshMotionTemplateCatalog()
+})
 
 function returnToComposer() {
   const target = sanitizeReturnPath(route.query.from) || peekTemplatesReturn() || '/chat'

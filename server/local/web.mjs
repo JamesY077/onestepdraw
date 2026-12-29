@@ -9,12 +9,14 @@
  * 避免把本地服务变成访问内网的代理。测试可用 STEPFRAME_WEB_ALLOW_PRIVATE=1
  * 放开本地 mock 地址。
  */
+import crypto from 'node:crypto'
+import { spawnSync } from 'node:child_process'
 import dns from 'node:dns/promises'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { bundledBrowserPath } from './motion.mjs'
+import { bundledBrowserPath, bundledToolPath, motionRenderEnvironment } from './motion.mjs'
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 const REQUEST_TIMEOUT_MS = 20000
@@ -26,6 +28,11 @@ const MIN_MAX_CHARS = 200
 const BROWSER_NAV_TIMEOUT_MS = 25000
 const BROWSER_MAX_WAIT_MS = 8000
 const MAX_LINKS = 60
+const VIDEO_MAX_BYTES = 160 * 1024 * 1024
+const VIDEO_DOWNLOAD_TIMEOUT_MS = 120_000
+const VIDEO_DEFAULT_FRAMES = 6
+const VIDEO_MAX_FRAMES = 12
+const VIDEO_FRAME_MAX_SIDE = 960
 const USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
@@ -463,6 +470,348 @@ export async function fetchPage(rawUrl, { maxChars } = {}) {
   }
 }
 
+
+/** 从页面 HTML 里找可直接下载的视频地址（og:video / video / source / JSON-LD）。 */
+export function extractVideoCandidates(html, baseUrl = '') {
+  const source = String(html || '')
+  const found = []
+  const add = (raw) => {
+    const value = decodeHtmlEntities(String(raw || '').trim())
+    if (!value || /^(data|blob|javascript):/i.test(value)) return
+    let resolved
+    try {
+      resolved = new URL(value, baseUrl)
+    } catch {
+      return
+    }
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return
+    resolved.hash = ''
+    if (!found.includes(resolved.href)) found.push(resolved.href)
+  }
+  const metaRegex = /<meta\b[^>]*>/gi
+  let metaMatch
+  while ((metaMatch = metaRegex.exec(source))) {
+    const attrs = parseAttributes(metaMatch[0])
+    const key = String(attrs.property || attrs.name || '').toLowerCase()
+    if (['og:video', 'og:video:url', 'og:video:secure_url', 'twitter:player:stream'].includes(key)) {
+      add(attrs.content)
+    }
+  }
+  const tagRegex = /<(video|source)\b([^>]*)>/gi
+  let tagMatch
+  while ((tagMatch = tagRegex.exec(source))) {
+    const attrs = parseAttributes(tagMatch[2] || '')
+    add(attrs.src)
+    add(attrs['data-src'])
+  }
+  const jsonRegex = /"contentUrl"\s*:\s*"((?:[^"\\]|\\.)+)"/gi
+  let jsonMatch
+  while ((jsonMatch = jsonRegex.exec(source))) {
+    try { add(JSON.parse(`"${jsonMatch[1]}"`)) } catch { /* 忽略坏转义 */ }
+  }
+  return found
+}
+
+function ffprobeBinary() {
+  const env = motionRenderEnvironment()
+  if (env?.HYPERFRAMES_FFPROBE_PATH) return env.HYPERFRAMES_FFPROBE_PATH
+  const bundled = bundledToolPath('ffprobe')
+  if (bundled) return bundled
+  return ['/opt/homebrew/bin/ffprobe', '/usr/local/bin/ffprobe'].find((file) => fs.existsSync(file)) || 'ffprobe'
+}
+
+function ffmpegBinary() {
+  const env = motionRenderEnvironment()
+  if (env?.HYPERFRAMES_FFMPEG_PATH) return env.HYPERFRAMES_FFMPEG_PATH
+  const bundled = bundledToolPath('ffmpeg')
+  if (bundled) return bundled
+  return ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'].find((file) => fs.existsSync(file)) || 'ffmpeg'
+}
+
+function probeVideoSync(file) {
+  const result = spawnSync(
+    ffprobeBinary(),
+    ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file],
+    { encoding: 'utf8', timeout: 30_000, maxBuffer: 8 * 1024 * 1024 },
+  )
+  if (result.error) throw new WebError('E_VIDEO_RUNTIME', `无法执行 ffprobe：${result.error.message}`, '确认本机 ffmpeg 运行时完整后重试。')
+  let data
+  try { data = JSON.parse(result.stdout || '{}') } catch { data = {} }
+  const video = (data.streams || []).find((stream) => stream.codec_type === 'video')
+  if (!video) throw new WebError('E_VIDEO_UNSUPPORTED', '下载的文件没有视频画面，无法作为参考视频分析。', '请改传 mp4 / webm / mov 等视频链接。')
+  const duration = Number(data.format?.duration) || Number(video.duration) || 0
+  const [num, den] = String(video.avg_frame_rate || video.r_frame_rate || '').split('/')
+  const fps = Number(num) / (Number(den) || 1)
+  return {
+    width: Number(video.width) || 0,
+    height: Number(video.height) || 0,
+    codec: String(video.codec_name || ''),
+    duration: Math.round(duration * 1000) / 1000,
+    fps: Number.isFinite(fps) ? Math.round(fps * 100) / 100 : 0,
+    hasAudio: (data.streams || []).some((stream) => stream.codec_type === 'audio'),
+  }
+}
+
+function extractVideoFrame(file, timeSec) {
+  const result = spawnSync(
+    ffmpegBinary(),
+    [
+      '-v', 'error',
+      '-ss', String(Math.max(0, timeSec)),
+      '-i', file,
+      '-frames:v', '1',
+      '-vf', `scale='min(${VIDEO_FRAME_MAX_SIDE},iw)':-2`,
+      '-q:v', '4',
+      '-f', 'image2pipe',
+      '-vcodec', 'mjpeg',
+      'pipe:1',
+    ],
+    { maxBuffer: 6 * 1024 * 1024, timeout: 25_000 },
+  )
+  if (result.status !== 0 || !result.stdout?.length) return null
+  return Buffer.from(result.stdout)
+}
+
+function sampleVideoColor(file, timeSec) {
+  const result = spawnSync(
+    ffmpegBinary(),
+    [
+      '-v', 'error',
+      '-ss', String(Math.max(0, timeSec)),
+      '-i', file,
+      '-frames:v', '1',
+      '-vf', 'scale=1:1:flags=area',
+      '-f', 'rawvideo',
+      '-pix_fmt', 'rgb24',
+      '-',
+    ],
+    { maxBuffer: 1024, timeout: 15_000 },
+  )
+  if (result.status !== 0 || result.stdout?.length < 3) return ''
+  const rgb = result.stdout
+  return `#${[rgb[0], rgb[1], rgb[2]].map((value) => value.toString(16).padStart(2, '0')).join('')}`
+}
+
+async function readBufferLimited(response, limit, label = '内容') {
+  if (!response.body) return Buffer.from(await response.arrayBuffer())
+  const reader = response.body.getReader()
+  const chunks = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > limit) {
+        await reader.cancel().catch(() => {})
+        throw new WebError(
+          'E_WEB_TOO_LARGE',
+          `${label}超过 ${Math.round(limit / 1024 / 1024)}MB 上限。`,
+          '换一个更短/更小的参考视频，或截取关键片段后再粘贴链接。',
+        )
+      }
+      chunks.push(Buffer.from(value))
+    }
+  } finally {
+    reader.releaseLock?.()
+  }
+  return Buffer.concat(chunks)
+}
+
+async function fetchFollow(rawUrl, { accept, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+  let current = validateUrl(rawUrl)
+  const signal = AbortSignal.timeout(timeoutMs)
+  let response = null
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    await ensurePublicHost(current)
+    try {
+      response = await fetch(current, {
+        method: 'GET',
+        redirect: 'manual',
+        signal,
+        headers: {
+          'User-Agent': USER_AGENT,
+          Accept: accept || '*/*',
+          'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        },
+      })
+    } catch (error) {
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        throw new WebError('E_WEB_TIMEOUT', `请求超时（${Math.round(timeoutMs / 1000)} 秒）。`, '稍后重试，或换一个更轻量的链接。')
+      }
+      throw new WebError('E_WEB_NETWORK', `连接失败：${error?.message || error}`, '检查网络连接与网址后重试。')
+    }
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location')
+      if (!location) break
+      if (hop === MAX_REDIRECTS) {
+        throw new WebError('E_WEB_REDIRECT', '链接重定向次数过多。', '请直接传入最终页面或视频地址。')
+      }
+      current = validateUrl(new URL(location, current).href)
+      response.body?.cancel?.().catch(() => {})
+      continue
+    }
+    break
+  }
+  if (!response) throw new WebError('E_WEB_NETWORK', '链接没有响应。', '检查网址与网络连接后重试。')
+  if (response.status >= 400) {
+    throw new WebError(
+      'E_WEB_HTTP',
+      `链接返回 HTTP ${response.status}。`,
+      response.status === 403 || response.status === 401
+        ? '该资源可能需要登录或拒绝自动访问；可换公开可下载的视频链接，或改用浏览器工具查看页面信息。'
+        : '确认网址是否正确；404 可检查链接是否过期，5xx 可稍后重试。',
+    )
+  }
+  return { response, finalUrl: current.href }
+}
+
+/**
+ * 参考视频链接分析：直接视频地址，或含 og:video / <video> 的公开页面。
+ * 下载到临时文件后用 ffprobe 读时长/画幅，再用 ffmpeg 抽帧并输出可查看的图片。
+ * includeImages=true 时额外返回 frames[].dataUrl 与 images（data URL），供内置多模态模型直接看图。
+ */
+export async function inspectVideo(rawUrl, {
+  frames,
+  includeImages = false,
+  generatedDir = '',
+} = {}) {
+  const originalUrl = String(rawUrl || '').trim()
+  let { response, finalUrl } = await fetchFollow(originalUrl, {
+    accept: 'video/*,text/html,application/xhtml+xml,*/*;q=0.8',
+    timeoutMs: REQUEST_TIMEOUT_MS,
+  })
+  let contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+  let pageTitle = ''
+  let pageDescription = ''
+
+  const isHtml = contentType === 'text/html' || contentType === 'application/xhtml+xml'
+  const isText = contentType.startsWith('text/') || ['application/json', 'application/xml'].includes(contentType)
+  if (isHtml || isText) {
+    const buffer = await readBufferLimited(response, MAX_RESPONSE_BYTES, '页面内容')
+    const html = decodeBody(buffer, contentType)
+    const page = isHtml
+      ? extractReadablePage(html, finalUrl)
+      : { title: '', description: '', text: collapseText(html) }
+    const candidates = isHtml ? extractVideoCandidates(html, finalUrl) : []
+    if (!candidates.length) {
+      throw new WebError(
+        'E_WEB_NO_VIDEO',
+        '这个页面里没有可直接下载的视频地址（可能需要登录、动态加载或平台保护）。',
+        '可改用 web_fetch / browser_open 读取页面信息与标题；若能拿到直接视频地址（mp4/webm/mov 或页面里的 og:video 链接），再粘贴视频链接分析。',
+        {
+          pageUrl: finalUrl,
+          title: page.title,
+          description: page.description,
+          excerpt: clipText(page.text, 1200).text,
+        },
+      )
+    }
+    pageTitle = page.title || ''
+    pageDescription = page.description || ''
+    const next = await fetchFollow(candidates[0], {
+      accept: 'video/*,*/*;q=0.8',
+      timeoutMs: REQUEST_TIMEOUT_MS,
+    })
+    response = next.response
+    finalUrl = next.finalUrl
+    contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+    if (contentType.startsWith('text/')) {
+      throw new WebError(
+        'E_WEB_NO_VIDEO',
+        '页面里的视频地址返回的不是视频文件。',
+        '该平台视频可能需要登录或分片加载；请换公开可直接播放的 mp4/webm 视频链接。',
+      )
+    }
+  }
+
+  const looksLikeVideo = contentType.startsWith('video/') ||
+    ['application/octet-stream', 'binary/octet-stream', 'application/mp4'].includes(contentType) ||
+    /\.(?:mp4|webm|mov|m4v|mkv)(?:$|\?)/i.test(new URL(finalUrl).pathname)
+  if (contentType && !looksLikeVideo) {
+    throw new WebError(
+      'E_VIDEO_UNSUPPORTED',
+      `链接返回的不是可分析的视频或网页：${contentType}`,
+      '请粘贴直接视频地址（mp4/webm/mov）或包含视频的公开页面链接。',
+    )
+  }
+
+  const declared = Number(response.headers.get('content-length') || 0)
+  if (declared > VIDEO_MAX_BYTES) {
+    throw new WebError(
+      'E_WEB_TOO_LARGE',
+      `参考视频超过 ${Math.round(VIDEO_MAX_BYTES / 1024 / 1024)}MB 上限。`,
+      '截取关键片段或换更小的视频链接后再试。',
+    )
+  }
+  const buffer = await readBufferLimited(response, VIDEO_MAX_BYTES, '参考视频')
+  if (!buffer.length) {
+    throw new WebError('E_VIDEO_EMPTY', '视频文件为空。', '确认链接可公开访问且不是占位页。')
+  }
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stepframe-video-'))
+  const ext = /\.(webm|mov|m4v|mkv)\b/i.exec(new URL(finalUrl).pathname)?.[0]?.toLowerCase() || '.mp4'
+  const file = path.join(tempDir, `source${ext}`)
+  try {
+    fs.writeFileSync(file, buffer)
+    const meta = probeVideoSync(file)
+    const requested = Math.max(1, Math.min(VIDEO_MAX_FRAMES, Number(frames) || VIDEO_DEFAULT_FRAMES))
+    const count = meta.duration > 0 ? requested : 1
+    const times = count <= 1
+      ? [0]
+      : Array.from({ length: count }, (_, index) => {
+          const ratio = index === 0 ? 0.02 : (index / (count - 1)) * 0.96
+          return Math.round(Math.max(0, Math.min(Math.max(0, meta.duration - 0.05), meta.duration * ratio)) * 100) / 100
+        })
+    const hash = crypto.createHash('sha256').update(finalUrl).digest('hex').slice(0, 24)
+    const outDir = generatedDir ? path.join(generatedDir, 'reference-videos', hash) : ''
+    if (outDir) fs.mkdirSync(outDir, { recursive: true })
+    const outFrames = []
+    const images = []
+    for (let index = 0; index < times.length; index += 1) {
+      const timeSec = times[index]
+      const jpeg = extractVideoFrame(file, timeSec)
+      if (!jpeg?.length) continue
+      let url = ''
+      let filePath = ''
+      if (outDir) {
+        filePath = path.join(outDir, `frame-${String(index + 1).padStart(2, '0')}.jpg`)
+        fs.writeFileSync(filePath, jpeg)
+        url = `/generated/reference-videos/${hash}/frame-${String(index + 1).padStart(2, '0')}.jpg`
+      }
+      const dataUrl = `data:image/jpeg;base64,${jpeg.toString('base64')}`
+      if (includeImages) images.push(dataUrl)
+      outFrames.push({
+        index: index + 1,
+        timeSec,
+        color: sampleVideoColor(file, timeSec),
+        ...(url ? { url, path: filePath } : {}),
+        ...(includeImages ? { dataUrl } : {}),
+      })
+    }
+    if (!outFrames.length) {
+      throw new WebError('E_VIDEO_RUNTIME', '视频画面帧提取失败。', '确认本机 ffmpeg 运行时完整，或换一个常见编码的 mp4/webm 链接。')
+    }
+    return {
+      ok: true,
+      source: 'reference_video',
+      url: originalUrl,
+      finalUrl,
+      contentType: contentType || 'video/mp4',
+      bytes: buffer.length,
+      ...meta,
+      frameCount: outFrames.length,
+      frames: outFrames,
+      ...(images.length ? { images } : {}),
+      ...(pageTitle ? { title: pageTitle } : {}),
+      ...(pageDescription ? { description: pageDescription } : {}),
+      analyzedAt: new Date().toISOString(),
+    }
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true })
+  }
+}
+
 async function loadPuppeteer() {
   try {
     return await import('puppeteer-core')
@@ -636,7 +985,7 @@ export async function browserOpen(rawUrl, { waitMs, selector, maxChars } = {}) {
   }
 }
 
-export function createWebService({ sendJson }) {
+export function createWebService({ sendJson, generatedDir = '' } = {}) {
   function readBody(req) {
     return new Promise((resolve, reject) => {
       let size = 0
@@ -691,8 +1040,8 @@ export function createWebService({ sendJson }) {
     if (error.code === 'E_WEB_URL' || error.code === 'E_JSON') return 400
     if (error.code === 'E_WEB_BLOCKED') return 403
     if (error.code === 'E_BODY_TOO_LARGE' || error.code === 'E_WEB_TOO_LARGE') return 413
-    if (['E_WEB_UNSUPPORTED', 'E_WEB_DNS'].includes(error.code)) return 422
-    if (error.code === 'E_WEB_TIMEOUT') return 504
+    if (['E_WEB_UNSUPPORTED', 'E_WEB_DNS', 'E_WEB_NO_VIDEO', 'E_VIDEO_UNSUPPORTED', 'E_VIDEO_EMPTY'].includes(error.code)) return 422
+    if (['E_WEB_TIMEOUT', 'E_VIDEO_RUNTIME'].includes(error.code)) return error.code === 'E_VIDEO_RUNTIME' ? 503 : 504
     if (error.code === 'E_BROWSER_UNAVAILABLE') return 503
     return 502
   }
@@ -708,6 +1057,7 @@ export function createWebService({ sendJson }) {
         sendJson(res, 200, {
           ok: true,
           browserAvailable: Boolean(bundledBrowserPath()),
+          ffmpegAvailable: Boolean(bundledToolPath('ffmpeg')) || fs.existsSync('/opt/homebrew/bin/ffmpeg') || fs.existsSync('/usr/local/bin/ffmpeg'),
           allowPrivate: allowPrivateNetwork(),
         })
         return
@@ -726,14 +1076,23 @@ export function createWebService({ sendJson }) {
         }))
         return
       }
+      if (pathname === '/local/web/video' && req.method === 'POST') {
+        const body = await readBody(req)
+        sendJson(res, 200, await inspectVideo(body.url, {
+          frames: body.frames,
+          includeImages: body.includeImages === true,
+          generatedDir,
+        }))
+        return
+      }
       sendJson(res, 404, {
         ok: false,
-        error: { code: 'E_NOT_FOUND', message: '未知的网页读取接口。', fix: '可用：status / fetch / browser。' },
+        error: { code: 'E_NOT_FOUND', message: '未知的网页读取接口。', fix: '可用：status / fetch / browser / video。' },
       })
     } catch (error) {
       fail(res, statusFor(error), error)
     }
   }
 
-  return { handle, fetchPage, browserOpen }
+  return { handle, fetchPage, browserOpen, inspectVideo }
 }

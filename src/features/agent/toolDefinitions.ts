@@ -93,6 +93,24 @@ const BROWSER_OPEN_TOOL: AgentToolDefinition = {
   },
 }
 
+const INSPECT_REFERENCE_VIDEO_TOOL: AgentToolDefinition = {
+  type: 'function',
+  function: {
+    name: 'inspect_reference_video',
+    description:
+      '下载并分析参考视频链接或包含视频的公开页面（只读、不花钱）：读取时长、分辨率、帧率与音轨信息，并按时间顺序抽取关键帧图片供你真正查看。用户粘贴视频链接要做同款/复刻/参考分析，或页面里有参考视频时，先调用本工具再开始写 motion.md 与搭建工程；直接视频地址（mp4/webm/mov）和含 og:video / <video> 的公开页面都支持。页面没有可直接下载的视频时，按返回提示改用 web_fetch / browser_open 读取页面信息。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['url'],
+      properties: {
+        url: { type: 'string', description: '完整 http/https 视频链接，或包含参考视频的公开页面地址。' },
+        frames: { type: 'number', minimum: 2, maximum: 12, description: '抽取多少张关键帧，默认 6；长视频可提高到 8-12 看更多镜头。' },
+      },
+    },
+  },
+}
+
 const UPDATE_PLAN_TOOL: AgentToolDefinition = {
   type: 'function',
   function: {
@@ -130,6 +148,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
   KNOWLEDGE_READ_TOOL,
   WEB_FETCH_TOOL,
   BROWSER_OPEN_TOOL,
+  INSPECT_REFERENCE_VIDEO_TOOL,
   UPDATE_PLAN_TOOL,
   {
     type: 'function',
@@ -744,6 +763,8 @@ export function presentAgentToolCall(call: AgentToolCall): { title: string; deta
       return { title: '抓取网页内容', detail: short(call.args.url) }
     case 'browser_open':
       return { title: '用浏览器打开网页', detail: short(call.args.url) }
+    case 'inspect_reference_video':
+      return { title: '分析参考视频关键帧', detail: short(call.args.url) }
     case 'read_project':
       return { title: '读取剪辑项目', detail: '获取最新轨道与片段状态' }
     case 'edit_timeline': {

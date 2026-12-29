@@ -1,7 +1,7 @@
 {
   "name": "stepframe",
   "private": true,
-  "version": "1.2.6",
+  "version": "1.2.7",
   "type": "module",
   "description": "Stepframe（步帧）— 本地化 AI 创作助手",
   "main": "electron/main.mjs",
@@ -40,6 +40,7 @@
     "test:updates": "node scripts/test-updates.mjs",
     "release": "node scripts/release.mjs",
     "test:template-library": "node scripts/test-template-library.mjs",
+    "templates:sync": "node scripts/sync-open-design-templates.mjs",
     "templates:scan": "node scripts/update-template-library.mjs --scan",
     "templates:update": "node scripts/update-template-library.mjs --scan",
     "sfx:build": "node scripts/build-sfx-library.mjs"

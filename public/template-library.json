@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "libraryVersion": "2026.12.24.4",
-  "updatedAt": "2026-12-24T07:11:23.393Z",
-  "appVersion": "1.2.6",
-  "contentHash": "6110be4bb46acd23",
+  "libraryVersion": "2026.12.29.2",
+  "updatedAt": "2026-12-29T10:39:20.909Z",
+  "appVersion": "1.2.7",
+  "contentHash": "aef9f160492c150c",
   "counts": {
     "builtin": 356,
     "motion": 345,
@@ -24,7 +24,7 @@
       "name": "动效模板库（open-design.ai）",
       "url": "https://open-design.ai/zh/templates/",
       "license": "模板资源随动效模板库提供，仅用于本地可编辑工程复刻",
-      "updatedAt": "2026-12-24T10:47:30.930Z"
+      "updatedAt": "2026-12-29T10:39:20.909Z"
     },
     {
       "id": "sfx",
@@ -35,7 +35,40 @@
       "updatedAt": "2026-12-24T03:10:21.404Z"
     }
   ],
+  "motionCatalog": {
+    "officialHash": "c29108f8815790e5",
+    "editableCount": 284,
+    "count": 345
+  },
   "changelog": [
+    {
+      "version": "2026.12.29.2",
+      "at": "2026-12-29T10:39:20.909Z",
+      "appVersion": "1.2.7",
+      "summary": "Stepframe 1.2.7 上线扫描：精选 356 · 动效 345 · 音效 61",
+      "counts": {
+        "builtin": 356,
+        "motion": 345,
+        "sfx": 61,
+        "categories": 20,
+        "sfxCategories": 5,
+        "sfxActionPresets": 24
+      }
+    },
+    {
+      "version": "2026.12.29.1",
+      "at": "2026-12-29T08:45:53.266Z",
+      "appVersion": "1.2.6",
+      "summary": "同步 open-design.ai 最新官方模板：动效 345 条（可编辑工程 284 条）",
+      "counts": {
+        "builtin": 356,
+        "motion": 345,
+        "sfx": 61,
+        "categories": 20,
+        "sfxCategories": 5,
+        "sfxActionPresets": 24
+      }
+    },
     {
       "version": "2026.12.24.4",
       "at": "2026-12-24T07:11:23.393Z",
@@ -66,7 +99,7 @@
     }
   ],
   "scan": {
-    "scannedAt": "2026-12-24T10:47:30.930Z",
+    "scannedAt": "2026-12-29T10:39:20.909Z",
     "note": "已校验本地精选模板、动效模板库与音效库资源"
   }
 }

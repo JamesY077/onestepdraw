@@ -103,6 +103,183 @@ try {
   assert.equal(requests.length, before)
   console.log('✓ 模板库更新服务：初始化、版本去重、远程发现更新、非法远程清单容错、周期间隔')
 
+  /* ------------------------- 官网目录同步：手动 / 自动更新 ------------------------- */
+  const fixtureCardHtml = (cards) => cards.map((card) => `
+    <article data-template-card data-template-id="${card.id}" data-name="${card.name}"
+      data-summary="${card.summary}" data-resource-kind="${card.resourceKind}"
+      data-template-action="template_use"
+      data-facets='${JSON.stringify(card.facets).replace(/'/g, '&#39;')}'
+      data-order="${card.order}">
+      <a href="/zh/templates/${card.id}/">
+        <img src="${card.cover}" alt="">
+        <video data-src="${card.video}"></video>
+      </a>
+    </article>`).join('')
+  const fixtureListHtml = (cards) => `<!doctype html><html><head><title>模板</title></head><body>${fixtureCardHtml(cards)}</body></html>`
+  const fixtureDetailHtml = (card) => `<!doctype html><html><body>
+    <div data-detail-content data-resource-kind="${card.resourceKind}" data-name="${card.name}"
+      data-summary="${card.summary}" data-cover="${card.cover}"></div>
+    <a data-motion-download data-url="https://r.open-design.ai/files/${card.id}-motion.zip" href="#">motion</a>
+    <a data-project-download href="https://r.open-design.ai/files/${card.id}-project.zip">工程</a>
+  </body></html>`
+  const fixtureBase = 'https://fixture.open-design.test/zh/templates/'
+  const makeCards = (nameSuffix = '') => [
+    {
+      id: 'motion-fixture-a',
+      name: `官网同步模板 A${nameSuffix}`,
+      summary: '官网最新卡片摘要',
+      resourceKind: 'editable_project',
+      order: 0,
+      cover: 'https://r.open-design.ai/files/cover-a.jpg',
+      video: 'https://r.open-design.ai/files/video-a.mp4',
+      facets: { uses: ['产品发布'], styles: ['界面动效'], brands: ['Figma'], colors: ['blue'], ratio: ['landscape'], duration: ['10to15'] },
+    },
+    {
+      id: 'motion-fixture-b',
+      name: '官网参考视频 B',
+      summary: '参考视频类型',
+      resourceKind: 'reference_video',
+      order: 1,
+      cover: 'https://r.open-design.ai/files/cover-b.jpg',
+      video: 'https://r.open-design.ai/files/video-b.mp4',
+      facets: { uses: ['品牌宣传'], styles: ['实拍剪辑'], brands: ['OpenAI'], colors: ['red'], ratio: ['portrait'], duration: ['under10'] },
+    },
+  ]
+  const officialRequests = []
+  let fixtureSuffix = ''
+  let officialMode = 'ok'
+  const officialDataDir = fs.mkdtempSync(path.join(tempRoot, 'official-'))
+  const officialService = createTemplateLibraryService({
+    rootDir: root,
+    dataDir: officialDataDir,
+    sourceUrl: fixtureBase,
+    fetchImpl: async (url) => {
+      const href = String(url)
+      officialRequests.push(href)
+      if (officialMode === 'fail') throw new Error('模拟官网不可达')
+      if (href === fixtureBase) {
+        return new Response(fixtureListHtml(makeCards(fixtureSuffix)), { status: 200, headers: { 'Content-Type': 'text/html' } })
+      }
+      const card = makeCards(fixtureSuffix).find((item) => href === `${fixtureBase}${item.id}/`)
+      if (card) {
+        return new Response(fixtureDetailHtml(card), { status: 200, headers: { 'Content-Type': 'text/html' } })
+      }
+      return new Response('not found', { status: 404 })
+    },
+  })
+  const beforeOfficial = officialService.status()
+  assert.equal(beforeOfficial.catalog.source, 'baseline')
+  assert.equal(beforeOfficial.catalog.count, 345)
+  assert.equal(beforeOfficial.catalog.editableCount, 284)
+  assert.equal(officialService.readCatalog().templates.length, 345)
+
+  const officialFirst = await officialService.check({ force: true, trigger: 'manual' })
+  assert.equal(officialFirst.state.lastResult.official.checked, true)
+  assert.equal(officialFirst.state.lastResult.official.changed, true)
+  assert.equal(officialFirst.state.lastResult.official.count, 2)
+  assert.equal(officialFirst.state.lastResult.official.editableCount, 1)
+  assert.match(officialFirst.state.lastResult.summary, /模板库已初始化/)
+  assert.equal(officialFirst.state.catalogCount, 2)
+  assert.equal(officialFirst.state.catalogEditableCount, 1)
+  assert.equal(officialFirst.state.history.length, 1)
+  assert.ok(officialFirst.state.history[0].catalogHash)
+  assert.ok(fs.existsSync(path.join(officialDataDir, 'motion-template-catalog.json')), '官网更新目录应落盘到用户数据目录')
+  const catalogResponse = officialService.catalogResponse ? officialService.catalogResponse() : null
+  const syncedCatalog = officialService.readCatalog()
+  assert.equal(syncedCatalog.source, 'online')
+  assert.equal(syncedCatalog.templates.length, 2)
+  const syncedEditable = syncedCatalog.templates.find((item) => item.id === 'motion-fixture-a')
+  assert.equal(syncedEditable.name, '官网同步模板 A')
+  assert.equal(syncedEditable.editable, true)
+  assert.equal(syncedEditable.projectZipUrl, 'https://r.open-design.ai/files/motion-fixture-a-project.zip')
+  assert.equal(syncedEditable.motionDoc, 'https://r.open-design.ai/files/motion-fixture-a-motion.zip')
+  assert.equal(syncedEditable.width, 1280)
+  const syncedReference = syncedCatalog.templates.find((item) => item.id === 'motion-fixture-b')
+  assert.equal(syncedReference.editable, false)
+  assert.equal(syncedReference.projectZipUrl, undefined)
+  assert.equal(syncedReference.width, 720)
+  assert.equal(syncedReference.height, 1280)
+  void catalogResponse
+
+  const detailRequestCount = officialRequests.filter((href) => href.endsWith('/motion-fixture-a/')).length
+  assert.equal(detailRequestCount, 1, '首次同步应抓详情页拿工程 ZIP')
+  const officialSecond = await officialService.check({ force: true, trigger: 'manual' })
+  assert.equal(officialSecond.state.lastResult.official.changed, false)
+  assert.equal(officialSecond.state.lastResult.status, 'up_to_date')
+  assert.equal(officialSecond.state.history.length, 1, '官网未变化时不重复记历史')
+  assert.equal(
+    officialRequests.filter((href) => href.endsWith('/motion-fixture-a/')).length,
+    detailRequestCount,
+    '官网未变化时不应重复抓详情页',
+  )
+
+  fixtureSuffix = '（新版）'
+  const officialThird = await officialService.check({ force: true, trigger: 'manual' })
+  assert.equal(officialThird.state.lastResult.official.changed, true)
+  assert.equal(officialThird.state.lastResult.status, 'updated')
+  assert.match(officialThird.state.lastResult.summary, /官网同步 2 条动效模板/)
+  assert.equal(officialThird.state.history.length, 2)
+  assert.equal(officialThird.state.history[0].trigger, 'manual')
+  assert.equal(
+    officialService.readCatalog().templates.find((item) => item.id === 'motion-fixture-a').name,
+    '官网同步模板 A（新版）',
+  )
+
+  officialMode = 'fail'
+  const officialFailed = await officialService.check({ force: true, trigger: 'manual' })
+  assert.match(officialFailed.state.lastResult.official.error, /官网模板列表读取失败/)
+  assert.equal(officialFailed.state.lastResult.status, 'up_to_date', '官网失败不能破坏本地可用目录')
+  assert.equal(officialService.readCatalog().templates.length, 2)
+  officialMode = 'ok'
+
+  // 自动更新：调度器启动即检查一次，之后按间隔自动重抓官网并覆盖用户目录。
+  const schedulerDataDir = fs.mkdtempSync(path.join(tempRoot, 'scheduler-'))
+  let scheduledSuffix = ''
+  const scheduledRequests = []
+  process.env.STEPFRAME_TEMPLATE_CHECK_INTERVAL_MS = '120'
+  const schedulerService = createTemplateLibraryService({
+    rootDir: root,
+    dataDir: schedulerDataDir,
+    sourceUrl: fixtureBase,
+    fetchImpl: async (url) => {
+      const href = String(url)
+      scheduledRequests.push(href)
+      if (href === fixtureBase) {
+        return new Response(fixtureListHtml(makeCards(scheduledSuffix)), { status: 200, headers: { 'Content-Type': 'text/html' } })
+      }
+      const card = makeCards(scheduledSuffix).find((item) => href === `${fixtureBase}${item.id}/`)
+      if (card) return new Response(fixtureDetailHtml(card), { status: 200, headers: { 'Content-Type': 'text/html' } })
+      return new Response('not found', { status: 404 })
+    },
+  })
+  const waitFor = async (predicate, timeoutMs = 4000) => {
+    const start = Date.now()
+    while (Date.now() - start < timeoutMs) {
+      if (predicate()) return
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    throw new Error('等待自动更新超时')
+  }
+  try {
+    schedulerService.startScheduler()
+    await waitFor(() => schedulerService.status().state.lastCheckedAt > 0)
+    assert.equal(schedulerService.status().state.lastResult.trigger, 'startup')
+    assert.equal(schedulerService.readCatalog().templates.find((item) => item.id === 'motion-fixture-a').name, '官网同步模板 A')
+    scheduledSuffix = '（自动）'
+    await waitFor(() => schedulerService.status().state.history.length >= 2)
+    assert.equal(schedulerService.status().state.lastResult.trigger, 'scheduled')
+    assert.equal(
+      schedulerService.readCatalog().templates.find((item) => item.id === 'motion-fixture-a').name,
+      '官网同步模板 A（自动）',
+    )
+    assert.ok(scheduledRequests.filter((href) => href === fixtureBase).length >= 2, '自动更新应重新请求官网列表')
+  } finally {
+    schedulerService.stopScheduler()
+    delete process.env.STEPFRAME_TEMPLATE_CHECK_INTERVAL_MS
+  }
+  console.log('✓ 官网目录同步：手动检查抓取合并落盘、未变化不重复抓详情、失败容错、调度器自动更新')
+  void officialDataDir
+
   /* ------------------------------ 前端目录与提示词 ------------------------------ */
   const vite = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' })
   try {
@@ -157,6 +334,7 @@ try {
   process.env.ONESTEP_DATA_DIR = dataDir
   process.env.STEPFRAME_HISTORY_DIR = path.join(dataDir, 'history')
   process.env.STEPFRAME_TEMPLATE_CHECK_INTERVAL_MS = '86400000'
+  process.env.STEPFRAME_TEMPLATE_SOURCE_URL = 'http://127.0.0.1:1/zh/templates/'
   const { startServer } = await import('../server/local/server.mjs')
   const server = await startServer({ port: 0, open: false, quiet: true })
   try {
@@ -165,6 +343,19 @@ try {
     const status = await statusRes.json()
     assert.equal(status.ok, true)
     assert.equal(status.manifest.libraryVersion, manifest.libraryVersion)
+    assert.equal(status.catalog.count, 345)
+    assert.equal(status.catalog.editableCount, 284)
+
+    const catalogRes = await fetch(`${server.url}/local/templates/catalog`)
+    assert.equal(catalogRes.status, 200)
+    const catalogPayload = await catalogRes.json()
+    assert.equal(catalogPayload.ok, true)
+    assert.equal(catalogPayload.count, 345)
+    assert.equal(catalogPayload.editableCount, 284)
+    assert.equal(catalogPayload.templates.length, 345)
+    assert.ok(catalogPayload.templates.filter((item) => item.editable).every((item) => item.projectZipUrl))
+    const catalogMethod = await fetch(`${server.url}/local/templates/catalog`, { method: 'POST' })
+    assert.equal(catalogMethod.status, 405)
 
     const badOrigin = await fetch(`${server.url}/local/templates/check`, {
       method: 'POST',
@@ -185,6 +376,8 @@ try {
     const checked = await checkRes.json()
     assert.equal(checked.state.installedVersion, manifest.libraryVersion)
     assert.ok(checked.state.lastResult)
+    assert.ok(checked.state.lastResult.official, '手动检查必须实际请求官网目录并回报结果')
+    assert.ok(checked.state.lastResult.official.error, '本地不可达时应返回官网错误而不崩溃')
 
     // 动效工程导入模板库资源：不新增工具，只扩展 import_motion_asset 的 source 白名单。
     const projectId = `tpl-lib-${Date.now()}`
@@ -231,5 +424,6 @@ try {
 } finally {
   delete process.env.STEPFRAME_TEMPLATE_FEED_URL
   delete process.env.STEPFRAME_TEMPLATE_CHECK_INTERVAL_MS
+  delete process.env.STEPFRAME_TEMPLATE_SOURCE_URL
   fs.rmSync(tempRoot, { recursive: true, force: true })
 }

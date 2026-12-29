@@ -37,6 +37,8 @@ function log(message) {
 
 function tokenCandidates() {
   const list = []
+  const explicit = String(process.env.STEPFRAME_TOKEN_FILE || '').trim()
+  if (explicit) list.push(path.resolve(explicit))
   if (process.env.ONESTEP_DATA_DIR) list.push(path.join(process.env.ONESTEP_DATA_DIR, 'generated', 'gateway', 'token'))
   list.push(path.join(projectRoot, 'generated', 'gateway', 'token'))
   list.push(path.join(os.homedir(), 'Library', 'Application Support', 'Stepframe', 'data', 'generated', 'gateway', 'token'))

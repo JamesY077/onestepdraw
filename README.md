@@ -462,6 +462,8 @@ MCP 配置：
 
 网关只监听 `127.0.0.1`，除 `/local/v1/health` 外都需要 Bearer Token；AIPing Key 只在单次请求内使用、不落盘。完整字段、产物清单、幂等与取消语义见 [`docs/external-agents.md`](docs/external-agents.md)。
 
+设置页「安装与接入 → Skill 安装」提供一键复制 / 下载的 `SKILL.md`：可以复制给 Claude Code、Codex、Cursor、dsh 等 Agent 让它自行安装，也可以复制 MCP 配置把步帧注册成工具。Skill 内容随本机服务地址与路径实时生成，不包含真实 Token（CLI / MCP 通过 `STEPFRAME_TOKEN_FILE` 读取本机 Token 文件）。
+
 ### 先查知识库再写旁白
 
 模型最容易出错的地方不是画风，而是「客户叫什么、产品什么时候发布、参数是多少」这类事实。接入知识库后，写旁白/文案前先检索一遍，把凭印象编的内容换成可核对的原文。现在支持两种来源：
