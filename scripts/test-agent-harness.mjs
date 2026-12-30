@@ -3652,6 +3652,24 @@ try {
   )
   assert.ok(mentionAttachments.includes('@素材1、@素材2'), '@素材N 必须能对应到素材清单')
   assert.ok(mentionAttachments.includes('参考图 1：场景.png') && mentionAttachments.includes('参考视频 2：动作.mp4'))
+  const audioAttachment = {
+    id: 'a3',
+    kind: 'audio',
+    name: '02-48.mp3',
+    mime: 'audio/mpeg',
+    size: 3_800_000,
+    duration: 168,
+    url: '/generated/uploads/02-48.mp3',
+    path: '/tmp/generated/uploads/02-48.mp3',
+    text: '转写文字',
+    createdAt: Date.now(),
+  }
+  const audioDescription = describeAttachments([audioAttachment])
+  assert.ok(audioDescription.includes('素材地址：/generated/uploads/02-48.mp3'), '音频附件必须把可读地址交给模型')
+  assert.ok(!audioDescription.includes('本机路径'), '云端模型只拿到 URL，不暴露本机绝对路径')
+  const localAudioDescription = describeAttachments([audioAttachment], { includePaths: true })
+  assert.ok(localAudioDescription.includes('素材地址：/generated/uploads/02-48.mp3'))
+  assert.ok(localAudioDescription.includes('本机路径：/tmp/generated/uploads/02-48.mp3'))
   const mentionTemplates = describeTemplates([
     { name: '纸感手写', category: '风格', guide: '手写纸感。', images: [] },
     { name: '极简白底', category: '版式', guide: '极简白底。', images: [] },

@@ -40,6 +40,14 @@ export interface SpeechAudioSetting {
   channel: 1 | 2
 }
 
+/** 单个字/词的读音覆盖规则（发音词典规则）。 */
+export interface PronunciationRule {
+  /** 文案中要被覆盖读音的文字，如「中」 */
+  word: string
+  /** 规范拼音：小写拼音 + 声调数字 1–5，如 zhong4 */
+  pinyin: string
+}
+
 /** 一次语音合成请求。 */
 export interface SpeechRequest {
   model: string
@@ -48,6 +56,8 @@ export interface SpeechRequest {
   audio: SpeechAudioSetting
   /** 中英文文本规范化（数字、单位等读法） */
   textNormalization: boolean
+  /** 多音字 / 声调覆盖规则，为空时不向上游发送 pronunciation_dict */
+  pronunciation?: PronunciationRule[]
 }
 
 /** 一次语音合成结果（音频已在前端转成 Blob，避免依赖上游临时链接）。 */
@@ -165,6 +175,8 @@ export interface VoiceHistoryItem {
   pitch?: number
   vol?: number
   emotion?: VoiceEmotion | ''
+  /** 生成时使用的读音覆盖规则（旧记录没有，复用时不保留） */
+  pronunciations?: PronunciationRule[]
 }
 
 /**
@@ -185,6 +197,8 @@ export interface VoiceLibraryItem {
   format: SpeechAudioFormat
   size: number
   blob: Blob
+  /** 生成时使用的读音覆盖规则，复用文案时可恢复 */
+  pronunciations?: PronunciationRule[]
 }
 
 /** 复刻流程阶段。 */

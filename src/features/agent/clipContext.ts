@@ -36,6 +36,9 @@ function clipLine(clip: AgentClipRef, index: number): string {
     `时长 ${seconds(clip.duration)}`,
   ]
   if (clip.assetName) details.push(`素材 ${clip.assetName}`)
+  if (clip.url?.startsWith('/generated/uploads/') && (clip.kind === 'audio' || clip.kind === 'video' || clip.kind === 'image')) {
+    details.push(`素材地址 ${clip.url}`)
+  }
   if (clip.kind === 'animation') details.push(`源码 ${clip.codeLanguage || 'html'}`)
   if (clip.kind === 'motion' && clip.motionId) details.push(`动效工程 motionId=${clip.motionId}`)
   if (clip.kind === 'motion' && (clip.trimStart || 0) > 0.001) {

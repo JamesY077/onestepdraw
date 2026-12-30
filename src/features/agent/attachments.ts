@@ -293,9 +293,13 @@ export function describeAttachments(
     if (item.size) meta.push(formatBytes(item.size))
     if (item.kind === 'video' && item.frames?.length) meta.push(`已抽取 ${item.frames.length} 张关键帧`)
     const head = `- ${label}：${item.name}（${meta.join('，') || '文件'}）`
-    const sourceLine =
-      item.url.startsWith('/generated/uploads/') && (item.kind === 'image' || item.kind === 'video')
-        ? `\n  动效素材地址：${item.url}（动画模式用 import_motion_asset 导入，不要重新生成）`
+    const uploadedUrl = item.url.startsWith('/generated/uploads/') ? item.url : ''
+    const sourceLine = uploadedUrl && (item.kind === 'image' || item.kind === 'video')
+      ? `\n  动效素材地址：${item.url}（动画模式用 import_motion_asset 导入，不要重新生成）`
+      : uploadedUrl
+        ? item.kind === 'audio'
+          ? `\n  素材地址：${item.url}（本地服务可直接读取，可作为音频轨、旁白或转写输入，不要要求用户重新上传）`
+          : `\n  素材地址：${item.url}（本地服务可直接读取，不要要求用户重新上传）`
         : ''
     const pathLine = options.includePaths && item.path ? `\n  本机路径：${item.path}` : ''
     const textLine = item.text ? `\n  文件内容：\n${item.text}` : ''

@@ -147,7 +147,7 @@ if (previous) {
       const seq = Number(String(previous.libraryVersion).slice(prefix.length)) || 0
       nextVersion = `${prefix}${seq + 1}`
     } else {
-      nextVersion = `${prefix}.1`
+      nextVersion = `${dateStamp}.1`
     }
   }
 } else {

@@ -96,17 +96,84 @@
                 @mouseup="rememberScriptSelection"
                 @focus="rememberScriptSelection"
                 @blur="rememberScriptSelection"
+                @dblclick="handleScriptDoubleClick"
+                @compositionstart="scriptComposing = true"
+                @compositionend="handleScriptCompositionEnd"
               />
+
+              <div v-if="activePronunciationRules.length" class="pronunciation-strip">
+                <span class="pronunciation-strip-label">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 6.5h8M9 4.5v2c0 3-1.8 5.5-4.5 6.8M7.2 10.5c1.3 2 3 3.5 5 4.4M14.5 19.5l3-8 3 8M15.6 16.8h3.8" />
+                  </svg>
+                  读音校正
+                </span>
+                <div class="pronunciation-strip-list">
+                  <span
+                    v-for="rule in activePronunciationRules"
+                    :key="rule.word"
+                    class="pronunciation-chip"
+                  >
+                    <button
+                      class="pronunciation-chip-main"
+                      type="button"
+                      :title="`修改「${rule.word}」的读音`"
+                      @click="openPronunciationForRule(rule)"
+                    >
+                      <strong>{{ rule.word }}</strong>
+                      <em>{{ formatPinyin(rule.pinyin) }}</em>
+                      <span>{{ getPinyinToneLabel(rule.pinyin) }}</span>
+                    </button>
+                    <button
+                      class="pronunciation-chip-remove"
+                      type="button"
+                      :aria-label="`移除「${rule.word}」的读音标注`"
+                      :title="`移除「${rule.word}」的读音标注`"
+                      @click="removePronunciationRule(rule.word)"
+                    >
+                      ×
+                    </button>
+                  </span>
+                </div>
+                <span v-if="pronunciationNotice" class="pronunciation-strip-notice">{{ pronunciationNotice }}</span>
+              </div>
 
               <div class="script-foot">
                 <div class="script-tips">
-                  <span><kbd>⌘</kbd><kbd>↵</kbd> 快速生成</span>
+                  <button
+                    v-if="selectedHanSelection"
+                    class="pronunciation-selection-btn"
+                    type="button"
+                    title="为选中的汉字选择声调或多音字读音"
+                    @mousedown.prevent
+                    @click="openPronunciationForSelection"
+                  >
+                    <span class="pronunciation-selection-char">{{ selectedHanSelection.char }}</span>
+                    选择读音
+                  </button>
+                  <template v-else>
+                    <span><kbd>⌘</kbd><kbd>↵</kbd> 快速生成</span>
+                    <span class="script-pronunciation-hint">选中一个汉字可标注声调 / 多音字</span>
+                  </template>
                   <span v-if="translateStatus" class="script-translate-status">{{ translateStatus }}</span>
                 </div>
                 <div class="script-actions">
                   <span v-if="charCount > model.capability.streamSuggestChars" class="script-warn">
                     超过 {{ model.capability.streamSuggestChars }} 字，合成会慢一些
                   </span>
+                  <button
+                    class="ghost-btn pronunciation-btn"
+                    type="button"
+                    :disabled="!hasHanText"
+                    :title="pronunciationButtonTitle"
+                    @mousedown.prevent
+                    @click="openPronunciationFromScript"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M5 6.5h8M9 4.5v2c0 3-1.8 5.5-4.5 6.8M7.2 10.5c1.3 2 3 3.5 5 4.4M14.5 19.5l3-8 3 8M15.6 16.8h3.8" />
+                    </svg>
+                    {{ pronunciationButtonLabel }}
+                  </button>
                   <button
                     ref="translateBtnRef"
                     class="ghost-btn translate-btn"
@@ -1176,6 +1243,140 @@
       </div>
     </Teleport>
 
+    <!-- ================= 汉字读音标注 ================= -->
+    <Teleport to="body">
+      <div v-if="pronunciationOpen" class="voice-modal-layer pronunciation-layer" @click.self="closePronunciationDialog">
+        <section
+          ref="pronunciationDialogRef"
+          class="pronunciation-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pronunciation-dialog-title"
+          tabindex="-1"
+        >
+          <header class="pronunciation-head">
+            <div class="pronunciation-headings">
+              <span class="studio-kicker">Pronunciation</span>
+              <h2 id="pronunciation-dialog-title">标注「{{ pronunciationChar }}」的读音</h2>
+              <p>选一个常用读音，或者自己写拼音再挑声调；多音字和声调都会在生成时生效。</p>
+            </div>
+            <button class="voice-modal-close" type="button" aria-label="关闭读音标注" @click="closePronunciationDialog">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </header>
+
+          <div class="pronunciation-body studio-scroll">
+            <div class="pronunciation-hero">
+              <div class="pronunciation-char" aria-hidden="true">{{ pronunciationChar }}</div>
+              <div class="pronunciation-context">
+                <span>所在文案</span>
+                <p v-if="pronunciationContextAvailable">
+                  <span>{{ pronunciationContextBefore }}</span><mark>{{ pronunciationChar }}</mark><span>{{ pronunciationContextAfter }}</span>
+                </p>
+                <p v-else>当前文案中未找到这个字</p>
+              </div>
+              <div class="pronunciation-preview">
+                <span>将读作</span>
+                <strong :class="{ 'is-empty': !pronunciationPreview }">{{ pronunciationPreview?.marked || '—' }}</strong>
+                <em v-if="pronunciationPreview">{{ pronunciationPreview.toneLabel }}</em>
+                <em v-else>{{ pronunciationPreviewHint }}</em>
+              </div>
+            </div>
+
+            <div v-if="pronunciationSuggestions.length" class="pronunciation-section">
+              <div class="pronunciation-section-head">
+                <span>常用读音</span>
+                <em>点击填入，再确认</em>
+              </div>
+              <div class="pronunciation-suggestions">
+                <button
+                  v-for="reading in pronunciationSuggestions"
+                  :key="reading.pinyin"
+                  class="pronunciation-suggestion"
+                  :class="{ active: pronunciationPreview?.numbered === reading.pinyin }"
+                  type="button"
+                  @click="pickPronunciationSuggestion(reading)"
+                >
+                  <strong>{{ reading.marked }}</strong>
+                  <span>{{ reading.toneLabel }} · {{ reading.label }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="pronunciation-section">
+              <div class="pronunciation-section-head">
+                <span>自己写拼音</span>
+                <em>支持 zhōng / zhong1 / zhong</em>
+              </div>
+              <div class="pronunciation-input-row">
+                <label class="pronunciation-input-wrap">
+                  <span>拼音</span>
+                  <input
+                    ref="pronunciationInputRef"
+                    v-model="pronunciationInput"
+                    type="text"
+                    inputmode="text"
+                    lang="en"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    placeholder="例如 zhong 或 zhōng"
+                    aria-label="输入拼音"
+                    @input="handlePronunciationInput"
+                    @keydown.enter.prevent="applyPronunciation"
+                  />
+                </label>
+                <div class="pronunciation-tones" role="group" aria-label="选择声调">
+                  <button
+                    v-for="tone in PINYIN_TONES"
+                    :key="tone.value"
+                    class="pronunciation-tone"
+                    :class="{ active: effectivePronunciationTone === tone.value }"
+                    type="button"
+                    :title="`${tone.label}（${tone.description}）`"
+                    @click="selectPronunciationTone(tone.value)"
+                  >
+                    <strong>{{ tone.mark }}</strong>
+                    <em>{{ tone.label }}</em>
+                  </button>
+                </div>
+              </div>
+              <p v-if="pronunciationError" class="inline-error pronunciation-error">{{ pronunciationError }}</p>
+            </div>
+
+            <p class="pronunciation-note">
+              发音词典按文字匹配：文案中所有「{{ pronunciationChar }}」都会按这个读音朗读，适合统一修正多音字。
+            </p>
+          </div>
+
+          <footer class="pronunciation-foot">
+            <button
+              v-if="pronunciationExistingRule"
+              class="link-btn pronunciation-remove-btn"
+              type="button"
+              @click="removePronunciationRule(pronunciationChar)"
+            >
+              移除「{{ pronunciationChar }}」的标注
+            </button>
+            <span v-else />
+            <div class="pronunciation-foot-actions">
+              <button class="mini-btn" type="button" @click="closePronunciationDialog">取消</button>
+              <button
+                class="studio-btn studio-btn--primary"
+                type="button"
+                :disabled="!canApplyPronunciation"
+                @click="applyPronunciation"
+              >
+                应用读音
+              </button>
+            </div>
+          </footer>
+        </section>
+      </div>
+    </Teleport>
+
     <!-- ================= 音色选择（大面板） ================= -->
     <Teleport to="body">
       <div v-if="voiceModalOpen" class="voice-modal-layer" @click.self="closeVoicePicker">
@@ -1583,6 +1784,17 @@ import {
 } from '@/features/voice/library'
 import { INTERJECTION_TAGS, PAUSE_PRESETS, formatPauseTag } from '@/features/voice/tags'
 import {
+  PINYIN_TONES,
+  filterActivePronunciationRules,
+  formatPinyin,
+  getPinyinToneLabel,
+  getPronunciationsForChar,
+  isHanChar,
+  parsePinyinInput,
+  toNumberedPinyin,
+} from '@/features/voice/pronunciation'
+import type { PinyinTone, PronunciationSuggestion } from '@/features/voice/pronunciation'
+import {
   TRANSLATION_LANGUAGES,
   buildTranslationMessages,
   cleanTranslationOutput,
@@ -1619,6 +1831,7 @@ import type {
   CloneResult,
   CloneSample,
   CloneStage,
+  PronunciationRule,
   RemoteClonedVoice,
   SpeechAudioFormat,
   SpeechResult,
@@ -1721,6 +1934,229 @@ const translationModelLabel = computed(
   () => settingsStore.translationModel.trim() || DEFAULT_TRANSLATION_MODEL,
 )
 
+/* ---------------- 读音标注 ---------------- */
+
+const scriptComposing = ref(false)
+const selectedHanSelection = ref<{ char: string; start: number; end: number } | null>(null)
+const pronunciationRules = ref<PronunciationRule[]>([])
+const pronunciationOpen = ref(false)
+const pronunciationDialogRef = ref<HTMLElement | null>(null)
+const pronunciationInputRef = ref<HTMLInputElement | null>(null)
+const pronunciationChar = ref('')
+const pronunciationAnchor = ref(-1)
+const pronunciationInput = ref('')
+const pronunciationTone = ref<PinyinTone | null>(null)
+const pronunciationError = ref('')
+const pronunciationNotice = ref('')
+let pronunciationNoticeTimer: number | undefined
+
+const activePronunciationRules = computed(() =>
+  filterActivePronunciationRules(pronunciationRules.value, text.value),
+)
+const hasHanText = computed(() => /\p{Script=Han}/u.test(text.value))
+const pronunciationButtonLabel = computed(() => {
+  if (selectedHanSelection.value) return `为「${selectedHanSelection.value.char}」标读音`
+  if (activePronunciationRules.value.length) return `读音校正 ${activePronunciationRules.value.length}`
+  return '读音标注'
+})
+const pronunciationButtonTitle = computed(() => {
+  if (selectedHanSelection.value) return `为选中的「${selectedHanSelection.value.char}」选择声调或多音字读音`
+  return '选中一个汉字（或把光标放到字后）标注读音'
+})
+
+const pronunciationExistingRule = computed(
+  () => pronunciationRules.value.find((rule) => rule.word === pronunciationChar.value) || null,
+)
+const pronunciationSuggestions = computed(() => getPronunciationsForChar(pronunciationChar.value))
+const parsedPronunciation = computed(() => parsePinyinInput(pronunciationInput.value))
+const effectivePronunciationTone = computed<PinyinTone | null>(
+  () => parsedPronunciation.value.tone ?? pronunciationTone.value,
+)
+const pronunciationPreview = computed(() => {
+  const parsed = parsedPronunciation.value
+  const tone = effectivePronunciationTone.value
+  if (!parsed.valid || parsed.empty || !parsed.base || !tone) return null
+  const numbered = toNumberedPinyin(parsed.base, tone)
+  return {
+    base: parsed.base,
+    tone,
+    numbered,
+    marked: formatPinyin(numbered),
+    toneLabel: getPinyinToneLabel(numbered),
+  }
+})
+const canApplyPronunciation = computed(() => !!pronunciationChar.value && !!pronunciationPreview.value)
+const pronunciationPreviewHint = computed(() => {
+  const parsed = parsedPronunciation.value
+  if (parsed.empty) return '等待输入拼音'
+  if (!parsed.valid) return '拼音格式不正确'
+  if (!effectivePronunciationTone.value) return '请选择声调'
+  return '等待输入拼音'
+})
+
+const pronunciationContextAvailable = computed(() => {
+  const start = pronunciationAnchor.value
+  return start >= 0 && text.value.slice(start, start + pronunciationChar.value.length) === pronunciationChar.value
+})
+const pronunciationContextBefore = computed(() => {
+  if (!pronunciationContextAvailable.value) return ''
+  return text.value.slice(Math.max(0, pronunciationAnchor.value - 12), pronunciationAnchor.value).replace(/\n/g, ' ')
+})
+const pronunciationContextAfter = computed(() => {
+  if (!pronunciationContextAvailable.value) return ''
+  const end = pronunciationAnchor.value + pronunciationChar.value.length
+  return text.value.slice(end, end + 12).replace(/\n/g, ' ')
+})
+
+function showPronunciationNotice(message: string) {
+  if (pronunciationNoticeTimer) window.clearTimeout(pronunciationNoticeTimer)
+  pronunciationNotice.value = message
+  pronunciationNoticeTimer = window.setTimeout(() => {
+    pronunciationNotice.value = ''
+  }, 4000)
+}
+
+function openPronunciationTarget(char: string, start: number) {
+  if (!isHanChar(char)) return
+  const existing = pronunciationRules.value.find((rule) => rule.word === char)
+  const parsed = existing ? parsePinyinInput(existing.pinyin) : null
+  pronunciationChar.value = char
+  pronunciationAnchor.value = start >= 0 ? start : text.value.indexOf(char)
+  pronunciationInput.value = parsed?.base || ''
+  pronunciationTone.value = parsed?.tone ?? null
+  pronunciationError.value = ''
+  pronunciationOpen.value = true
+  void nextTick(() => {
+    pronunciationInputRef.value?.focus()
+    pronunciationInputRef.value?.select()
+  })
+}
+
+function openPronunciationForSelection() {
+  const selected = selectedHanSelection.value
+  if (!selected) return
+  openPronunciationTarget(selected.char, selected.start)
+}
+
+function openPronunciationForRule(rule: PronunciationRule) {
+  openPronunciationTarget(rule.word, text.value.indexOf(rule.word))
+}
+
+function openPronunciationFromScript() {
+  rememberScriptSelection()
+  if (selectedHanSelection.value) {
+    openPronunciationForSelection()
+    return
+  }
+
+  const value = text.value
+  const el = scriptRef.value
+  const pos = Math.min(Math.max(0, el?.selectionStart ?? value.length), value.length)
+  let index = -1
+  if (pos < value.length && isHanChar(value[pos])) {
+    index = pos
+  } else if (pos > 0 && isHanChar(value[pos - 1])) {
+    index = pos - 1
+  } else {
+    const match = /\p{Script=Han}/u.exec(value)
+    if (match) index = match.index
+  }
+  if (index < 0) return
+  openPronunciationTarget(value[index], index)
+}
+
+function handleScriptDoubleClick() {
+  rememberScriptSelection()
+  if (selectedHanSelection.value) openPronunciationForSelection()
+}
+
+function handlePronunciationInput(event?: Event) {
+  const target = event?.target as HTMLInputElement | null
+  const value = target?.value ?? pronunciationInput.value
+  const parsed = parsePinyinInput(value)
+  if (parsed.tone) pronunciationTone.value = parsed.tone
+  pronunciationError.value = ''
+}
+
+function pickPronunciationSuggestion(reading: PronunciationSuggestion) {
+  const parsed = parsePinyinInput(reading.pinyin)
+  pronunciationInput.value = parsed.base
+  pronunciationTone.value = parsed.tone ?? reading.tone
+  pronunciationError.value = ''
+  pronunciationInputRef.value?.focus()
+}
+
+function selectPronunciationTone(tone: PinyinTone) {
+  const parsed = parsePinyinInput(pronunciationInput.value)
+  if (parsed.valid && parsed.base) pronunciationInput.value = parsed.base
+  pronunciationTone.value = tone
+  pronunciationError.value = ''
+  pronunciationInputRef.value?.focus()
+}
+
+function applyPronunciation() {
+  const preview = pronunciationPreview.value
+  if (!preview) {
+    pronunciationError.value = '请输入有效的汉语拼音，并选择声调。'
+    return
+  }
+  const char = pronunciationChar.value
+  if (!isHanChar(char)) return
+
+  const nextRule: PronunciationRule = { word: char, pinyin: preview.numbered }
+  const index = pronunciationRules.value.findIndex((rule) => rule.word === char)
+  pronunciationRules.value = index >= 0
+    ? pronunciationRules.value.map((rule, current) => (current === index ? nextRule : rule))
+    : [...pronunciationRules.value, nextRule]
+
+  showPronunciationNotice(`已标注「${char}」读作 ${preview.marked}`)
+  closePronunciationDialog()
+}
+
+function removePronunciationRule(word: string) {
+  if (!pronunciationRules.value.some((rule) => rule.word === word)) return
+  pronunciationRules.value = pronunciationRules.value.filter((rule) => rule.word !== word)
+  showPronunciationNotice(`已移除「${word}」的读音标注`)
+  if (pronunciationOpen.value && pronunciationChar.value === word) closePronunciationDialog()
+}
+
+function closePronunciationDialog() {
+  pronunciationOpen.value = false
+  pronunciationError.value = ''
+  const selected = selectedHanSelection.value
+  void nextTick(() => {
+    const el = scriptRef.value
+    if (!el) return
+    el.focus()
+    if (selected) el.setSelectionRange(selected.start, selected.end)
+  })
+}
+
+watch(pronunciationOpen, (open) => {
+  document.body.classList.toggle('voice-modal-open', open)
+  if (open) {
+    window.addEventListener('keydown', handlePronunciationKeydown)
+  } else {
+    window.removeEventListener('keydown', handlePronunciationKeydown)
+  }
+})
+
+function handlePronunciationKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closePronunciationDialog()
+    return
+  }
+  trapFocus(event, pronunciationDialogRef.value)
+}
+
+watch(text, (value) => {
+  const next = filterActivePronunciationRules(pronunciationRules.value, value)
+  if (next.length !== pronunciationRules.value.length) {
+    pronunciationRules.value = next
+  }
+})
+
 /* ---------------- 脚本快捷插入 ---------------- */
 
 const customPauseSeconds = ref(1)
@@ -1739,6 +2175,19 @@ function rememberScriptSelection() {
   const start = el.selectionStart ?? el.value.length
   const end = el.selectionEnd ?? start
   scriptSelection.value = { start, end }
+  if (scriptComposing.value) return
+
+  const selected = el.value.slice(start, end)
+  if (start !== end && isHanChar(selected)) {
+    selectedHanSelection.value = { char: selected, start, end }
+  } else {
+    selectedHanSelection.value = null
+  }
+}
+
+function handleScriptCompositionEnd() {
+  scriptComposing.value = false
+  void nextTick(rememberScriptSelection)
 }
 
 /**
@@ -1866,6 +2315,8 @@ async function handleTranslate(language: TranslationLanguage) {
     const nextText = truncated ? translated.slice(0, maxChars) : translated
     text.value = nextText
     scriptSelection.value = { start: nextText.length, end: nextText.length }
+    selectedHanSelection.value = null
+    pronunciationRules.value = []
     translateStatus.value = truncated
       ? `已翻译为${language.label}，超出 ${maxChars} 字已截断`
       : `已翻译为${language.label}`
@@ -2345,6 +2796,8 @@ const canGenerate = computed(() => !generating.value && charCount.value > 0 && !
 function applyPreset(preset: (typeof TEXT_PRESETS)[number]) {
   text.value = preset.text
   scriptSelection.value = { start: preset.text.length, end: preset.text.length }
+  selectedHanSelection.value = null
+  pronunciationRules.value = []
 
   // 文案和配套音色一起切换：点一下就能直接生成。
   voiceQuery.value = ''
@@ -2362,6 +2815,8 @@ function applyPreset(preset: (typeof TEXT_PRESETS)[number]) {
 function clearScript() {
   text.value = ''
   scriptSelection.value = { start: 0, end: 0 }
+  selectedHanSelection.value = null
+  pronunciationRules.value = []
   translateStatus.value = ''
   translateError.value = ''
 }
@@ -2376,6 +2831,7 @@ async function handleGenerate() {
   generateError.value = ''
   const voice = { ...selectedVoice.value }
   const sourceText = text.value.trim()
+  const sourcePronunciation = filterActivePronunciationRules(pronunciationRules.value, sourceText)
 
   try {
     const generated = await synthesizeSpeech({
@@ -2395,6 +2851,7 @@ async function handleGenerate() {
         channel: channel.value,
       },
       textNormalization: textNormalization.value,
+      pronunciation: sourcePronunciation,
     })
 
     revokeUrl(result.value?.url)
@@ -2406,7 +2863,7 @@ async function handleGenerate() {
     const clean = sourceText.replace(/\s+/g, ' ').trim()
     resultTitle.value = clean ? `${voice.name} · ${clean.slice(0, 16)}${clean.length > 16 ? '…' : ''}` : `${voice.name} 配音`
 
-    await pushHistory(generated, voice.name, sourceText)
+    await pushHistory(generated, voice.name, sourceText, sourcePronunciation)
     // 生成完直接把右栏切到结果页签，省掉一次点击
     controlTab.value = 'result'
 
@@ -2424,7 +2881,12 @@ async function handleGenerate() {
   }
 }
 
-async function pushHistory(generated: SpeechResult, voiceName: string, sourceText: string): Promise<boolean> {
+async function pushHistory(
+  generated: SpeechResult,
+  voiceName: string,
+  sourceText: string,
+  pronunciations: PronunciationRule[] = [],
+): Promise<boolean> {
   const item: VoiceHistoryItem & { blob: Blob } = {
     id: `${generated.createdAt}-${Math.random().toString(36).slice(2, 6)}`,
     title: resultTitle.value || voiceName,
@@ -2442,6 +2904,7 @@ async function pushHistory(generated: SpeechResult, voiceName: string, sourceTex
     pitch: pitch.value,
     vol: vol.value,
     emotion: emotion.value,
+    pronunciations: pronunciations.length ? pronunciations : undefined,
     blob: generated.blob,
   }
 
@@ -2469,6 +2932,7 @@ async function pushHistory(generated: SpeechResult, voiceName: string, sourceTex
     usageCharacters: item.usageCharacters,
     format: item.format,
     size: item.size,
+    pronunciations: item.pronunciations,
     blob: item.blob,
   })
 
@@ -2577,6 +3041,7 @@ async function renameCurrentResult() {
       usageCharacters: latest.usageCharacters,
       format: latest.format,
       size: latest.size,
+      pronunciations: latest.pronunciations,
       blob: latest.blob,
     })
   } catch {
@@ -2600,6 +3065,7 @@ async function renameHistoryItem(item: VoiceHistoryItem & { blob: Blob }, title:
       usageCharacters: item.usageCharacters,
       format: item.format,
       size: item.size,
+      pronunciations: item.pronunciations,
       blob: item.blob,
     })
   } catch {
@@ -2630,6 +3096,10 @@ function historyParamHint(item: VoiceHistoryItem): string {
 function reuseHistory(item: VoiceHistoryItem & { blob: Blob }) {
   text.value = item.text
   scriptSelection.value = { start: item.text.length, end: item.text.length }
+  selectedHanSelection.value = null
+  pronunciationRules.value = Array.isArray(item.pronunciations)
+    ? item.pronunciations.map((rule) => ({ ...rule }))
+    : []
   selectedVoiceId.value = item.voiceId
   preview.value = null
   previewHint.value = ''
@@ -2917,7 +3387,10 @@ onMounted(() => {
   settingsStore.loadFromStorage()
   // 从对话里带过来的配音需求：直接填进文本框，省去复述
   const incoming = route.query.text
-  if (typeof incoming === 'string' && incoming.trim()) text.value = incoming.trim()
+  if (typeof incoming === 'string' && incoming.trim()) {
+    text.value = incoming.trim()
+    pronunciationRules.value = []
+  }
   void loadCatalog()
   void loadHistoryFromLibrary()
 })
@@ -2925,6 +3398,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleVoiceModalKeydown)
   window.removeEventListener('keydown', handleTranslateKeydown)
+  window.removeEventListener('keydown', handlePronunciationKeydown)
+  if (pronunciationNoticeTimer) window.clearTimeout(pronunciationNoticeTimer)
   document.body.classList.remove('voice-modal-open')
   revokeUrl(result.value?.url)
   revokeUrl(preview.value?.url)
@@ -3212,6 +3687,165 @@ onBeforeUnmount(() => {
   letter-spacing: 0.01em;
 }
 
+/* 已标注读音：贴着文本区下方展示，不打断输入，也不会长篇堆叠 */
+.pronunciation-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 8px 4px 10px;
+  overflow: hidden;
+  border: 1px solid rgba(36, 31, 25, 0.08);
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(36, 31, 25, 0.055), rgba(36, 31, 25, 0.02));
+}
+
+.pronunciation-strip-label {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  color: rgba(36, 31, 25, 0.68);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.pronunciation-strip-label svg {
+  width: 13px;
+  height: 13px;
+}
+
+.pronunciation-strip-list {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pronunciation-strip-list::-webkit-scrollbar {
+  display: none;
+}
+
+.pronunciation-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid rgba(36, 31, 25, 0.13);
+  border-radius: 999px;
+  background: var(--sf-surface);
+}
+
+.pronunciation-chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 3px 3px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--sf-ink);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pronunciation-chip-main strong {
+  font-size: 12.5px;
+  font-weight: 750;
+}
+
+.pronunciation-chip-main em {
+  color: var(--sf-ink);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 650;
+}
+
+.pronunciation-chip-main span {
+  color: var(--studio-text-hint);
+  font-size: 9.5px;
+}
+
+.pronunciation-chip-main:hover em {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.pronunciation-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 23px;
+  border: 0;
+  border-left: 1px solid rgba(36, 31, 25, 0.09);
+  background: transparent;
+  color: var(--studio-text-hint);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pronunciation-chip-remove:hover {
+  background: rgba(36, 31, 25, 0.08);
+  color: var(--sf-terra-strong);
+}
+
+.pronunciation-strip-notice {
+  flex: 0 1 auto;
+  max-width: 190px;
+  overflow: hidden;
+  color: var(--sf-success);
+  font-size: 10.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pronunciation-selection-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  border: 1px solid rgba(36, 31, 25, 0.34);
+  border-radius: 999px;
+  background: rgba(36, 31, 25, 0.09);
+  color: var(--sf-ink);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background var(--transition-base), border-color var(--transition-base);
+}
+
+.pronunciation-selection-btn:hover {
+  border-color: rgba(36, 31, 25, 0.56);
+  background: rgba(36, 31, 25, 0.15);
+}
+
+.pronunciation-selection-char {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--sf-ink);
+  color: var(--sf-surface);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.script-pronunciation-hint {
+  color: rgba(36, 31, 25, 0.34);
+}
+
 .script-foot {
   display: flex;
   align-items: center;
@@ -3405,6 +4039,33 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+
+.pronunciation-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pronunciation-btn:not(:disabled) {
+  border-color: rgba(36, 31, 25, 0.28);
+  background: rgba(36, 31, 25, 0.06);
+  color: var(--sf-ink);
+}
+
+.pronunciation-btn:hover:not(:disabled) {
+  border-color: rgba(36, 31, 25, 0.5);
+  background: rgba(36, 31, 25, 0.12);
+  color: var(--sf-ink);
+}
+
+.pronunciation-btn:not(:disabled) svg {
+  color: var(--sf-ink-2);
+}
+
+.pronunciation-btn svg {
+  width: 13px;
+  height: 13px;
 }
 
 /* 有文案时给一个轻量的可翻译提示，不抢「生成配音」的主操作层级 */
@@ -4547,6 +5208,378 @@ onBeforeUnmount(() => {
   color: rgba(36, 31, 25, 0.38);
   font-size: 10.5px;
   line-height: 1.6;
+}
+
+/* ---------- 汉字读音标注 ---------- */
+
+.pronunciation-layer {
+  z-index: 140;
+}
+
+.pronunciation-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100%);
+  max-height: min(780px, calc(100dvh - 48px));
+  overflow: hidden;
+  border: 1px solid rgba(36, 31, 25, 0.1);
+  border-radius: 22px;
+  outline: none;
+  background: var(--sf-surface);
+  box-shadow:
+    0 24px 80px rgba(36, 31, 25, 0.16),
+    inset 0 1px 0 rgba(36, 31, 25, 0.04);
+  animation: voice-modal-rise 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pronunciation-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 20px 22px 16px;
+  border-bottom: 1px solid rgba(36, 31, 25, 0.07);
+}
+
+.pronunciation-headings {
+  min-width: 0;
+}
+
+.pronunciation-headings h2 {
+  margin-top: 4px;
+  color: var(--sf-ink);
+  font-family: var(--font-family-display);
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.pronunciation-headings p {
+  margin-top: 5px;
+  color: var(--studio-text-hint);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.pronunciation-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  padding: 18px 22px 20px;
+}
+
+.pronunciation-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border: 1px solid rgba(36, 31, 25, 0.08);
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(36, 31, 25, 0.065), rgba(36, 31, 25, 0.018));
+}
+
+.pronunciation-char {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+  background: var(--sf-ink);
+  color: var(--sf-surface);
+  font-family: var(--font-family-display);
+  font-size: 38px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: 0 12px 26px rgba(36, 31, 25, 0.18);
+}
+
+.pronunciation-context {
+  min-width: 0;
+}
+
+.pronunciation-context > span,
+.pronunciation-preview > span {
+  display: block;
+  color: var(--studio-text-hint);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.pronunciation-context p {
+  margin-top: 6px;
+  color: rgba(36, 31, 25, 0.64);
+  font-size: 12.5px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.pronunciation-context mark {
+  padding: 1px 4px;
+  border-radius: 5px;
+  background: var(--sf-ink);
+  color: var(--sf-surface);
+  font-weight: 700;
+}
+
+.pronunciation-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 100px;
+  padding-left: 16px;
+  border-left: 1px solid rgba(36, 31, 25, 0.08);
+  text-align: right;
+}
+
+.pronunciation-preview strong {
+  color: var(--sf-ink);
+  font-family: var(--font-family-display);
+  font-size: 26px;
+  font-weight: 650;
+  line-height: 1.18;
+}
+
+.pronunciation-preview strong.is-empty {
+  color: rgba(36, 31, 25, 0.22);
+}
+
+.pronunciation-preview em {
+  color: var(--studio-text-hint);
+  font-size: 10.5px;
+  font-style: normal;
+}
+
+.pronunciation-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pronunciation-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pronunciation-section-head span {
+  color: rgba(36, 31, 25, 0.78);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pronunciation-section-head em {
+  color: var(--studio-text-hint);
+  font-size: 10.5px;
+  font-style: normal;
+}
+
+.pronunciation-suggestions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.pronunciation-suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(36, 31, 25, 0.09);
+  border-radius: 13px;
+  background: rgba(36, 31, 25, 0.025);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--transition-base),
+    background var(--transition-base),
+    transform var(--transition-base);
+}
+
+.pronunciation-suggestion:hover {
+  border-color: rgba(36, 31, 25, 0.4);
+  background: rgba(36, 31, 25, 0.07);
+  transform: translateY(-1px);
+}
+
+.pronunciation-suggestion.active {
+  border-color: rgba(36, 31, 25, 0.58);
+  background: rgba(36, 31, 25, 0.11);
+  box-shadow: inset 0 0 0 1px rgba(36, 31, 25, 0.1);
+}
+
+.pronunciation-suggestion strong {
+  color: var(--sf-ink);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.pronunciation-suggestion span {
+  overflow: hidden;
+  color: var(--studio-text-hint);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pronunciation-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.pronunciation-input-wrap {
+  display: flex;
+  flex: 1 1 190px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pronunciation-input-wrap > span {
+  color: var(--studio-text-hint);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.pronunciation-input-wrap input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--studio-field-border);
+  border-radius: 12px;
+  outline: none;
+  background: var(--studio-field-bg);
+  color: var(--sf-ink);
+  font: inherit;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  transition: border-color var(--transition-base), background var(--transition-base);
+}
+
+.pronunciation-input-wrap input:focus {
+  border-color: rgba(36, 31, 25, 0.5);
+  background: rgba(36, 31, 25, 0.05);
+}
+
+.pronunciation-input-wrap input::placeholder {
+  color: rgba(36, 31, 25, 0.28);
+}
+
+.pronunciation-tones {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.pronunciation-tone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 46px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(36, 31, 25, 0.1);
+  border-radius: 11px;
+  background: rgba(36, 31, 25, 0.025);
+  color: var(--studio-text-soft);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    border-color var(--transition-base),
+    background var(--transition-base),
+    color var(--transition-base);
+}
+
+.pronunciation-tone strong {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.pronunciation-tone em {
+  color: var(--studio-text-hint);
+  font-size: 9.5px;
+  font-style: normal;
+  line-height: 1.3;
+}
+
+.pronunciation-tone:hover {
+  border-color: rgba(36, 31, 25, 0.38);
+}
+
+.pronunciation-tone.active {
+  border-color: var(--sf-ink);
+  background: var(--sf-ink);
+  color: var(--sf-surface);
+  box-shadow: 0 8px 18px rgba(36, 31, 25, 0.18);
+}
+
+.pronunciation-tone.active em {
+  color: rgba(255, 255, 255, 0.64);
+}
+
+.pronunciation-error {
+  margin-top: 0;
+}
+
+.pronunciation-note {
+  color: var(--studio-text-hint);
+  font-size: 10.5px;
+  line-height: 1.65;
+}
+
+.pronunciation-foot {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid rgba(36, 31, 25, 0.07);
+  background: rgba(36, 31, 25, 0.02);
+}
+
+.pronunciation-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pronunciation-foot-actions .mini-btn {
+  padding: 8px 12px;
+  border: 1px solid rgba(36, 31, 25, 0.12);
+  border-radius: 10px;
+}
+
+.pronunciation-foot-actions .studio-btn {
+  min-height: 38px;
+  padding: 0 18px;
+}
+
+.pronunciation-remove-btn {
+  color: var(--sf-terra-strong);
+}
+
+.pronunciation-remove-btn:hover {
+  color: var(--sf-terra-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .voice-modal-toolbar {
@@ -6024,6 +7057,85 @@ input.design-input {
 
   .translate-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pronunciation-layer {
+    padding: 10px;
+  }
+
+  .pronunciation-dialog {
+    width: 100%;
+    max-height: calc(100dvh - 20px);
+    border-radius: 18px;
+  }
+
+  .pronunciation-head {
+    padding: 16px 16px 12px;
+  }
+
+  .pronunciation-body {
+    padding: 14px 16px 16px;
+  }
+
+  .pronunciation-hero {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .pronunciation-char {
+    width: 58px;
+    height: 58px;
+    border-radius: 15px;
+    font-size: 30px;
+  }
+
+  .pronunciation-preview {
+    grid-column: 1 / -1;
+    align-items: flex-start;
+    padding-top: 10px;
+    padding-left: 0;
+    border-top: 1px solid rgba(36, 31, 25, 0.08);
+    border-left: 0;
+    text-align: left;
+  }
+
+  .pronunciation-suggestions {
+    grid-template-columns: 1fr;
+  }
+
+  .pronunciation-input-wrap {
+    flex-basis: 100%;
+  }
+
+  .pronunciation-tones {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .pronunciation-tone {
+    flex: 1 1 0;
+    width: auto;
+  }
+
+  .pronunciation-foot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .pronunciation-foot-actions {
+    justify-content: flex-end;
+  }
+
+  .pronunciation-foot-actions .studio-btn {
+    flex: 1;
+  }
+
+  .pronunciation-strip {
+    flex-wrap: wrap;
+    padding: 6px 8px;
   }
 
   .voice-modal {

@@ -9,6 +9,7 @@ import client from './stepframe'
 import { AppError } from '@/utils/errors'
 import { bytesToBlob, getAudioDurationMs, hexToBytes } from '@/features/voice/audio'
 import { getVoiceApiErrorMessage } from './providers/voice'
+import { buildPronunciationDict } from '@/features/voice/pronunciation'
 import {
   SPEECH_ENDPOINT,
   SPEECH_REQUEST_TIMEOUT,
@@ -54,8 +55,8 @@ export async function fetchVoiceCatalog(): Promise<VoiceCatalog> {
   }
 }
 
-/** 文本转语音：返回可直接播放 / 下载的 Blob 结果。 */
-export async function synthesizeSpeech(request: SpeechRequest): Promise<SpeechResult> {
+/** 拼装 `/audio/speech` 请求体（独立导出，便于单测字段规则）。 */
+export function buildSpeechRequestBody(request: SpeechRequest): Record<string, unknown> {
   const voiceSetting: Record<string, unknown> = {
     voice_id: request.voice.voiceId,
     speed: request.voice.speed,
@@ -77,6 +78,16 @@ export async function synthesizeSpeech(request: SpeechRequest): Promise<SpeechRe
     },
   }
   if (request.textNormalization) body.text_normalization = true
+  if (request.pronunciation?.length) {
+    const pronunciationDict = buildPronunciationDict(request.pronunciation, request.text)
+    if (pronunciationDict) body.pronunciation_dict = pronunciationDict
+  }
+  return body
+}
+
+/** 文本转语音：返回可直接播放 / 下载的 Blob 结果。 */
+export async function synthesizeSpeech(request: SpeechRequest): Promise<SpeechResult> {
+  const body = buildSpeechRequestBody(request)
 
   let extracted
   try {
