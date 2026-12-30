@@ -1555,6 +1555,24 @@ try {
   assert.match(globalClipContext, /含整个动画范围要求/)
   assert.match(globalClipContext, /全部动效工程/)
   assert.doesNotMatch(globalClipContext, /只改这些/)
+  const overallClipContext = describeClipContext(
+    [{ ...motion, id: 'motion-clip', name: 'S08 · 定角色', trackName: '轨道 1', start: 49, duration: 11, scope: 'clip', note: '这里居中' }],
+    { overallInstruction: true },
+  )
+  assert.match(overallClipContext, /定向修改/)
+  assert.match(overallClipContext, /面向整支片的整体修改要求/)
+  assert.match(overallClipContext, /修改意见只绑定各自对应的片段/)
+  assert.doesNotMatch(overallClipContext, /只改这些/)
+  const revisionModule = await server.ssrLoadModule('/src/features/agent/clipRevision.ts')
+  assert.equal(revisionModule.hasOverallInstruction('把 S02 的标题改成红色，并把第 3 段节奏放慢'), true)
+  assert.equal(revisionModule.hasOverallInstruction('只修改选中的两个元素，其他内容保持不变'), false)
+  assert.equal(revisionModule.hasOverallInstruction('同一条片段意见', [{ note: '同一条片段意见' }]), false, '正文只是片段意见的重复拷贝时仍按片段级处理')
+  const overallMotionPrompt = revisionModule.buildMotionEditSystemPrompt([{
+    id: 'clip-1', name: 'S01', kind: 'motion', motionId: 'motion_1', trackId: 't1', trackName: '轨道 1', start: 0, duration: 6, note: '这里居中',
+  }], 'builtin', { overallInstruction: true })
+  assert.match(overallMotionPrompt, /面向整支片的整体修改要求/)
+  assert.match(overallMotionPrompt, /未选中的片段/)
+  assert.doesNotMatch(overallMotionPrompt, /本轮只允许修改这些选中工程/)
   assert.match(motionContext, /所有模式与引擎都可直接编辑动效工程源码/)
   assert.match(motionContext, /不需要切换模式/)
   assert.ok(

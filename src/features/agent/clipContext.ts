@@ -132,37 +132,56 @@ export interface ClipContextOptions {
   wholeAnimationScope?: boolean
   /** 用户明确要求把选中的动效/代码动画片段改用 AIGC 生成（AIGC 模式下的显式转换）。 */
   aigcConversion?: boolean
+  /**
+   * 右侧对话框正文是否包含面向整支片的整体修改要求。
+   * 为 true 时，选中片段里的「修改意见」仍只绑定对应片段，但正文可以作用于整支片，
+   * 包括正文里点名的未选中片段。
+   */
+  overallInstruction?: boolean
 }
 
 /** 追加到用户消息后面的选中片段清单；没有选中片段时返回空字符串。 */
 export function describeClipContext(clips?: AgentClipRef[], options: ClipContextOptions = {}): string {
   if (!clips?.length) return ''
   const wholeAnimationScope = options.wholeAnimationScope === true
+  const overallInstruction = options.overallInstruction === true
   const aigcConversion = options.aigcConversion === true
   const animationOnly = clips.every((clip) => clip.kind === 'animation')
   const motionOnly = clips.every((clip) => clip.kind === 'motion')
   const mediaOnly = clips.every((clip) => clip.kind === 'image' || clip.kind === 'video')
   const trackScoped = clips.every((clip) => clip.scope === 'track')
   const elementScoped = clips.some((clip) => clip.scope === 'element')
-  const scopeRule = wholeAnimationScope
-    ? '本轮用户消息还包含覆盖整个动画的要求：该全局要求适用于当前剪辑项目内全部动画/动效工程，可读取全部动效工程源码并导入素材、写回修改；不得改动视频/图片等非动画片段。'
-    : trackScoped
-      ? '本轮是轨道级修改：用户点选的是整条轨道，可以统一调整这条轨道上的全部片段；不要改动其他轨道。'
-      : elementScoped
-        ? '本轮是元素级修改：只允许改动点选的元素本身及其直接动画，禁止改动同片段里未选中的元素，也禁止整段重做；'
-          + '如果用户没有写具体意见，先针对这些元素给出小范围建议。'
-        : '本轮是片段级修改：可以调整所选片段的整体内容与参数，但不要改动未选中的片段。'
+  const scopeRule = overallInstruction
+    ? elementScoped
+      ? '本轮选中元素上的「修改意见」只允许改动点选的元素本身及其直接动画，禁止改动同片段里未选中的元素，也禁止整段重做；'
+        + '但用户消息正文是面向整支片的整体要求，可按正文处理项目内其他片段或元素，不要把正文限制在选中片段内。'
+      : trackScoped
+        ? '本轮选中轨道的「修改意见」只作用于这条轨道上的片段；用户消息正文是面向整支片的整体要求，可按正文处理其他轨道或片段。'
+        : '本轮选中片段的「修改意见」只作用于对应片段，不要套到其他片段；用户消息正文是面向整支片的整体要求，可按正文处理整支片及其他片段，不要把正文限制在选中片段内。'
+    : wholeAnimationScope
+      ? '本轮用户消息还包含覆盖整个动画的要求：该全局要求适用于当前剪辑项目内全部动画/动效工程，可读取全部动效工程源码并导入素材、写回修改；不得改动视频/图片等非动画片段。'
+      : trackScoped
+        ? '本轮是轨道级修改：用户点选的是整条轨道，可以统一调整这条轨道上的全部片段；不要改动其他轨道。'
+        : elementScoped
+          ? '本轮是元素级修改：只允许改动点选的元素本身及其直接动画，禁止改动同片段里未选中的元素，也禁止整段重做；'
+            + '如果用户没有写具体意见，先针对这些元素给出小范围建议。'
+          : '本轮是片段级修改：可以调整所选片段的整体内容与参数，但不要改动未选中的片段。'
   const opening = wholeAnimationScope
     ? [
         `[选中片段 · 含整个动画范围要求] 用户在本轮选中了 ${clips.length} 个片段（逐条意见只绑定对应片段），同时用户消息包含覆盖整个动画的修改要求；`,
         '请把用户消息里的全局动画要求应用到当前工程内全部动效工程，不要只改选中的这几段；',
         '下面每段的「修改意见」只作用于它所属的片段，不要串到其他片段。',
       ]
-    : [
-        `[选中片段 · 只改这些] 用户在本轮选中了 ${clips.length} 个片段，请只针对下面的片段回答和修改；`,
-        '不要改动未选中的片段，也不需要重做整支片。带「修改意见」的片段优先按那条意见处理，',
-        '每条修改意见只作用于它所属的片段。',
-      ]
+    : overallInstruction
+      ? [
+          `[选中片段 · 定向修改] 用户在本轮给了 ${clips.length} 个选中片段和它们的「修改意见」；下面的修改意见只绑定各自对应的片段，不要串到其他片段；`,
+          '同时用户消息正文是面向整支片的整体修改要求：正文里点名任何片段（即使不在下面清单里）也要按项目摘要 / read_project 自动定位并修改，不要说读不到该片段或动效工程源码，也不要把正文限制在选中片段内。',
+        ]
+      : [
+          `[选中片段 · 只改这些] 用户在本轮选中了 ${clips.length} 个片段，请只针对下面的片段回答和修改；`,
+          '不要改动未选中的片段，也不需要重做整支片。带「修改意见」的片段优先按那条意见处理，',
+          '每条修改意见只作用于它所属的片段。',
+        ]
   const lines = [
     ...opening,
     scopeRule,
@@ -184,12 +203,16 @@ export function describeClipContext(clips?: AgentClipRef[], options: ClipContext
             + '带「选中元素」时，必须按「所属镜头 + 所属模块 + selector + data-hf-id」逐个定位；'
             + '不同部分里的同名元素只改意见对应的那一个，禁止按文案全局替换，也不得给未选元素加动画。'
         : mediaOnly
-          ? '本轮是选中图片/视频修改：必须先分析用户需求并改写成完整提示词，绝不能用用户原话直接调用生成；'
-            + '调用 generate_image / generate_video 时必须传 target_clip_id=下面的片段 id。'
-            + '需要先生成图片再生成视频时，先调用 generate_image（中间参考图不替换原片段），'
+          ? (overallInstruction
+              ? '下面选中图片/视频的「修改意见」必须先分析用户需求并改写成完整提示词，绝不能用用户原话直接调用生成；'
+                + '对选中片段修改时调用 generate_image / generate_video 要传 target_clip_id=对应片段 id；'
+                + '用户消息正文的整体要求可作用于整支片，正文点名的其他片段也可用项目摘要里的片段 id 传 target_clip_id 原位处理，不要只改选中片段。'
+              : '本轮是选中图片/视频修改：必须先分析用户需求并改写成完整提示词，绝不能用用户原话直接调用生成；'
+                + '调用 generate_image / generate_video 时必须传 target_clip_id=下面的片段 id。')
+            + '需生成图片再生成视频时，先调用 generate_image（中间参考图不替换原片段），'
             + '成功后下一步调用 generate_video 并传 target_clip_id 与 reference_generation_id=上一步返回的 generationId；'
             + '直接重做视频时调用 generate_video（不传 reference_generation_id，宿主以原视频为参考）。'
-            + '需要移动 / 裁剪 / 删除 / 调音量时，可使用 edit_timeline，clipId 必须使用下面的 id。'
+            + '需要移动 / 裁剪 / 删除 / 调音量时，可使用 edit_timeline' + (overallInstruction ? '。' : '，clipId 必须使用下面的 id。')
           : '需要移动 / 裁剪 / 删除 / 调音量时，使用 onestep-timeline 操作块，clipId 必须使用下面的 id：',
     ...clips.flatMap((clip, index) => {
       const hasElementEdits = !!clip.motionElements?.length

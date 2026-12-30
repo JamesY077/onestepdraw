@@ -55,6 +55,7 @@ import {
   buildLocalMotionRuntimePrompt,
   buildMotionEditSystemPrompt,
   createMediaRevisionGeneration,
+  hasOverallInstruction,
   mediaReferenceForClip,
   requestsWholeAnimationEdit,
   routeSelectedClips,
@@ -112,6 +113,7 @@ import { useSettingsStore } from '@/stores/settingsStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { createFlowSystemPrompt } from '@/features/agent/createSkill'
 import { useEditProjectStore, motionEntryUrl } from '@/stores/editProjectStore'
+import { buildAutoAlignPlan } from '@/features/edit/autoAlign'
 import { registerAgentConversationBridge } from '@/stores/agentConversationBridge'
 import { useMotionStore } from '@/stores/motionStore'
 import { useChatModeStore, type AutomationMode, type ConversationMode, type CreativeEngineMode } from '@/stores/chatModeStore'
@@ -555,7 +557,7 @@ export const useAgentStore = defineStore('agent', () => {
   function historyText(
     message: AgentMessage,
     includePaths = false,
-    clipOptions: { wholeAnimationScope?: boolean; aigcConversion?: boolean } = {},
+    clipOptions: { wholeAnimationScope?: boolean; aigcConversion?: boolean; overallInstruction?: boolean } = {},
   ): string {
     const note = message.role === 'assistant'
       ? messageGenerations(message).map((generation) =>
@@ -567,6 +569,8 @@ export const useAgentStore = defineStore('agent', () => {
       {
         wholeAnimationScope: clipOptions.wholeAnimationScope ??
           (message.role === 'user' && requestsWholeAnimationEdit(message.content)),
+        overallInstruction: clipOptions.overallInstruction ??
+          (message.role === 'user' && hasOverallInstruction(message.content, message.clips)),
         aigcConversion: clipOptions.aigcConversion === true,
       },
     )}${describeAttachments(message.attachments, {
@@ -798,9 +802,11 @@ ${text}`
     const older = source.slice(0, recentStart)
     const recent = source.slice(recentStart)
     const latestSelectedRoute = routeSelectedClips(latestUser?.clips)
+    const latestOverallInstruction = Boolean(latestUser && hasOverallInstruction(latestUser.content, latestUser.clips))
     const latestClipOptions = latestUser
       ? {
           wholeAnimationScope: requestsWholeAnimationEdit(latestUser.content),
+          overallInstruction: latestOverallInstruction,
           aigcConversion:
             (latestSelectedRoute === 'motion' || latestSelectedRoute === 'animation') &&
             selectedClipsShouldUseAigc(
@@ -834,11 +840,12 @@ ${text}`
     const wholeAnimationScope = !!latestUser && requestsWholeAnimationEdit(latestUser.content)
     const systemPrompt = latestClipOptions.aigcConversion
       ? systemPromptFor(conversation)
-      : selectedRoute === 'animation' && latestUser?.clips
+      : selectedRoute === 'animation' && latestUser?.clips && !latestOverallInstruction
         ? buildAnimationEditSystemPrompt(latestUser.clips)
         : selectedRoute === 'motion' && latestUser?.clips
           ? buildMotionEditSystemPrompt(latestUser.clips, 'builtin', {
               wholeAnimationScope,
+              overallInstruction: latestOverallInstruction,
               generalMode: (conversation.creativeEngine || 'aigc') === 'general',
             })
           : systemPromptFor(conversation)
@@ -921,6 +928,7 @@ ${text}`
         // 本机 CLI 没有宿主动效工具，改稿规则要换成 /local/motion/* 的说法。
         protocols.push(`[本轮执行协议]\n${buildMotionEditSystemPrompt(message.clips || [], 'local', {
           wholeAnimationScope: requestsWholeAnimationEdit(message.content),
+          overallInstruction: hasOverallInstruction(message.content, message.clips),
           generalMode: generalMode,
         })}`)
       }
@@ -3427,6 +3435,9 @@ ${text}`
     }
     if (call.name === 'read_project') return value.project ? '最新项目状态已回注' : '当前对话未关联项目'
     if (call.name === 'edit_timeline') return `已应用 ${Number(value.applied) || 0} 项，跳过 ${Number(value.skipped) || 0} 项`
+    if (call.name === 'auto_align') {
+      return `已对齐 ${Number(value.captions) || 0} 条字幕 · 调整 ${Number(value.cuts) || 0} 个画面切点`
+    }
     if (call.name === 'prepare_storyboard' || call.name === 'generate_storyboard') {
       return `分镜脚本已保存：${Number(value.readyReferences) || 0}/${Number(value.totalShots) || 0} 镜参考图就绪，${value.autoConfirm ? '完全模式将自动执行' : '等待逐镜编辑与总确认'}`
     }
@@ -3483,15 +3494,51 @@ ${text}`
   function resolveSelectedGenerationClip(
     call: AgentToolCall,
     selectedClips?: AgentClipRef[],
+    options: { overallInstruction?: boolean; projectId?: string } = {},
   ): AgentClipRef | null {
-    if (!selectedClips?.length) return null
     if (call.name !== 'generate_image' && call.name !== 'generate_video') return null
+    const overallInstruction = options.overallInstruction === true
     const targetId = String(call.args.target_clip_id || call.args.clip_id || call.args.clipId || '').trim()
+    if (!selectedClips?.length && !overallInstruction) return null
     if (targetId) {
-      const found = selectedClips.find((clip) => clip.id === targetId)
-      if (!found) throw new Error('目标片段不在本轮选中范围内，已阻止修改未选中的片段。')
-      return found
+      const found = selectedClips?.find((clip) => clip.id === targetId)
+      if (found) return found
+      // 右侧对话框正文是整支片要求时，允许按项目摘要里的片段 id 修改未选中的片段；
+      // 选中片段里的定向意见仍只有在 selectedClips 范围内才能通过。
+      if (overallInstruction && options.projectId) {
+        const project = useEditProjectStore().getProject(options.projectId)
+        for (const track of project?.tracks || []) {
+          const clip = track.clips.find((item) => item.id === targetId)
+          if (!clip) continue
+          const asset = clip.assetId
+            ? project?.assets.find((item) => item.id === clip.assetId)
+            : project?.assets.find((item) => item.url === clip.url)
+          return {
+            id: clip.id,
+            name: clip.name,
+            kind: clip.kind,
+            trackId: track.id,
+            trackName: track.name,
+            trackKind: track.kind,
+            start: clip.start,
+            duration: clip.duration,
+            url: clip.url,
+            thumbnail: clip.thumbnail || (clip.kind === 'image' ? clip.url : undefined),
+            trimStart: clip.trimStart,
+            volume: clip.volume,
+            opacity: clip.opacity,
+            assetName: asset?.name,
+            code: clip.code || asset?.code,
+            codeLanguage: clip.codeLanguage || asset?.codeLanguage,
+            motionId: clip.motionId || asset?.motionId,
+            scope: 'clip',
+          }
+        }
+      }
+      throw new Error('目标片段不在本轮选中范围内，已阻止修改未选中的片段。')
     }
+    if (!selectedClips?.length) return null
+    if (overallInstruction) return null
     if (selectedClips.length === 1) return selectedClips[0]
     throw new Error('本轮选中了多个片段，generate_image / generate_video 必须传 target_clip_id 指定目标片段。')
   }
@@ -3580,6 +3627,8 @@ ${text}`
       allowedMotionIds?: Set<string>
       allowedToolNames?: Set<string>
       selectedClips?: AgentClipRef[]
+      overallInstruction?: boolean
+      projectId?: string
     },
   ): Promise<unknown> {
     const mode = conversation.mode || 'chat'
@@ -3822,12 +3871,138 @@ ${text}`
       }
     }
 
+    if (call.name === 'auto_align') {
+      if (!conversation.projectId) {
+        throw new Error('当前对话没有关联剪辑项目，无法执行自动逐字对齐。')
+      }
+      const projects = useEditProjectStore()
+      const project = projects.getProject(conversation.projectId)
+      if (!project) throw new Error('找不到当前剪辑项目，无法执行自动逐字对齐。')
+
+      const audioClips = project.tracks
+        .filter((track) => track.kind === 'audio')
+        .flatMap((track) => track.clips)
+        .filter((clip) => clip.kind === 'audio' && String(clip.url || '').trim())
+        .sort((a, b) => a.start - b.start)
+      if (!audioClips.length) {
+        throw new Error('时间轴缺少音频旁白片段，无法自动逐字对齐；请先上传或生成旁白音频。')
+      }
+
+      const language = String(call.args.language || '').trim().slice(0, 24) || 'auto'
+      // 已知字幕文案作为转写提示，减少同音字误识别；时间戳仍以真实音频为准。
+      const captionPrompt = [...(project.captions || [])]
+        .sort((a, b) => a.start - b.start)
+        .map((cue) => cue.text)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 600)
+
+      type ClipTranscript = {
+        cues: Array<{ start: number; end: number; text: string; words?: AgentAutoAlignWord[] }>
+        words: AgentAutoAlignWord[]
+        language: string
+      }
+      type AgentAutoAlignWord = { text: string; start: number; end: number }
+      const cache = new Map<string, ClipTranscript>()
+      const transcripts: Array<{
+        clipId: string
+        clipStart: number
+        clipDuration: number
+        trimStart: number
+        cues: ClipTranscript['cues']
+        words: ClipTranscript['words']
+        language: string
+      }> = []
+      const failures: string[] = []
+
+      for (const clip of audioClips) {
+        const url = String(clip.url || '').trim()
+        if (!url.startsWith('/generated/')) {
+          failures.push(`「${clip.name}」不是本机生成的音频地址，无法交给本地语音模型`)
+          continue
+        }
+        let transcript = cache.get(url)
+        if (!transcript) {
+          try {
+            const response = await fetch('/local/transcribe', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                url,
+                language,
+                ...(captionPrompt ? { prompt: captionPrompt } : {}),
+              }),
+            })
+            const payload = await response.json().catch(() => null)
+            if (!response.ok || !payload || payload.error) {
+              const detail = payload?.error?.message || payload?.error || `HTTP ${response.status}`
+              throw new Error(String(detail))
+            }
+            transcript = {
+              cues: Array.isArray(payload.cues) ? payload.cues : [],
+              words: Array.isArray(payload.words) ? payload.words : [],
+              language: typeof payload.language === 'string' ? payload.language : '',
+            }
+            cache.set(url, transcript)
+          } catch (error: any) {
+            failures.push(`「${clip.name}」转写失败：${String(error?.message || error).slice(0, 160)}`)
+            continue
+          }
+        }
+        transcripts.push({
+          clipId: clip.id,
+          clipStart: clip.start,
+          clipDuration: clip.duration,
+          trimStart: clip.trimStart || 0,
+          cues: transcript.cues,
+          words: transcript.words,
+          language: transcript.language,
+        })
+      }
+
+      if (!transcripts.length) {
+        throw new Error(`自动逐字对齐失败：${failures.join('；') || '本地语音模型不可用。'}`)
+      }
+
+      const alignVisual = call.args.align_visual !== false && call.args.alignVisual !== false
+      const plan = buildAutoAlignPlan(project, transcripts, { alignVisual })
+      if (!plan.captions.length && !plan.cuts.length) {
+        throw new Error('本地语音模型没有识别出可对齐的语音，未修改项目。')
+      }
+      const applied = projects.applyAutoAlign(
+        conversation.projectId,
+        { captions: plan.captions, cuts: plan.cuts },
+        timeline.revision,
+      )
+      if (applied.stale) {
+        throw new Error('时间轴在本轮执行期间已被手动修改，本次没有覆盖；请先 read_project 刷新后再试。')
+      }
+      if (!applied.applied) throw new Error('自动逐字对齐没有产生可应用的修改。')
+      timeline.revision = projects.revisionOf(conversation.projectId)
+      const warnings = [...failures, ...plan.warnings]
+      return {
+        ok: true,
+        ...plan.stats,
+        captionMode: plan.captionMode,
+        captions: applied.captions,
+        cuts: applied.cuts,
+        skippedCuts: applied.skippedCuts,
+        audioClips: transcripts.length,
+        warnings,
+        message: `已用本地语音模型转写 ${transcripts.length} 段音频，对齐 ${applied.captions} 条字幕并调整 ${applied.cuts} 个画面片段切点。`,
+      }
+    }
+
     if (call.name === 'prepare_storyboard' || call.name === 'generate_storyboard') {
       return prepareStoryboard(conversation, assistant, call)
     }
 
     if (call.name === 'generate_image' || call.name === 'generate_video') {
-      const selectedTarget = resolveSelectedGenerationClip(call, timeline.selectedClips)
+      const selectedTarget = resolveSelectedGenerationClip(call, timeline.selectedClips, {
+        overallInstruction: timeline.overallInstruction,
+        projectId: timeline.projectId || conversation.projectId,
+      })
       if (selectedTarget) {
         const generation = buildAgentGeneration(call)
         if (!generation) throw new Error('缺少可执行的 prompt 生成参数。')
@@ -3918,18 +4093,21 @@ ${text}`
       creativeEngine,
     })
     const wholeAnimationEdit = requestsWholeAnimationEdit(targetUser?.content || '')
+    // 右侧对话框正文是整支片的整体要求；只有明确限定选中范围时才把宿主权限收窄。
+    // 选中片段自己的「修改意见」仍由选中清单逐条绑定，不与正文整体要求互相覆盖。
+    const overallInstruction = hasOverallInstruction(targetUser?.content || '', selectedClips)
     const projectAnimationClips = wholeAnimationEdit && conversation.projectId
       ? (useEditProjectStore().getProject(conversation.projectId)?.tracks || [])
           .flatMap((track) => track.clips || [])
           .filter((clip) => clip.kind === 'motion' || clip.kind === 'animation')
       : []
-    const allowedClipIds = selectedClips.length
+    const allowedClipIds = selectedClips.length && !overallInstruction
       ? new Set([
           ...selectedClips.map((clip) => clip.id),
           ...projectAnimationClips.map((clip) => clip.id),
         ])
       : undefined
-    let allowedMotionIds = selectedClips.length
+    let allowedMotionIds = selectedClips.length && !overallInstruction
       ? new Set([
           ...selectedClips.map((clip) => clip.motionId).filter((id): id is string => !!id),
           ...projectAnimationClips.map((clip) => clip.motionId).filter((id): id is string => !!id),
@@ -3997,7 +4175,7 @@ ${text}`
             clipRef.url = latestClip?.url || clipRef.url
           }
         }
-        if (selectedClips.length) {
+        if (selectedClips.length && allowedMotionIds) {
           allowedMotionIds = new Set([
             ...selectedClips.map((clip) => clip.motionId).filter((id): id is string => !!id),
             ...projectAnimationClips.map((clip) => clip.motionId).filter((id): id is string => !!id),
@@ -4258,11 +4436,15 @@ ${text}`
           allowedMotionIds?: Set<string>
           allowedToolNames?: Set<string>
           selectedClips?: AgentClipRef[]
+          overallInstruction?: boolean
+          projectId?: string
         } = {
           revision: startRevision,
           allowedClipIds,
           allowedMotionIds,
           selectedClips: selectedClips.length ? selectedClips : undefined,
+          overallInstruction,
+          projectId: conversation.projectId,
         }
         // 普通对话与创作对话都开放完整工具集；知识库仍由 executeBuiltinTool
         // 按本轮用户实际勾选的 knowledge refs 严格门禁：未选择时绝不访问 ima。

@@ -1170,6 +1170,7 @@ export function buildRunPrompt({
     '',
     '工作原则：',
     ...workPrinciples,
+    '- 用户消息出现 @逐字对齐 时：内置 Agent 直接调用原生 auto_align 工具完成本机语音模型转写与逐字/逐词时间对齐，把字幕时间与画面切点回写项目；不要按字数估算，不要重新生成配音或画面，缺少音频或画面时如实指出缺哪一侧。本机 CLI 环境无法调用原生工具时，可 POST /local/transcribe 传 {"url":"/generated/..."} 获取逐字时间并在回复中说明结果或限制，不要伪造已写回。',
     '- 只修改与当前任务相关的文件，不要执行删除类命令，不要提交 git。',
     '- 用中文回答，先说结果，再简要说明改了什么。',
     ...(animationStandardBlock ? [animationStandardBlock] : []),

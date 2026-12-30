@@ -171,7 +171,7 @@
             </li>
           </ul>
           <p v-if="draft.trim()" class="sc-preview-draft">
-            <span>补充要求</span>{{ draft.trim() }}
+            <span>整体要求</span>{{ draft.trim() }}
           </p>
           <details class="sc-preview-raw">
             <summary>原始提示词</summary>
@@ -214,7 +214,7 @@ import { useChatModeStore, type CreativeEngineMode } from '@/stores/chatModeStor
 import { useModelStore } from '@/stores/modelStore'
 import { useLocalAgentStore } from '@/stores/localAgentStore'
 import { describeClipContext } from '@/features/agent/clipContext'
-import { requestsWholeAnimationEdit } from '@/features/agent/clipRevision'
+import { hasOverallInstruction, requestsWholeAnimationEdit } from '@/features/agent/clipRevision'
 import { withMotionSourceHints } from '@/features/agent/clipSourceHints'
 import { motionElementKey } from '@/features/edit/motionElements'
 import type { AgentClipRef, AgentMotionElementEdit, AgentMotionElementRef, ComposerSendAck, ComposerSubmit } from '@/types/agent'
@@ -364,9 +364,9 @@ const outgoingClips = computed(() =>
 )
 
 const composerPlaceholder = computed(() => {
-  if (props.pendingBatches.length) return '补充整体要求，或直接点发送…'
-  if (props.selectedClips.length) return '说清楚这几段要怎么改，只影响选中片段…'
-  return '描述要改的地方，或继续生成…'
+  if (props.pendingBatches.length) return '补充整支片的整体要求，或直接点发送…'
+  if (props.selectedClips.length) return '输入整支片的修改要求；选中片段的意见已绑定在对应片段…'
+  return '描述整支片要改的地方，或继续生成…'
 })
 
 /** 和 send() 用同一份规则算出真正要发的片段，保证预览和实际请求一致。 */
@@ -427,7 +427,10 @@ const previewScopeUnit = computed(() => {
 const previewText = computed(() => {
   const { clips } = resolveSendClips()
   const parts = [draft.value.trim()]
-  const clipBlock = describeClipContext(clips, { wholeAnimationScope: requestsWholeAnimationEdit(draft.value) })
+  const clipBlock = describeClipContext(clips, {
+    wholeAnimationScope: requestsWholeAnimationEdit(draft.value),
+    overallInstruction: hasOverallInstruction(draft.value, clips),
+  })
   if (clipBlock) parts.push(clipBlock)
   return parts.filter(Boolean).join('\n\n')
 })
@@ -679,6 +682,16 @@ function focusComposer() {
   composerRef.value?.focus()
 }
 
+/** 时间轴「自动逐字对齐」按钮：把包装好的 @逐字对齐 提示词放进输入框，等用户确认发送。 */
+function insertAutoAlignPrompt(prompt: string) {
+  const next = String(prompt || '').trim()
+  if (!next) return false
+  if (!draft.value.includes(next)) draft.value = mergeComposerPrompt(next, draft.value)
+  if (agentStore.activeId !== props.conversationId) agentStore.selectConversation(props.conversationId)
+  nextTick(focusComposer)
+  return true
+}
+
 onMounted(() => {
   const pending = consumeComposerPromptContext()
   if (!pending.prompt) return
@@ -687,7 +700,7 @@ onMounted(() => {
   nextTick(focusComposer)
 })
 
-defineExpose({ focusComposer })
+defineExpose({ focusComposer, insertAutoAlignPrompt })
 
 </script>
 

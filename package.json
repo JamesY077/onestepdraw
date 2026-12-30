@@ -8,9 +8,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "test": "npm run test:clip-revision && npm run test:voice-pronunciation && npm run test:agent-harness && npm run test:gateway && npm run test:knowledge && npm run test:web && npm run test:motion && npm run test:documents && npm run test:pipeline && npm run test:templates && npm run test:server && npm run test:history && npm run test:updates && npm run test:template-library",
+    "test": "npm run test:clip-revision && npm run test:voice-pronunciation && npm run test:auto-align && npm run test:agent-harness && npm run test:gateway && npm run test:knowledge && npm run test:web && npm run test:motion && npm run test:documents && npm run test:pipeline && npm run test:templates && npm run test:server && npm run test:history && npm run test:updates && npm run test:template-library",
     "test:clip-revision": "node scripts/test-clip-revision.mjs",
     "test:voice-pronunciation": "node scripts/test-voice-pronunciation.mjs",
+    "test:auto-align": "node scripts/test-auto-align.mjs",
     "test:agent-harness": "node scripts/test-agent-harness.mjs",
     "test:motion": "node scripts/test-motion.mjs",
     "test:templates": "node scripts/audit-templates.mjs",

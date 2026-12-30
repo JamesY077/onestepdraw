@@ -52,6 +52,7 @@ export type AgentToolName =
   | 'update_plan'
   | 'read_project'
   | 'edit_timeline'
+  | 'auto_align'
   | 'suggest_create_mode'
   | 'list_motion_templates'
   | 'read_motion_template'
@@ -98,6 +99,7 @@ export const AGENT_TOOL_NAMES: AgentToolName[] = [
   'update_plan',
   'read_project',
   'edit_timeline',
+  'auto_align',
   'suggest_create_mode',
   'list_motion_templates',
   'read_motion_template',

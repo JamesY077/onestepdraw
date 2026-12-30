@@ -5,7 +5,7 @@ export interface MentionEntry {
   key: string
   token: string
   label: string
-  kind: 'template' | 'sfx' | 'attachment' | 'clip' | 'skill'
+  kind: 'template' | 'sfx' | 'attachment' | 'clip' | 'skill' | 'align'
   index: number
 }
 

@@ -259,7 +259,69 @@ function handleUpload(req, res) {
   req.pipe(output)
 }
 
-/** 对话附件的音频转写：只接受本机刚上传的文件，避免把任意路径交给语音模型。 */
+/**
+ * 解析需要转写的音频文件：只接受上传目录里的文件，或本地服务 /generated 下的音频，
+ * 避免把任意本机路径交给语音模型。
+ */
+function resolveTranscribeFile(body) {
+  const uploadDir = path.resolve(storageLayout.uploads)
+  const rawPath = String(body?.path || '').trim()
+  if (rawPath) {
+    const file = path.resolve(rawPath)
+    let realFile = ''
+    let realUploadDir = ''
+    try {
+      realUploadDir = fs.realpathSync(uploadDir)
+      realFile = fs.realpathSync(file)
+    } catch {
+      realFile = ''
+    }
+    if (
+      file.startsWith(`${uploadDir}${path.sep}`) &&
+      realFile &&
+      realUploadDir &&
+      realFile.startsWith(`${realUploadDir}${path.sep}`) &&
+      fs.statSync(realFile).isFile()
+    ) {
+      return { file: realFile }
+    }
+    return { error: '只能转写刚刚上传到本机的音频文件。' }
+  }
+
+  const rawUrl = String(body?.url || '').trim()
+  if (!rawUrl.startsWith('/generated/')) {
+    return { error: '需要上传音频的本地路径，或 /generated/ 音频地址。' }
+  }
+  let relative = ''
+  try {
+    relative = decodeURIComponent(rawUrl.slice('/generated/'.length).split(/[?#]/)[0])
+  } catch {
+    relative = ''
+  }
+  const generatedDir = path.resolve(storageLayout.generated)
+  const candidate = path.resolve(generatedDir, relative)
+  let realFile = ''
+  let realGeneratedDir = ''
+  try {
+    realGeneratedDir = fs.realpathSync(generatedDir)
+    realFile = fs.realpathSync(candidate)
+  } catch {
+    realFile = ''
+  }
+  if (
+    !relative ||
+    !candidate.startsWith(`${generatedDir}${path.sep}`) ||
+    !realFile ||
+    !realGeneratedDir ||
+    !realFile.startsWith(`${realGeneratedDir}${path.sep}`) ||
+    !fs.statSync(realFile).isFile()
+  ) {
+    return { error: '找不到可转写的项目音频文件。' }
+  }
+  return { file: realFile }
+}
+
+/** 对话附件与剪辑台的音频转写：返回逐字/逐词时间，供自动逐字对齐使用。 */
 async function handleTranscribe(req, res, url) {
   let body
   try {
@@ -268,34 +330,25 @@ async function handleTranscribe(req, res, url) {
     sendJson(res, 400, { error: { message: error.message } })
     return
   }
-  const uploadDir = path.resolve(storageLayout.uploads)
-  const file = path.resolve(String(body?.path || ''))
-  let realFile = ''
-  let realUploadDir = ''
-  try {
-    realUploadDir = fs.realpathSync(uploadDir)
-    realFile = fs.realpathSync(file)
-  } catch {
-    realFile = ''
-  }
-  if (
-    !file.startsWith(`${uploadDir}${path.sep}`) ||
-    !realFile ||
-    !realUploadDir ||
-    !realFile.startsWith(`${realUploadDir}${path.sep}`) ||
-    !fs.statSync(realFile).isFile()
-  ) {
-    sendJson(res, 400, { error: { message: '只能转写刚刚上传到本机的音频文件。' } })
+  const resolved = resolveTranscribeFile(body)
+  if (!resolved.file) {
+    sendJson(res, 400, { error: { message: resolved.error || '音频文件不可转写。' } })
     return
   }
   try {
-    const parsed = await transcribeAudioFile(realFile, { rootDir, language: body?.language })
+    const parsed = await transcribeAudioFile(resolved.file, {
+      rootDir,
+      language: typeof body?.language === 'string' ? body.language.slice(0, 24) : 'auto',
+      prompt: typeof body?.prompt === 'string' ? body.prompt.slice(0, 600) : '',
+    })
     const text = parsed.cues.map((cue) => cue.text).join('\n').trim()
     sendJson(res, 200, {
       text,
+      language: parsed.language || '',
       cueCount: parsed.cues.length,
       wordCount: parsed.words.length,
       cues: parsed.cues,
+      words: parsed.words,
     })
   } catch (error) {
     sendJson(res, 500, { error: { message: String(error?.message || error).slice(0, 300) } })

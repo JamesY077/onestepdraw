@@ -591,6 +591,7 @@ import {
   templateMentionTokenAt,
   templateMentionTokens,
 } from '@/features/template/mention'
+import { AUTO_ALIGN_MENTION } from '@/features/edit/autoAlign'
 
 const props = withDefaults(
   defineProps<{
@@ -695,6 +696,22 @@ const mentionPosition = computed<Record<string, string> | undefined>(() => ({
 const mentionGroups = computed<MentionGroup[]>(() => {
   const groups: MentionGroup[] = []
   const query = mention.query.value.trim().toLowerCase()
+
+  groups.push({
+    key: 'builtin',
+    label: '内置功能',
+    items: [
+      {
+        key: 'builtin-auto-align',
+        kind: 'align' as const,
+        label: '自动逐字对齐',
+        hint: '本机转写旁白，按逐字时间对齐画面与字幕',
+        glyph: '齐',
+        tag: AUTO_ALIGN_MENTION,
+        token: AUTO_ALIGN_MENTION,
+      },
+    ],
+  })
 
   for (const group of [
     { key: 'template' as const, label: '模板' },

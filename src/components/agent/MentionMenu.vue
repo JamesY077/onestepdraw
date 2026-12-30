@@ -42,7 +42,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 
 export interface MentionItem {
   key: string
-  kind: 'template' | 'sfx' | 'attachment' | 'clip' | 'skill'
+  kind: 'template' | 'sfx' | 'attachment' | 'clip' | 'skill' | 'align'
   label: string
   hint?: string
   thumb?: string
@@ -186,6 +186,12 @@ defineExpose({ hasItems })
   border-color: #9fc9be;
   background: rgba(44, 122, 103, 0.12);
   color: #2c7a67;
+}
+
+.mention-thumb.is-align {
+  border-color: #dcb6a2;
+  background: #fdf6f2;
+  color: #a34a2f;
 }
 
 .mention-copy {

@@ -41,6 +41,11 @@ export interface TrashProjectEntry {
   expiresAt: number
 }
 
+export interface AutoAlignApplyInput {
+  captions?: Array<{ text: string; start: number; duration: number }>
+  cuts?: Array<{ clipId: string; start: number; duration: number }>
+}
+
 function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
@@ -1860,6 +1865,94 @@ export const useEditProjectStore = defineStore('editProject', () => {
     return { applied, skipped }
   }
 
+  /**
+   * 自动逐字对齐事务：一次写入对齐后的字幕与画面切点，并校验项目版本。
+   * 字幕替换为真实语音时间驱动的结果；画面只调整连续镜头序列的起止，
+   * 非图片片段同步 trimStart，避免裁左后取帧/波形错位。
+   */
+  function applyAutoAlign(
+    projectId: string,
+    input: AutoAlignApplyInput,
+    expectedRevision?: number,
+  ): { applied: boolean; stale?: boolean; captions: number; cuts: number; skippedCuts: number } {
+    const project = getProject(projectId)
+    if (!project) return { applied: false, captions: 0, cuts: 0, skippedCuts: 0 }
+    if (expectedRevision !== undefined && (project.revision || 0) !== expectedRevision) {
+      return { applied: false, stale: true, captions: 0, cuts: 0, skippedCuts: 0 }
+    }
+    const nextCaptions = (Array.isArray(input.captions) ? input.captions : [])
+      .filter((cue) => cue && String(cue.text || '').trim() && Number.isFinite(cue.start) && Number.isFinite(cue.duration))
+      .map((cue) => ({
+        text: String(cue.text).trim().slice(0, 500),
+        start: Math.max(0, Math.min(MAX_PROJECT_SECONDS, Number(cue.start) || 0)),
+        duration: Math.max(MIN_CLIP_SECONDS, Math.min(MAX_PROJECT_SECONDS, Number(cue.duration) || 0)),
+      }))
+      .sort((a, b) => a.start - b.start)
+    const nextCuts = Array.isArray(input.cuts) ? input.cuts : []
+    if (!nextCaptions.length && !nextCuts.length) {
+      return { applied: false, captions: 0, cuts: 0, skippedCuts: 0 }
+    }
+    recordHistory(project)
+    let cutsApplied = 0
+    let skippedCuts = 0
+    for (const cut of nextCuts) {
+      const clipId = String(cut?.clipId || '')
+      const found = clipId ? findClip(project, clipId) : null
+      if (!found || found.clip.kind === 'audio') {
+        skippedCuts += 1
+        continue
+      }
+      const start = Number(cut.start)
+      const duration = Number(cut.duration)
+      if (!Number.isFinite(start) || !Number.isFinite(duration) || duration <= 0) {
+        skippedCuts += 1
+        continue
+      }
+      const { clip } = found
+      const previousStart = clip.start
+      const nextStart = Math.max(0, Math.min(MAX_PROJECT_SECONDS - MIN_CLIP_SECONDS, start))
+      const nextDuration = Math.max(MIN_CLIP_SECONDS, Math.min(MAX_PROJECT_SECONDS, duration))
+      if (Math.abs(nextStart - clip.start) < 0.001 && Math.abs(nextDuration - clip.duration) < 0.001) {
+        continue
+      }
+      if (clip.kind !== 'image') {
+        clip.trimStart = Math.max(0, (clip.trimStart || 0) + (nextStart - previousStart))
+      }
+      clip.start = nextStart
+      clip.duration = nextDuration
+      clampMotionClipWindow(project, clip)
+      cutsApplied += 1
+    }
+
+    let captionsApplied = 0
+    if (nextCaptions.length) {
+      const normalized: CaptionCue[] = nextCaptions.map((cue) => ({
+        id: makeId('cap'),
+        text: cue.text,
+        start: cue.start,
+        duration: cue.duration,
+      }))
+      // 字幕不重叠：下一条开口不得早于上一条开始后的 0.2 秒。
+      for (let index = 1; index < normalized.length; index += 1) {
+        const previous = normalized[index - 1]
+        const minStart = previous.start + 0.2
+        if (normalized[index].start < minStart) normalized[index].start = minStart
+      }
+      for (let index = 0; index < normalized.length; index += 1) {
+        const cue = normalized[index]
+        const next = normalized[index + 1]
+        const maxDuration = next ? Math.max(MIN_CLIP_SECONDS, next.start - cue.start) : MAX_PROJECT_SECONDS
+        cue.duration = Math.max(MIN_CLIP_SECONDS, Math.min(cue.duration, maxDuration))
+      }
+      project.captions = normalized
+      captionsApplied = normalized.length
+    }
+
+    const applied = captionsApplied > 0 || cutsApplied > 0
+    if (applied) touch(project)
+    return { applied, captions: captionsApplied, cuts: cutsApplied, skippedCuts }
+  }
+
   /** 给系统提示词用的项目摘要。 */
   function projectSummary(project: EditProject | null): string {
     if (!project) return ''
@@ -1871,10 +1964,18 @@ export const useEditProjectStore = defineStore('editProject', () => {
       if (!track.clips.length) continue
       const clips = [...track.clips]
         .sort((a, b) => a.start - b.start)
-        .map(
-          (clip) =>
-            `  - [${clip.id}] ${clip.name}（${clip.kind}）${clip.start.toFixed(1)}s → ${clipEnd(clip).toFixed(1)}s`,
-        )
+        .map((clip) => {
+          const meta: string[] = []
+          if (clip.kind === 'motion') {
+            const motionId = clip.motionId || project.assets.find((asset) => asset.id === clip.assetId)?.motionId
+            meta.push(motionId ? `motionId=${motionId}` : 'motionId缺失')
+            if ((clip.trimStart || 0) > 0.001) meta.push(`trimStart=${clip.trimStart!.toFixed(2)}s`)
+          } else if (clip.kind === 'animation') {
+            meta.push(`源码=${clip.codeLanguage || 'html'}`)
+          }
+          const suffix = meta.length ? `｜${meta.join('｜')}` : ''
+          return `  - [${clip.id}] ${clip.name}（${clip.kind}）${clip.start.toFixed(1)}s → ${clipEnd(clip).toFixed(1)}s${suffix}`
+        })
       lines.push(`轨道 ${track.name}：`, ...clips)
     }
     if (lines.length === 2) lines.push('时间轴目前还是空的。')
@@ -1939,6 +2040,7 @@ export const useEditProjectStore = defineStore('editProject', () => {
     arrangeBatchClips,
     setTrackMuted,
     applyTimelineOps,
+    applyAutoAlign,
     projectSummary,
     revisionOf,
     writeIfCurrent,

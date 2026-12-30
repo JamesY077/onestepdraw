@@ -60,6 +60,22 @@
           </svg>
           <span class="tl-action-label">发给 AI</span>
         </button>
+        <button
+          type="button"
+          class="tl-action ai tl-auto-align"
+          :class="{ 'is-ready': autoAlignState.ready }"
+          :title="autoAlignState.ready
+            ? '用内置自动逐字对齐处理当前音频与画面：把 @逐字对齐 提示词送入对话框'
+            : '上传需要对齐的视频音频或补齐画面后，把 @逐字对齐 提示词送入对话框'"
+          @click="$emit('auto-align')"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 9.5v5M7.5 6.5v11M11 9v6M14.5 5.5v13M18 8.5v7M21 10.5v3" />
+            <path d="M4.5 20h15" />
+          </svg>
+          <span class="tl-action-label">自动逐字对齐</span>
+          <i v-if="!autoAlignState.ready" class="tl-auto-align-dot" aria-hidden="true" />
+        </button>
         <span class="tl-divider" />
         <div class="tl-addtrack">
           <button
@@ -389,6 +405,7 @@ import { projectDuration } from '@/stores/editProjectStore'
 import type { AgentMotionElementRef } from '@/types/agent'
 import { playhead } from '@/features/edit/playhead'
 import { collectSnapTargets, resolveSnap } from '@/features/edit/timelineSnap'
+import { autoAlignMaterialState } from '@/features/edit/autoAlign'
 
 const props = defineProps<{
   project: EditProject
@@ -423,6 +440,7 @@ const emit = defineEmits<{
   (event: 'duplicate'): void
   (event: 'remove'): void
   (event: 'ask-ai'): void
+  (event: 'auto-align'): void
   (event: 'inspector'): void
   (event: 'group'): void
   (event: 'ungroup'): void
@@ -494,6 +512,7 @@ const totalWidth = computed(() =>
 const clipCount = computed(() =>
   props.project.tracks.reduce((count, track) => count + track.clips.length, 0),
 )
+const autoAlignState = computed(() => autoAlignMaterialState(props.project))
 
 interface MarqueeState {
   startX: number
@@ -1427,6 +1446,24 @@ onBeforeUnmount(() => {
 
 .tl-action.ai:hover:not(:disabled) svg {
   color: var(--sf-terra-strong);
+}
+
+.tl-auto-align {
+  position: relative;
+}
+
+.tl-auto-align.is-ready {
+  border-color: #eedcd3;
+  background: #fdf6f2;
+}
+
+.tl-auto-align-dot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: #d0875f;
+  box-shadow: 0 0 0 2px rgba(208, 135, 95, 0.16);
 }
 
 .tl-action:disabled {

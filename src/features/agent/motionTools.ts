@@ -290,10 +290,23 @@ export async function executeMotionTool(
     )
   }
 
+  /** 兼容模型传片段 id / 片段名：未选中片段时也能按项目摘要定位到真实 motionId。 */
+  function resolveMotionId(raw: unknown): string {
+    const key = String(raw || '').trim()
+    if (!key) return ''
+    const project = conversation.projectId ? projects.getProject(conversation.projectId) : null
+    const clips = project?.tracks.flatMap((track) => track.clips) || []
+    if (clips.some((clip) => clip.motionId === key)) return key
+    const byClipId = clips.find((clip) => clip.id === key && clip.motionId)
+    if (byClipId?.motionId) return byClipId.motionId
+    const byName = clips.filter((clip) => clip.motionId && clip.name === key)
+    return byName.length === 1 ? byName[0].motionId! : key
+  }
+
   if (
     timeline.allowedMotionIds &&
     ['read_motion_project', 'write_motion_project', 'import_motion_asset', 'review_motion_project', 'render_motion_project'].includes(call.name) &&
-    !timeline.allowedMotionIds.has(String(call.args.motionId || ''))
+    !timeline.allowedMotionIds.has(resolveMotionId(call.args.motionId))
   ) {
     throw new Error('已阻止访问未选中的动效工程。')
   }
@@ -490,7 +503,7 @@ export async function executeMotionTool(
   }
 
   if (call.name === 'import_motion_asset') {
-    const motionId = String(call.args.motionId || '').trim()
+    const motionId = resolveMotionId(call.args.motionId)
     const source = String(call.args.source || '').trim()
     if (!motionId || !source) throw new Error('需要 motionId 与上传素材地址 source。')
     const shot = activeAnimationShot(conversation)
@@ -503,7 +516,7 @@ export async function executeMotionTool(
   }
 
   if (call.name === 'read_motion_project') {
-    const motionId = String(call.args.motionId || '').trim()
+    const motionId = resolveMotionId(call.args.motionId)
     if (!motionId) throw new Error('缺少 motionId。')
     const shot = activeAnimationShot(conversation)
     if (shot && shot.motionId && shot.motionId !== motionId) throw new Error(`${shot.id} 只能读取自己的工程 ${shot.motionId}。`)
@@ -556,7 +569,7 @@ export async function executeMotionTool(
   }
 
   if (call.name === 'write_motion_project') {
-    const motionId = String(call.args.motionId || '').trim()
+    const motionId = resolveMotionId(call.args.motionId)
     if (!motionId) throw new Error('缺少 motionId。')
     const shot = activeAnimationShot(conversation)
     if (shot && shot.motionId !== motionId) throw new Error(`${shot.id} 只能写回自己的工程 ${shot.motionId || '(尚未创建)'}。`)
@@ -653,7 +666,7 @@ export async function executeMotionTool(
   }
 
   if (call.name === 'review_motion_project') {
-    const motionId = String(call.args.motionId || '').trim()
+    const motionId = resolveMotionId(call.args.motionId)
     if (!motionId) throw new Error('缺少 motionId。')
     // 代码层复查（lint / 字体 / 安全区 / 重叠 / 对比度）与画面层复查（真实帧）分开：
     // 只有后者能发现「开场一片空白」「整镜没动」这类观众第一眼就看见的问题。
@@ -742,7 +755,7 @@ export async function executeMotionTool(
   }
 
   if (call.name === 'render_motion_project') {
-    const motionId = String(call.args.motionId || '').trim()
+    const motionId = resolveMotionId(call.args.motionId)
     if (!motionId) throw new Error('缺少 motionId。')
     // 成片规范门禁：渲染是不可逆的交付动作，先看真实帧再决定能不能出片。
     const renderShot = activeAnimationShot(conversation)

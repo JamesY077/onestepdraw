@@ -60,6 +60,40 @@ export function requestsWholeAnimationEdit(content: string | undefined): boolean
   return /(?:整个|全部|所有|每个|各|全片|整支片)(?:的)?\s*(?:动画|动效)|(?<![这该此本个])动画(?:中|里)|(?<![这该此本个])动效(?:中|里)/i.test(text)
 }
 
+/**
+ * 右侧对话框正文默认是面向整支片的修改要求；只有用户明确限定“只改选中 / 这几段 /
+ * 其他保持不变”时，才把这一轮收窄为选中片段范围。
+ * 选中片段自己的「修改意见」字段始终是片段级范围，两者互不冲突。
+ */
+export function isSelectionScopedInstruction(content: string | undefined): boolean {
+  const text = String(content || '').trim()
+  if (!text) return true
+  // 选中片段但没写整体要求时，前端会补一条最小的「先看看选中片段」指令，它仍属于片段范围。
+  if (/^请先看看选中的片段/.test(text)) return true
+  return (
+    /(?:只|仅|就)\s*(?:改|修改|调整|处理|动|更新|针对|看)?\s*(?:选中|选中的|当前选中|这几|这几段|这几条|这个|这段|这个片段|这个元素|这些元素|此)/i.test(text)
+    || /(?:其他|其它|其余)\s*(?:的)?\s*(?:片段|内容|地方|部分)?[^。！？\n]{0,10}(?:不变|保持|别动|不要动|别改|不要改|不用动)/i.test(text)
+    || /(?:不要|别|勿|不用)\s*(?:去)?\s*(?:改|动|修改|处理)?[^。！？\n]{0,8}(?:其他|其它|未选中|其余)/i.test(text)
+    || /未选中[^。！？\n]{0,10}(?:不要|别|勿|不)/i.test(text)
+    || /(?:选中|所选)(?:的)?\s*(?:片段|元素|轨道|这几|这些)/i.test(text)
+    || /(?:这|该|此)\s*(?:段|个片段|条轨道|个元素)[^。！？\n]{0,18}(?:修改|改|调整|重做|重新生成|换成|替换|删除|去掉)/i.test(text)
+  )
+}
+
+/** 消息正文是否包含面向整支片的整体修改指令（而非只针对选中片段）。 */
+export function hasOverallInstruction(
+  content: string | undefined,
+  clips?: Pick<AgentClipRef, 'note'>[],
+): boolean {
+  const text = String(content || '').trim()
+  if (!text || isSelectionScopedInstruction(text)) return false
+  // 兼容旧调用：正文只是选中片段「修改意见」的重复拷贝时，仍然属于片段级范围，
+  // 不能因为同一句话既在正文又在片段意见里就误判成整片要求。
+  const notes = (clips || []).map((clip) => String(clip.note || '').trim()).filter(Boolean)
+  if (notes.some((note) => note === text || notes.join('\n') === text)) return false
+  return true
+}
+
 export interface SelectedClipModeFailure {
   code: 'mixed' | 'mode-mismatch' | 'cross-mode-instruction'
   message: string
@@ -228,14 +262,17 @@ export function animationEditsForSelection(
 export function buildMotionEditSystemPrompt(
   clips: AgentClipRef[],
   runtime: 'builtin' | 'local' = 'builtin',
-  options: { wholeAnimationScope?: boolean; generalMode?: boolean } = {},
+  options: { wholeAnimationScope?: boolean; generalMode?: boolean; overallInstruction?: boolean } = {},
 ): string {
   const ids = clips.map((clip) => `${clip.name}（工程 ${clip.motionId || '未知'}）`).join('、')
   const wholeAnimationScope = options.wholeAnimationScope === true
+  const overallInstruction = options.overallInstruction === true
   const generalMode = options.generalMode === true
   const scopeLine = wholeAnimationScope
     ? `本轮用户提出了覆盖整个动画的修改要求，允许读取、导入素材并修改当前剪辑项目里的全部动效工程（不只是下列选中工程：${ids}）；用户消息里的全局动画要求要应用到全部动效工程，下列片段修改意见只绑定对应工程。`
-    : `本轮只允许修改这些选中工程：${ids}。`
+    : overallInstruction
+      ? `用户消息正文是面向整支片的整体修改要求，允许读取、导入素材并修改当前剪辑项目里的全部动效工程（按项目摘要里的片段名 / 片段 ID / motionId 定位，包含未选中的片段）；下列选中片段只代表其自身「修改意见」的绑定目标：${ids}。不要把正文的整体要求限制在这些选中工程内，也不要因为片段未选中就声称读不到工程源码。`
+      : `本轮只允许修改这些选中工程：${ids}。`
   const readWriteRules = runtime === 'local'
     ? [
         '- 你没有 write_motion_project 这类工具：用本地 /local/motion/read 读取、/local/motion/write 写回（端点见本机运行环境），只改目标元素，其余内容原样保留。',
@@ -265,8 +302,8 @@ ${readWriteRules.join('\n')}
 - 选中元素是 Logo / 品牌素材时，必须继续引用原文件（路径或 data URL），不得重绘、改色、加滤镜或换成近似图形。
 - 不得用另一个相似选择器替代选中目标；找不到目标时明确报错，不要重写整份工程。
 - ${generalMode
-    ? `当前处于通用模式，本轮以动效工程源码修改为主；用户明确要求改用 AIGC / 视频模型重新生成时，可直接调用 generate_video / generate_image 原位替换，不需要用户切换模式；${wholeAnimationScope ? '除本轮全局动画要求覆盖的全部动效工程外，不改动未选中的片段' : '也不改动未选中的片段'}。`
-    : `当前处于动画模式，本轮以动效工程源码修改为主；用户明确要求改用 AIGC / 视频模型重新生成时，可直接调用 generate_video / generate_image 原位替换，不需要用户切换模式；${wholeAnimationScope ? '除本轮全局动画要求覆盖的全部动效工程外，不改动未选中的片段' : '也不改动未选中的片段'}。`}
+    ? `当前处于通用模式，本轮以动效工程源码修改为主；用户明确要求改用 AIGC / 视频模型重新生成时，可直接调用 generate_video / generate_image 原位替换，不需要用户切换模式；${wholeAnimationScope ? '除本轮全局动画要求覆盖的全部动效工程外，不改动未选中的片段' : overallInstruction ? '正文的整体要求可作用于全部相关工程，下列选中片段的逐条修改意见只作用于对应工程' : '也不改动未选中的片段'}。`
+    : `当前处于动画模式，本轮以动效工程源码修改为主；用户明确要求改用 AIGC / 视频模型重新生成时，可直接调用 generate_video / generate_image 原位替换，不需要用户切换模式；${wholeAnimationScope ? '除本轮全局动画要求覆盖的全部动效工程外，不改动未选中的片段' : overallInstruction ? '正文的整体要求可作用于全部相关工程，下列选中片段的逐条修改意见只作用于对应工程' : '也不改动未选中的片段'}。`}
 - 完成后用一两句中文说明改了什么、还差什么。
 
 ${MOTION_EDIT_RULES}`

@@ -192,6 +192,28 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
   {
     type: 'function',
     function: {
+      name: 'auto_align',
+      description:
+        '对当前剪辑项目执行内置自动逐字对齐：用本机语音模型转写时间轴上的音频旁白，取得逐字/逐词真实起止时间，把字幕时间回写为真实语音时间，并把连续画面片段的切点吸附到口播句读/换气处。用户发送 @逐字对齐 或明确要求逐字对齐时调用；不按字数估算，不重新生成配音或画面。缺少音频时直接报错；没有画面时只完成字幕对齐。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          align_visual: {
+            type: 'boolean',
+            description: '是否同时把画面片段切点对齐到口播停顿，默认 true。只做字幕时传 false。',
+          },
+          language: {
+            type: 'string',
+            description: '音频语言代码，如 zh / en；不传时自动识别。',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'generate_image',
       description: '生成一张图片。修改选中视频/图片时必须传 target_clip_id，宿主会等待完成后原位替换图片片段；修改选中视频时生成的图片只作为下一步视频的参考图（不替换原视频），成功后需继续调用 generate_video 并传 reference_generation_id。未传 target_clip_id 时是后台任务，结果与进度显示在对话卡片中。',
       parameters: {
@@ -207,7 +229,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
           },
           target_clip_id: {
             type: 'string',
-            description: '修改选中片段时必填：只能使用用户消息「选中片段」清单里的片段 id。不传则生成新素材。',
+            description: '要原位修改已有片段时传片段 id：优先取用户消息「选中片段」清单；右侧对话框正文点名其他片段时，也可用项目摘要里的片段 id。不传则生成新素材。',
           },
         },
       },
@@ -238,7 +260,7 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
           },
           target_clip_id: {
             type: 'string',
-            description: '修改选中片段时必填：只能使用用户消息「选中片段」清单里的片段 id。不传则生成新素材。',
+            description: '要原位修改已有片段时传片段 id：优先取用户消息「选中片段」清单；右侧对话框正文点名其他片段时，也可用项目摘要里的片段 id。不传则生成新素材。',
           },
           reference_generation_id: {
             type: 'string',
@@ -413,13 +435,13 @@ export const AGENT_NATIVE_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'read_motion_project',
-      description: '读取动效工程源码与参数契约。修改前必须先读；大工程不要一次要全量，用 offset/limit 分页，或用 query 按关键字定位要改的那几行。',
+      description: '读取动效工程源码与参数契约。修改前必须先读；大工程不要一次要全量，用 offset/limit 分页，或用 query 按关键字定位要改的那几行。motionId 可从当前项目摘要里的片段元数据读取（不必先手动选中片段）。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         required: ['motionId'],
         properties: {
-          motionId: { type: 'string', description: '动效工程 ID，来自片段或 create_motion_project。' },
+          motionId: { type: 'string', description: '动效工程 ID，来自项目摘要里的 motionId、片段或 create_motion_project。' },
           path: { type: 'string', description: '工程内相对路径，默认 index.html。' },
           offset: { type: 'number', description: '从第几个字符开始读，默认 0。' },
           limit: { type: 'number', description: '本次最多读取多少字符，默认 8000，上限 12000。' },
@@ -771,6 +793,11 @@ export function presentAgentToolCall(call: AgentToolCall): { title: string; deta
       const count = Array.isArray(call.args.ops) ? call.args.ops.length : 0
       return { title: '更新时间轴', detail: `${count} 项操作` }
     }
+    case 'auto_align':
+      return {
+        title: '自动逐字对齐',
+        detail: call.args.align_visual === false ? '本机语音转写 → 回写字幕时间' : '本机语音转写 → 字幕与画面切点',
+      }
     case 'generate_image':
       return {
         title: call.args.target_clip_id ? '生成选中片段图片' : '提交图片生成',

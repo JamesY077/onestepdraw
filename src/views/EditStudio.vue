@@ -321,6 +321,7 @@
           @duplicate="duplicateSelected"
           @remove="removeSelectedClip"
           @ask-ai="askAiForSelection"
+          @auto-align="openAutoAlign"
           @inspector="inspectorOpen = true"
           @group="groupSelectedClips"
           @ungroup="ungroupSelectedClips"
@@ -428,6 +429,65 @@
       </section>
     </div>
 
+    <div v-if="autoAlignOpen && project" class="align-backdrop" @click.self="closeAutoAlign">
+      <section class="align-panel" role="dialog" aria-modal="true" aria-label="自动逐字对齐">
+        <header>
+          <div>
+            <strong>自动逐字对齐</strong>
+            <p>音频旁白和画面素材齐了以后，会把 <code>@逐字对齐</code> 提示词写入右侧对话框，由 Agent 执行逐字对齐。</p>
+          </div>
+          <button type="button" aria-label="关闭自动逐字对齐" @click="closeAutoAlign">✕</button>
+        </header>
+        <div class="align-body">
+          <div class="align-state" :class="{ ok: autoAlignState.hasAudio }">
+            <span class="align-state-dot" aria-hidden="true" />
+            <div>
+              <strong>音频旁白</strong>
+              <p v-if="autoAlignState.hasAudio">已检测到音频轨道：{{ autoAlignAudioSummary }}</p>
+              <p v-else>还没有可对齐的音频</p>
+            </div>
+          </div>
+          <label v-if="!autoAlignState.hasAudio" class="align-upload" :class="{ picked: !!autoAlignAudioFile }">
+            <input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus" @change="pickAutoAlignAudio" />
+            <span class="align-upload-title">{{ autoAlignAudioFile ? autoAlignAudioFile.name : '上传需要对齐的视频的音频' }}</span>
+            <small>{{ autoAlignAudioFile ? `${autoAlignFileSize(autoAlignAudioFile)} · 点击更换` : '支持 MP3 / WAV / M4A / AAC 等音频文件' }}</small>
+          </label>
+
+          <div class="align-state" :class="{ ok: autoAlignState.hasVisual }">
+            <span class="align-state-dot" aria-hidden="true" />
+            <div>
+              <strong>画面素材</strong>
+              <p v-if="autoAlignState.hasVisual">已检测到画面轨道：{{ autoAlignVisualSummary }}</p>
+              <p v-else>还没有视频 / 动画 / 动效画面</p>
+            </div>
+          </div>
+          <label v-if="!autoAlignState.hasVisual" class="align-upload" :class="{ picked: !!autoAlignVisualFile }">
+            <input type="file" accept="video/*,image/*,.mp4,.mov,.webm,.m4v,.png,.jpg,.jpeg,.webp,.gif" @change="pickAutoAlignVisual" />
+            <span class="align-upload-title">{{ autoAlignVisualFile ? autoAlignVisualFile.name : '补充对齐的画面素材（可选）' }}</span>
+            <small>{{ autoAlignVisualFile ? `${autoAlignFileSize(autoAlignVisualFile)} · 点击更换` : '视频 / 图片；不上传也会先把提示词写入对话框' }}</small>
+          </label>
+
+          <p v-if="autoAlignUploadError" class="align-error">{{ autoAlignUploadError }}</p>
+        </div>
+        <footer>
+          <span class="align-hint">
+            {{ autoAlignCanConfirm
+              ? '确认后上传所选素材并把提示词写入对话框，不会自动发送。'
+              : '先选择需要对齐的音频，再点确认。' }}
+          </span>
+          <button type="button" @click="closeAutoAlign">取消</button>
+          <button
+            type="button"
+            class="primary"
+            :disabled="!autoAlignCanConfirm || autoAlignUploading"
+            @click="confirmAutoAlign"
+          >
+            {{ autoAlignUploading ? '上传中…' : '确认并写入对话框' }}
+          </button>
+        </footer>
+      </section>
+    </div>
+
     <div v-if="toast" class="es-toast" role="status">{{ toast }}</div>
 
   </div>
@@ -468,6 +528,7 @@ import {
 } from '@/features/edit/exportVideo'
 import { summarizeIssues, verifyExport, type ExportActual, type ExportIssue } from '@/features/edit/exportVerification'
 import { confirmDialog } from '@/features/ui/dialog'
+import { autoAlignMaterialState, buildAutoAlignPrompt } from '@/features/edit/autoAlign'
 import { consumeTemplatesFlash, describeTemplatesFlash } from '@/features/template/navigation'
 import type { AgentClipRef, AgentMotionElementRef } from '@/types/agent'
 import { uploadAttachment } from '@/features/agent/attachments'
@@ -504,6 +565,11 @@ const TIMELINE_MIN_HEIGHT = 150
 const chatWidth = ref(readChatWidth())
 const timelineHeight = ref(readTimelineHeight())
 const shortcutsOpen = ref(false)
+const autoAlignOpen = ref(false)
+const autoAlignAudioFile = ref<File | null>(null)
+const autoAlignVisualFile = ref<File | null>(null)
+const autoAlignUploadError = ref('')
+const autoAlignUploading = ref(false)
 const versionsOpen = ref(false)
 const pxPerSec = ref(52)
 const clock = ref('00:00.0')
@@ -576,6 +642,29 @@ const SHORTCUT_GROUPS = [
 
 const projectId = computed(() => String(route.params.id || ''))
 const project = computed(() => projectStore.getProject(projectId.value))
+const autoAlignState = computed(() => autoAlignMaterialState(project.value))
+const autoAlignAudioSummary = computed(() => {
+  const clips = project.value?.tracks
+    .filter((track) => track.kind === 'audio')
+    .flatMap((track) => track.clips) || []
+  const names = [...new Set(clips.map((clip) => clip.name.trim()).filter(Boolean))]
+  if (!names.length) return '暂无'
+  const shown = names.slice(0, 3).map((name) => `「${name}」`).join('、')
+  return names.length > 3 ? `${shown} 等 ${names.length} 段` : shown
+})
+const autoAlignVisualSummary = computed(() => {
+  const clips = project.value?.tracks
+    .filter((track) => track.kind !== 'audio')
+    .flatMap((track) => track.clips)
+    .filter((clip) => clip.kind !== 'audio') || []
+  const names = [...new Set(clips.map((clip) => clip.name.trim()).filter(Boolean))]
+  if (!names.length) return '暂无'
+  const shown = names.slice(0, 3).map((name) => `「${name}」`).join('、')
+  return names.length > 3 ? `${shown} 等 ${names.length} 段` : shown
+})
+const autoAlignCanConfirm = computed(() =>
+  !!project.value && (autoAlignState.value.hasAudio || !!autoAlignAudioFile.value),
+)
 /** 素材库点选后先在这里预览，确认后再由用户点「加入轨道」。 */
 const previewAssetId = ref('')
 const previewAsset = computed(() => project.value?.assets.find((item) => item.id === previewAssetId.value) || null)
@@ -1738,37 +1827,9 @@ async function handleUpload(event: Event) {
       }
       continue
     }
-    const kind = file.type.startsWith('video/')
-      ? 'video'
-      : file.type.startsWith('audio/')
-        ? 'audio'
-        : file.type.startsWith('image/')
-          ? 'image'
-          : ''
-    if (!kind) continue
-    // 有本地服务时把原文件写到磁盘，项目里只存地址，大素材不再受浏览器存储限制。
-    const uploaded = await uploadAttachment(file)
-    if (!uploaded && file.size > DATA_URL_FALLBACK_MAX) {
-      needsLocalServer += 1
-      continue
-    }
-    const url = uploaded?.url || (await readFileAsDataUrl(file))
-    if (!url) {
-      skipped += 1
-      continue
-    }
-    const duration = kind === 'image' ? undefined : await probeDuration(url, kind)
-    const asset: ProjectAsset = {
-      id: `ast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      name: file.name.replace(/\.[^.]+$/, '').slice(0, 40),
-      kind,
-      url,
-      duration,
-      path: uploaded?.path,
-      source: 'upload',
-      createdAt: Date.now(),
-    }
-    projectStore.appendAsset(project.value.id, asset)
+    const mediaResult = await appendUploadedMediaFile(file, project.value.id)
+    if (mediaResult === 'needs-local-server') needsLocalServer += 1
+    else if (mediaResult === 'skipped') skipped += 1
   }
   if (needsLocalServer) {
     showToast(`${needsLocalServer} 个大文件需要 App 或本地服务才能导入`)
@@ -1776,6 +1837,148 @@ async function handleUpload(event: Event) {
     showToast(`${skipped} 个文件读取失败，请重试或换一个文件`)
   }
   railTab.value = 'assets'
+}
+
+type UploadMediaKind = 'video' | 'audio' | 'image'
+
+function mediaKindOfUpload(file: File): UploadMediaKind | '' {
+  const type = (file.type || '').toLowerCase()
+  if (type.startsWith('video/')) return 'video'
+  if (type.startsWith('audio/')) return 'audio'
+  if (type.startsWith('image/')) return 'image'
+  const extension = file.name.split('.').pop()?.toLowerCase() || ''
+  if (['mp4', 'mov', 'webm', 'm4v', 'avi', 'mkv'].includes(extension)) return 'video'
+  if (['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus'].includes(extension)) return 'audio'
+  if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'heic', 'bmp'].includes(extension)) return 'image'
+  return ''
+}
+
+/** 把上传文件写入素材库并追加到对应轨道；普通上传与自动逐字对齐弹窗共用。 */
+async function appendUploadedMediaFile(
+  file: File,
+  targetProjectId: string,
+): Promise<'ok' | 'needs-local-server' | 'skipped' | 'unsupported'> {
+  const kind = mediaKindOfUpload(file)
+  if (!kind) return 'unsupported'
+  // 有本地服务时把原文件写到磁盘，项目里只存地址，大素材不再受浏览器存储限制。
+  const uploaded = await uploadAttachment(file)
+  if (!uploaded && file.size > DATA_URL_FALLBACK_MAX) return 'needs-local-server'
+  const url = uploaded?.url || (await readFileAsDataUrl(file))
+  if (!url) return 'skipped'
+  const duration = kind === 'image' ? undefined : await probeDuration(url, kind)
+  const asset: ProjectAsset = {
+    id: `ast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    name: file.name.replace(/\.[^.]+$/, '').slice(0, 40),
+    kind,
+    url,
+    duration,
+    path: uploaded?.path,
+    source: 'upload',
+    createdAt: Date.now(),
+  }
+  return projectStore.appendAsset(targetProjectId, asset) ? 'ok' : 'skipped'
+}
+
+function autoAlignFileSize(file: File): string {
+  const mb = file.size / 1024 / 1024
+  return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`
+}
+
+function resetAutoAlignDialog() {
+  autoAlignAudioFile.value = null
+  autoAlignVisualFile.value = null
+  autoAlignUploadError.value = ''
+}
+
+function closeAutoAlign() {
+  if (autoAlignUploading.value) return
+  autoAlignOpen.value = false
+  resetAutoAlignDialog()
+}
+
+function injectAutoAlignPrompt() {
+  if (!project.value) return false
+  const state = autoAlignMaterialState(project.value)
+  const prompt = buildAutoAlignPrompt(project.value, { visualMissing: !state.hasVisual })
+  const inserted = !!studioChatRef.value?.insertAutoAlignPrompt(prompt)
+  if (inserted) {
+    mobileChatOpen.value = true
+    showToast('已把 @逐字对齐 提示词写入对话框')
+  } else {
+    showToast('对话框还没准备好，请再点一次')
+  }
+  return inserted
+}
+
+/** 时间轴工具栏「自动逐字对齐」：素材齐了直接写提示词；缺素材先弹窗引导上传。 */
+function openAutoAlign() {
+  if (!project.value) return
+  if (autoAlignState.value.ready) {
+    injectAutoAlignPrompt()
+    return
+  }
+  resetAutoAlignDialog()
+  autoAlignOpen.value = true
+}
+
+function pickAutoAlignAudio(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] || null
+  input.value = ''
+  if (!file) return
+  if (mediaKindOfUpload(file) !== 'audio') {
+    autoAlignUploadError.value = '请选择音频文件（MP3 / WAV / M4A 等）。'
+    return
+  }
+  autoAlignAudioFile.value = file
+  autoAlignUploadError.value = ''
+}
+
+function pickAutoAlignVisual(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] || null
+  input.value = ''
+  if (!file) return
+  const kind = mediaKindOfUpload(file)
+  if (kind !== 'video' && kind !== 'image') {
+    autoAlignUploadError.value = '画面素材请选择视频或图片。'
+    return
+  }
+  autoAlignVisualFile.value = file
+  autoAlignUploadError.value = ''
+}
+
+async function confirmAutoAlign() {
+  if (!project.value || !autoAlignCanConfirm.value || autoAlignUploading.value) return
+  const targetProjectId = project.value.id
+  autoAlignUploading.value = true
+  autoAlignUploadError.value = ''
+  try {
+    const pending: Array<{ file: File; slot: 'audio' | 'visual' }> = []
+    if (!autoAlignState.value.hasAudio && autoAlignAudioFile.value) {
+      pending.push({ file: autoAlignAudioFile.value, slot: 'audio' })
+    }
+    if (!autoAlignState.value.hasVisual && autoAlignVisualFile.value) {
+      pending.push({ file: autoAlignVisualFile.value, slot: 'visual' })
+    }
+    for (const item of pending) {
+      const uploaded = await appendUploadedMediaFile(item.file, targetProjectId)
+      if (uploaded === 'needs-local-server') {
+        autoAlignUploadError.value = `「${item.file.name}」超过 2MB，需要 App 或本地服务才能导入。`
+        return
+      }
+      if (uploaded !== 'ok') {
+        autoAlignUploadError.value = `「${item.file.name}」读取失败，请重试或换一个文件。`
+        return
+      }
+    }
+    autoAlignOpen.value = false
+    resetAutoAlignDialog()
+    railTab.value = 'assets'
+    injectAutoAlignPrompt()
+  } finally {
+    autoAlignUploading.value = false
+  }
 }
 
 /**
@@ -2847,6 +3050,219 @@ onBeforeUnmount(() => {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
+}
+
+.align-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(36, 31, 25, 0.28);
+  backdrop-filter: blur(2px);
+}
+
+.align-panel {
+  width: min(460px, 100%);
+  max-height: min(640px, calc(100dvh - 40px));
+  overflow-y: auto;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 14px;
+  background: var(--sf-surface);
+  box-shadow: 0 24px 60px -24px rgba(36, 31, 25, 0.45);
+}
+
+.align-panel header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--sf-surface-3);
+}
+
+.align-panel header strong {
+  color: var(--sf-ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.align-panel header p {
+  margin: 4px 0 0;
+  color: var(--sf-ink-3);
+  font-size: 10.5px;
+  line-height: 1.65;
+}
+
+.align-panel header code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--sf-terra-wash);
+  color: var(--sf-terra-strong);
+  font-size: 10px;
+}
+
+.align-panel header button {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sf-ink-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.align-panel header button:hover {
+  border-color: var(--sf-line-soft);
+  color: var(--sf-ink);
+}
+
+.align-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0 10px;
+}
+
+.align-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 10px;
+  background: var(--sf-surface-2);
+}
+
+.align-state.ok {
+  border-color: #dce8dc;
+  background: #f6faf6;
+}
+
+.align-state-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: #d0875f;
+}
+
+.align-state.ok .align-state-dot {
+  background: #5c9a68;
+}
+
+.align-state strong {
+  display: block;
+  color: var(--sf-ink);
+  font-size: 11px;
+  font-weight: 620;
+}
+
+.align-state p {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--sf-ink-3);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.align-upload {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px;
+  border: 1px dashed var(--sf-line);
+  border-radius: 10px;
+  background: var(--sf-surface);
+  cursor: pointer;
+}
+
+.align-upload:hover {
+  border-color: var(--sf-line-strong);
+}
+
+.align-upload.picked {
+  border-color: #d8ad97;
+  border-style: solid;
+  background: #fdf6f2;
+}
+
+.align-upload input {
+  display: none;
+}
+
+.align-upload-title {
+  overflow: hidden;
+  color: var(--sf-ink);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.align-upload small {
+  color: var(--sf-ink-3);
+  font-size: 9.5px;
+}
+
+.align-error {
+  margin: 0;
+  color: var(--sf-danger);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.align-panel footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--sf-surface-3);
+}
+
+.align-hint {
+  flex: 1;
+  color: var(--sf-ink-3);
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+.align-panel footer button {
+  flex: none;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--sf-line-soft);
+  border-radius: 7px;
+  background: var(--sf-surface);
+  color: var(--sf-ink-2);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 580;
+  cursor: pointer;
+}
+
+.align-panel footer button:hover:not(:disabled) {
+  border-color: var(--sf-line-strong);
+  color: var(--sf-ink);
+}
+
+.align-panel footer button.primary {
+  border-color: var(--sf-ink);
+  background: var(--sf-ink);
+  color: var(--sf-surface);
+}
+
+.align-panel footer button:disabled {
+  opacity: 0.42;
+  cursor: default;
 }
 
 .export-panel {

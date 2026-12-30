@@ -24,7 +24,7 @@
       "name": "动效模板库（open-design.ai）",
       "url": "https://open-design.ai/zh/templates/",
       "license": "模板资源随动效模板库提供，仅用于本地可编辑工程复刻",
-      "updatedAt": "2026-12-30T09:08:55.478Z"
+      "updatedAt": "2026-12-30T10:06:31.992Z"
     },
     {
       "id": "sfx",
@@ -127,7 +127,7 @@
     }
   ],
   "scan": {
-    "scannedAt": "2026-12-30T09:08:55.478Z",
+    "scannedAt": "2026-12-30T10:06:31.992Z",
     "note": "已校验本地精选模板、动效模板库与音效库资源"
   }
 }

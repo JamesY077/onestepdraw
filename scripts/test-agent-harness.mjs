@@ -103,13 +103,13 @@ try {
   assert.equal(parsed.toolCalls[1].args.items[0].content, '读取项目')
   assert.equal(parsed.toolCalls[1].rawArguments, '{"items":[{"content":"读取项目","status":"in_progress"}]}')
   assert.equal(requestBody.tool_choice, 'auto')
-  assert.equal(requestBody.tools.length, 24)
+  assert.equal(requestBody.tools.length, 25)
   assert.equal('execute' in requestBody.tools[0].function, false)
   const animationTools = agentToolsForMode('create', 'animation').map((tool) => tool.function.name)
   const aigcTools = agentToolsForMode('create', 'aigc').map((tool) => tool.function.name)
   // 两种引擎都拿到完整工具集：模式只决定默认路径，用户明确点名时允许跨模式调用。
-  assert.equal(animationTools.length, 24)
-  assert.equal(aigcTools.length, 24)
+  assert.equal(animationTools.length, 25)
+  assert.equal(aigcTools.length, 25)
   assert.ok(animationTools.includes('create_motion_project'))
   assert.ok(animationTools.includes('prepare_storyboard'))
   assert.ok(animationTools.includes('import_motion_asset'))
@@ -1465,7 +1465,7 @@ try {
   assert.equal(store.activeConversation.messages.at(-1).content, '这是一条完整广告文案，不是素材生成任务。', JSON.stringify({ messages: store.activeConversation.messages, modelRequests }))
   assert.equal(store.activeConversation.messages.at(-1).creativeHandoff, undefined)
   assert.equal(generationRequests.length, 0)
-  assert.equal(modelRequests[0].tools.length, 24, '普通对话已开放完整工具集')
+  assert.equal(modelRequests[0].tools.length, 25, '普通对话已开放完整工具集')
   assert.ok(modelRequests[0].tools.some((tool) => tool.function.name === 'web_fetch'))
   assert.ok(modelRequests[0].tools.some((tool) => tool.function.name === 'browser_open'))
   assert.ok(modelRequests[0].tools.some((tool) => tool.function.name === 'generate_voiceover'))
@@ -1507,7 +1507,7 @@ try {
   assert.ok(store.activeConversation.messages.length > originalMessageCount)
   assert.equal(generationRequests.length, 0)
   assert.equal(modelRequests.length, 6)
-  assert.equal(modelRequests[5].tools.length, 24, 'AIGC 模式也拿到完整工具集，只是排序不同')
+  assert.equal(modelRequests[5].tools.length, 25, 'AIGC 模式也拿到完整工具集，只是排序不同')
   assert.ok(modelRequests[5].messages.some((message) => message.role === 'user' && message.content === '接下来生成具体视频素材'))
   assert.match(modelRequests[5].messages.filter((message) => message.role === 'user').at(-1).content, /请按上述要求生成具体视频素材/)
 
@@ -1715,7 +1715,7 @@ try {
   })
   const targetedRequest = modelRequests[targetedRequestStart]
   const targetedTools = targetedRequest.tools.map((tool) => tool.function.name)
-  assert.equal(targetedTools.length, 24, '选中片段同样开放完整工具集')
+  assert.equal(targetedTools.length, 25, '选中片段同样开放完整工具集')
   assert.ok(targetedTools.includes('create_motion_project'))
   assert.ok(targetedTools.includes('generate_video'))
   assert.ok(targetedTools.includes('generate_voiceover'))
@@ -1799,6 +1799,49 @@ try {
   assert.match(globalUserText, /全部动效工程/)
   assert.match(globalUserText, /覆盖整个动画/)
   assert.equal(globalConversation.messages.at(-1).status, 'done')
+
+  // 右侧对话框正文是整支片要求，可点名未选中的片段；选中片段自己的修改意见只绑定对应片段，两者并存。
+  const summaryText = animationProjects.projectSummary(animationProject)
+  assert.match(summaryText, new RegExp(`motionId=${globalTargetMotionId}`), '项目摘要必须给出动效片段的 motionId 供自动定位')
+  const rightDialogConversation = store.createConversation(false)
+  rightDialogConversation.mode = 'create'
+  rightDialogConversation.creativeEngine = 'animation'
+  rightDialogConversation.projectId = animationProject.id
+  const rightDialogTargetoBefore = motionSources.get(globalTargetMotionId)
+  const rightDialogRequestStart = modelRequests.length
+  queuedResponses.push(
+    { name: 'read_motion_project', args: { motionId: globalTargetClip.id, query: 'S02' } },
+    { name: 'write_motion_project', args: { motionId: globalTargetClip.id, mode: 'patch', edits: [{ find: '<h1>S02 全局 Logo 已换</h1>', replace: '<h1>S02 右栏全局修改</h1>' }] } },
+    { content: '已按整支片要求修改 S02，同时保留选中片段的定向意见。', toolCalls: [] },
+  )
+  await store.sendMessage(`把 ${globalTargetClip.name} 的标题改成「S02 右栏全局修改」`, {
+    conversationId: rightDialogConversation.id,
+    mode: 'create',
+    automation: 'default',
+    creativeEngine: 'animation',
+    projectId: animationProject.id,
+    clips: [{
+      id: selectedMotionClip.id, name: selectedMotionClip.name, kind: 'motion',
+      trackId: selectedMotionTrack.id, trackName: selectedMotionTrack.name, trackKind: selectedMotionTrack.kind,
+      start: selectedMotionClip.start, duration: selectedMotionClip.duration, url: selectedMotionClip.url,
+      motionId: selectedMotionId, scope: 'clip', note: '这里居中',
+    }],
+  })
+  const rightDialogActivities = rightDialogConversation.messages.at(-1).run.activities
+  assert.equal(
+    rightDialogActivities.filter((activity) => activity.summary === '已阻止访问未选中的动效工程。').length,
+    0,
+    '选中片段 + 右栏整体要求并存时，正文点名的未选中动效工程必须可读可写',
+  )
+  assert.notEqual(motionSources.get(globalTargetMotionId), rightDialogTargetoBefore)
+  assert.match(motionSources.get(globalTargetMotionId), /S02 右栏全局修改/)
+  const rightDialogRequest = modelRequests[rightDialogRequestStart]
+  const rightDialogUserText = rightDialogRequest.messages.filter((message) => message.role === 'user').at(-1).content
+  assert.match(rightDialogUserText, /定向修改/)
+  assert.match(rightDialogUserText, /面向整支片的整体修改要求/)
+  assert.match(rightDialogUserText, /修改意见只绑定各自对应的片段/)
+  assert.match(rightDialogRequest.messages.filter((message) => message.role === 'system').at(-1).content, /用户消息正文是面向整支片的整体修改要求/)
+  assert.equal(rightDialogConversation.messages.at(-1).status, 'done')
   store.selectConversation(textConversationId)
 
   store.setCreativeEngine(textConversationId, 'aigc')
@@ -3626,7 +3669,7 @@ try {
     assert.equal(modelRequests.length, mixedGuardModelsBefore + 1, '混选应直接进入模型')
     assert.equal(videoCreateRequests.length, mixedGuardVideosBefore, '仅分析需求不触发视频生成')
     const mixedRequest = modelRequests.at(-1)
-    assert.equal(mixedRequest.tools.length, 24, '混选也开放完整工具集')
+    assert.equal(mixedRequest.tools.length, 25, '混选也开放完整工具集')
     assert.match(JSON.stringify(mixedRequest.messages), /整体不要放大/)
     assert.match(JSON.stringify(mixedRequest.messages), /左上角补一段说明文字/)
   }
