@@ -37,6 +37,10 @@ try {
     getPinyinToneLabel,
     isHanChar,
     getPronunciationsForChar,
+    countPronunciationOccurrences,
+    getPronunciationOccurrenceAt,
+    getPronunciationPosition,
+    getPronunciationRuleKey,
     filterActivePronunciationRules,
     buildPronunciationDict,
   } = voice
@@ -156,6 +160,78 @@ try {
   assert.equal(buildPronunciationDict([{ word: '中', pinyin: 'bad' }], '中'), undefined)
   assert.equal(buildPronunciationDict([{ word: '', pinyin: 'zhong4' }], '中'), undefined)
 
+  // 位置定位：同一个字在不同位置分别记录，互不覆盖
+  assert.equal(countPronunciationOccurrences('行走在银行', '行'), 2)
+  assert.equal(getPronunciationOccurrenceAt('行走在银行', '行', 0), 0)
+  assert.equal(getPronunciationOccurrenceAt('行走在银行', '行', 4), 1)
+  assert.equal(getPronunciationPosition('行走在银行', '行', 0), 0)
+  assert.equal(getPronunciationPosition('行走在银行', '行', 1), 4)
+  assert.equal(getPronunciationPosition('行走在银行', '行', 2), -1)
+  assert.equal(getPronunciationRuleKey({ word: '行', occurrence: 1 }), '行:1')
+  assert.equal(getPronunciationRuleKey({ word: '行' }), '行:all')
+
+  const occurrenceRules = [
+    { word: '行', pinyin: 'xing2', occurrence: 0 },
+    { word: '行', pinyin: 'hang2', occurrence: 1 },
+  ]
+  assert.deepEqual(
+    filterActivePronunciationRules(occurrenceRules, '行走在银行').map((item) => getPronunciationRuleKey(item)),
+    ['行:0', '行:1'],
+  )
+  assert.equal(
+    filterActivePronunciationRules(occurrenceRules, '只有一处行').every((item) => item.occurrence === 0),
+    true,
+    '删除出现位置后索引越界的规则自动失效',
+  )
+  assert.deepEqual(buildPronunciationDict(occurrenceRules, '行走在银行'), {
+    tone: ['行走/(xing2)走', '银行/银(hang2)'],
+  })
+
+  // 同一位置相同读音：仍发单字规则
+  assert.deepEqual(
+    buildPronunciationDict(
+      [
+        { word: '行', pinyin: 'xing2', occurrence: 0 },
+        { word: '行', pinyin: 'xing2', occurrence: 1 },
+      ],
+      '行走在银行',
+    ),
+    { tone: ['行/(xing2)'] },
+  )
+
+  // 只标了同字其中一处时，只影响这一处
+  assert.deepEqual(
+    buildPronunciationDict([{ word: '行', pinyin: 'xing2', occurrence: 0 }], '行走在银行'),
+    { tone: ['行走/(xing2)走'] },
+  )
+
+  // 相邻同字标了不同读音：用最小上下文词条同时表达
+  assert.deepEqual(
+    buildPronunciationDict(
+      [
+        { word: '行', pinyin: 'xing2', occurrence: 0 },
+        { word: '行', pinyin: 'hang2', occurrence: 1 },
+      ],
+      '行行',
+    ),
+    { tone: ['行行/(xing2)(hang2)'] },
+  )
+
+  // 多个不同汉字分别标注（每次只改一个字，但一次任务可以有多条规则）
+  assert.deepEqual(
+    buildPronunciationDict(
+      [
+        { word: '中', pinyin: 'zhong4', occurrence: 0 },
+        { word: '行', pinyin: 'hang2', occurrence: 0 },
+        { word: '好', pinyin: 'hao4', occurrence: 0 },
+      ],
+      '我在中国银行工作，这很好。',
+    ),
+    {
+      tone: ['中/(zhong4)', '行/(hang2)', '好/(hao4)'],
+    },
+  )
+
   // 请求体拼装：直接复用 api/voice.ts 的导出函数（不发请求）
   const voiceApi = await server.ssrLoadModule('/src/api/voice.ts')
   assert.equal(typeof voiceApi.buildSpeechRequestBody, 'function')
@@ -180,6 +256,19 @@ try {
     text: '没有这个字',
   })
   assert.equal('pronunciation_dict' in omitted, false)
+
+  // 多条规则 + 同字不同位置同时透传
+  const multiBody = buildSpeechRequestBody({
+    ...baseRequest,
+    text: '行走在银行',
+    pronunciation: [
+      { word: '行', pinyin: 'xing2', occurrence: 0 },
+      { word: '行', pinyin: 'hang2', occurrence: 1 },
+    ],
+  })
+  assert.deepEqual(multiBody.pronunciation_dict, {
+    tone: ['行走/(xing2)走', '银行/银(hang2)'],
+  })
 
   console.log('test-voice-pronunciation: ok')
 } finally {

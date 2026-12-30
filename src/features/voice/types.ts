@@ -46,6 +46,13 @@ export interface PronunciationRule {
   word: string
   /** 规范拼音：小写拼音 + 声调数字 1–5，如 zhong4 */
   pinyin: string
+  /**
+   * 针对文案中第几个「word」生效（从 0 开始）。
+   *
+   * 不填表示旧版「全文同字统一读音」规则，兼容已有历史记录；
+   * 新标注按具体位置记录，因此同一个字在不同位置可以分别读不同读音。
+   */
+  occurrence?: number
 }
 
 /** 一次语音合成请求。 */

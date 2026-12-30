@@ -111,25 +111,28 @@
                 <div class="pronunciation-strip-list">
                   <span
                     v-for="rule in activePronunciationRules"
-                    :key="rule.word"
+                    :key="getPronunciationRuleKey(rule)"
                     class="pronunciation-chip"
                   >
                     <button
                       class="pronunciation-chip-main"
                       type="button"
-                      :title="`修改「${rule.word}」的读音`"
+                      :title="rule.occurrence !== undefined && countPronunciationOccurrences(text, rule.word) > 1 ? `修改第 ${rule.occurrence + 1} 处「${rule.word}」的读音` : `修改「${rule.word}」的读音`"
                       @click="openPronunciationForRule(rule)"
                     >
                       <strong>{{ rule.word }}</strong>
                       <em>{{ formatPinyin(rule.pinyin) }}</em>
-                      <span>{{ getPinyinToneLabel(rule.pinyin) }}</span>
+                      <span>
+                        {{ getPinyinToneLabel(rule.pinyin) }}
+                        <template v-if="rule.occurrence !== undefined && countPronunciationOccurrences(text, rule.word) > 1">· 第{{ rule.occurrence + 1 }}处</template>
+                      </span>
                     </button>
                     <button
                       class="pronunciation-chip-remove"
                       type="button"
                       :aria-label="`移除「${rule.word}」的读音标注`"
                       :title="`移除「${rule.word}」的读音标注`"
-                      @click="removePronunciationRule(rule.word)"
+                      @click="removePronunciationRule(rule)"
                     >
                       ×
                     </button>
@@ -1257,7 +1260,9 @@
           <header class="pronunciation-head">
             <div class="pronunciation-headings">
               <span class="studio-kicker">Pronunciation</span>
-              <h2 id="pronunciation-dialog-title">标注「{{ pronunciationChar }}」的读音</h2>
+              <h2 id="pronunciation-dialog-title">
+                标注「{{ pronunciationChar }}」的读音<template v-if="pronunciationOccurrence !== null && pronunciationOccurrenceTotal > 1">（第 {{ pronunciationOccurrence + 1 }} 处）</template>
+              </h2>
               <p>选一个常用读音，或者自己写拼音再挑声调；多音字和声调都会在生成时生效。</p>
             </div>
             <button class="voice-modal-close" type="button" aria-label="关闭读音标注" @click="closePronunciationDialog">
@@ -1347,7 +1352,15 @@
             </div>
 
             <p class="pronunciation-note">
-              发音词典按文字匹配：文案中所有「{{ pronunciationChar }}」都会按这个读音朗读，适合统一修正多音字。
+              <template v-if="pronunciationOccurrence === null">
+                当前编辑的是旧版全文统一规则：文案中所有「{{ pronunciationChar }}」都按这个读音朗读。
+              </template>
+              <template v-else-if="pronunciationOccurrenceTotal > 1">
+                文案中「{{ pronunciationChar }}」共出现 {{ pronunciationOccurrenceTotal }} 次；本次只修改第 {{ pronunciationOccurrence + 1 }} 处，其他位置会分别记录，可以继续选中逐个标注。
+              </template>
+              <template v-else>
+                这个读音会随本次配音一起发送给合成接口。
+              </template>
             </p>
           </div>
 
@@ -1356,9 +1369,9 @@
               v-if="pronunciationExistingRule"
               class="link-btn pronunciation-remove-btn"
               type="button"
-              @click="removePronunciationRule(pronunciationChar)"
+              @click="removePronunciationRule(pronunciationExistingRule)"
             >
-              移除「{{ pronunciationChar }}」的标注
+              移除这处读音标注
             </button>
             <span v-else />
             <div class="pronunciation-foot-actions">
@@ -1785,9 +1798,13 @@ import {
 import { INTERJECTION_TAGS, PAUSE_PRESETS, formatPauseTag } from '@/features/voice/tags'
 import {
   PINYIN_TONES,
+  countPronunciationOccurrences,
   filterActivePronunciationRules,
   formatPinyin,
   getPinyinToneLabel,
+  getPronunciationOccurrenceAt,
+  getPronunciationPosition,
+  getPronunciationRuleKey,
   getPronunciationsForChar,
   isHanChar,
   parsePinyinInput,
@@ -1944,6 +1961,8 @@ const pronunciationDialogRef = ref<HTMLElement | null>(null)
 const pronunciationInputRef = ref<HTMLInputElement | null>(null)
 const pronunciationChar = ref('')
 const pronunciationAnchor = ref(-1)
+/** 当前标注的是第几次出现的 pronunciationChar；null 表示旧版「全文统一」规则。 */
+const pronunciationOccurrence = ref<number | null>(null)
 const pronunciationInput = ref('')
 const pronunciationTone = ref<PinyinTone | null>(null)
 const pronunciationError = ref('')
@@ -1964,8 +1983,16 @@ const pronunciationButtonTitle = computed(() => {
   return '选中一个汉字（或把光标放到字后）标注读音'
 })
 
-const pronunciationExistingRule = computed(
-  () => pronunciationRules.value.find((rule) => rule.word === pronunciationChar.value) || null,
+const pronunciationExistingRule = computed(() => {
+  const char = pronunciationChar.value
+  if (!char) return null
+  if (pronunciationOccurrence.value === null) {
+    return pronunciationRules.value.find((rule) => rule.word === char && rule.occurrence === undefined) || null
+  }
+  return pronunciationRules.value.find((rule) => rule.word === char && rule.occurrence === pronunciationOccurrence.value) || null
+})
+const pronunciationOccurrenceTotal = computed(() =>
+  countPronunciationOccurrences(text.value, pronunciationChar.value),
 )
 const pronunciationSuggestions = computed(() => getPronunciationsForChar(pronunciationChar.value))
 const parsedPronunciation = computed(() => parsePinyinInput(pronunciationInput.value))
@@ -2016,12 +2043,20 @@ function showPronunciationNotice(message: string) {
   }, 4000)
 }
 
-function openPronunciationTarget(char: string, start: number) {
+function openPronunciationTarget(char: string, start: number, occurrence: number | null) {
   if (!isHanChar(char)) return
-  const existing = pronunciationRules.value.find((rule) => rule.word === char)
+  const anchor = start >= 0 ? start : text.value.indexOf(char)
+  const existing =
+    (occurrence !== null
+      ? pronunciationRules.value.find((rule) => rule.word === char && rule.occurrence === occurrence)
+      : undefined)
+    || pronunciationRules.value.find(
+      (rule) => rule.word === char && rule.occurrence === undefined,
+    )
   const parsed = existing ? parsePinyinInput(existing.pinyin) : null
   pronunciationChar.value = char
-  pronunciationAnchor.value = start >= 0 ? start : text.value.indexOf(char)
+  pronunciationAnchor.value = anchor
+  pronunciationOccurrence.value = occurrence
   pronunciationInput.value = parsed?.base || ''
   pronunciationTone.value = parsed?.tone ?? null
   pronunciationError.value = ''
@@ -2035,11 +2070,17 @@ function openPronunciationTarget(char: string, start: number) {
 function openPronunciationForSelection() {
   const selected = selectedHanSelection.value
   if (!selected) return
-  openPronunciationTarget(selected.char, selected.start)
+  const occurrence = getPronunciationOccurrenceAt(text.value, selected.char, selected.start)
+  openPronunciationTarget(selected.char, selected.start, occurrence)
 }
 
 function openPronunciationForRule(rule: PronunciationRule) {
-  openPronunciationTarget(rule.word, text.value.indexOf(rule.word))
+  if (rule.occurrence === undefined) {
+    openPronunciationTarget(rule.word, text.value.indexOf(rule.word), null)
+    return
+  }
+  const position = getPronunciationPosition(text.value, rule.word, rule.occurrence)
+  openPronunciationTarget(rule.word, position, rule.occurrence)
 }
 
 function openPronunciationFromScript() {
@@ -2062,7 +2103,7 @@ function openPronunciationFromScript() {
     if (match) index = match.index
   }
   if (index < 0) return
-  openPronunciationTarget(value[index], index)
+  openPronunciationTarget(value[index], index, getPronunciationOccurrenceAt(value, value[index], index))
 }
 
 function handleScriptDoubleClick() {
@@ -2103,21 +2144,40 @@ function applyPronunciation() {
   const char = pronunciationChar.value
   if (!isHanChar(char)) return
 
+  const occurrence = pronunciationOccurrence.value
   const nextRule: PronunciationRule = { word: char, pinyin: preview.numbered }
-  const index = pronunciationRules.value.findIndex((rule) => rule.word === char)
+  if (occurrence !== null) nextRule.occurrence = occurrence
+  const key = getPronunciationRuleKey(nextRule)
+  const index = pronunciationRules.value.findIndex((rule) => getPronunciationRuleKey(rule) === key)
   pronunciationRules.value = index >= 0
     ? pronunciationRules.value.map((rule, current) => (current === index ? nextRule : rule))
     : [...pronunciationRules.value, nextRule]
 
-  showPronunciationNotice(`已标注「${char}」读作 ${preview.marked}`)
+  if (occurrence !== null && pronunciationOccurrenceTotal.value > 1) {
+    showPronunciationNotice(`已标注第 ${occurrence + 1} 处「${char}」读作 ${preview.marked}`)
+  } else {
+    showPronunciationNotice(`已标注「${char}」读作 ${preview.marked}`)
+  }
   closePronunciationDialog()
 }
 
-function removePronunciationRule(word: string) {
-  if (!pronunciationRules.value.some((rule) => rule.word === word)) return
-  pronunciationRules.value = pronunciationRules.value.filter((rule) => rule.word !== word)
-  showPronunciationNotice(`已移除「${word}」的读音标注`)
-  if (pronunciationOpen.value && pronunciationChar.value === word) closePronunciationDialog()
+function removePronunciationRule(rule: PronunciationRule) {
+  const key = getPronunciationRuleKey(rule)
+  if (!pronunciationRules.value.some((item) => getPronunciationRuleKey(item) === key)) return
+  pronunciationRules.value = pronunciationRules.value.filter((item) => getPronunciationRuleKey(item) !== key)
+  const sameCharRules = pronunciationRules.value.filter((item) => item.word === rule.word)
+  if (!sameCharRules.length) {
+    showPronunciationNotice(`已移除「${rule.word}」的读音标注`)
+  } else {
+    showPronunciationNotice(`已移除「${rule.word}」这处读音标注`)
+  }
+  if (
+    pronunciationOpen.value
+    && pronunciationChar.value === rule.word
+    && pronunciationOccurrence.value === (rule.occurrence ?? null)
+  ) {
+    closePronunciationDialog()
+  }
 }
 
 function closePronunciationDialog() {

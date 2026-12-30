@@ -259,28 +259,242 @@ export function getPronunciationsForChar(char: string): PronunciationSuggestion[
   })
 }
 
-/** 只保留当前文案中仍然出现的读音规则，避免删字后残留。 */
+/** 统计 text 中 word 出现的次数。 */
+export function countPronunciationOccurrences(text: string, word: string): number {
+  const target = String(word || '')
+  if (!target) return 0
+  let count = 0
+  let from = 0
+  while (from <= text.length - target.length) {
+    const found = text.indexOf(target, from)
+    if (found < 0) break
+    count += 1
+    from = found + Math.max(1, target.length)
+  }
+  return count
+}
+
+/** text[index] 这个位置上的 word 是第几次出现（从 0 开始）。 */
+export function getPronunciationOccurrenceAt(text: string, word: string, index: number): number {
+  const target = String(word || '')
+  if (!target || index <= 0) return 0
+  let count = 0
+  let from = 0
+  while (from < index) {
+    const found = text.indexOf(target, from)
+    if (found < 0 || found >= index) break
+    count += 1
+    from = found + Math.max(1, target.length)
+  }
+  return count
+}
+
+/** 找出 word 第 occurrence 次出现的位置；不存在返回 -1。 */
+export function getPronunciationPosition(text: string, word: string, occurrence: number): number {
+  const target = String(word || '')
+  if (!target || !Number.isInteger(occurrence) || occurrence < 0) return -1
+  let from = 0
+  for (let current = 0; current <= occurrence; current += 1) {
+    const found = text.indexOf(target, from)
+    if (found < 0) return -1
+    if (current === occurrence) return found
+    from = found + Math.max(1, target.length)
+  }
+  return -1
+}
+
+/** 规则在列表中的唯一 key：同字不同位置是不同规则。 */
+export function getPronunciationRuleKey(rule: Pick<PronunciationRule, 'word' | 'occurrence'>): string {
+  return `${rule.word}:${rule.occurrence === undefined ? 'all' : rule.occurrence}`
+}
+
+/** 只保留当前文案中仍然有效（出现次数足够）的读音规则，避免删字后残留。 */
 export function filterActivePronunciationRules(rules: PronunciationRule[], text: string): PronunciationRule[] {
-  return rules.filter((rule) => !!rule.word && text.includes(rule.word))
+  return rules.filter((rule) => {
+    const word = String(rule.word || '').trim()
+    if (!word || !text.includes(word)) return false
+    if (rule.occurrence === undefined) return true
+    return Number.isInteger(rule.occurrence) && getPronunciationPosition(text, word, rule.occurrence) >= 0
+  })
+}
+
+interface PronunciationDictEntry {
+  order: number
+  line: string
 }
 
 /**
  * 生成 MiniMax 的 `pronunciation_dict` 请求字段。
- * 没有可用规则时返回 undefined，调用方不发送该字段。
+ *
+ * - 普通多字规则：每个字一条 `字/(pinyin)`，全部一起发送；
+ * - 同一个字在文案里出现多次、且标注了不同读音时，用带上下文的词条
+ *   限定到具体位置，例如 `行走/(xing2)走`、`银行/银(hang2)`，
+ *   这样「行」在「行走」和「银行」里可以分别记录，不会互相覆盖；
+ * - 没有可用规则时返回 undefined，调用方不发送该字段。
  */
 export function buildPronunciationDict(
   rules: PronunciationRule[],
   text: string,
 ): { tone: string[] } | undefined {
-  const tone: string[] = []
-  const seen = new Set<string>()
-  for (const rule of rules) {
-    const word = String(rule.word || '').trim()
-    if (!word || !text.includes(word) || seen.has(word)) continue
-    const parsed = parsePinyinInput(rule.pinyin)
-    if (!parsed.valid || !parsed.base || !parsed.tone) continue
-    tone.push(`${word}/(${parsed.base}${parsed.tone})`)
-    seen.add(word)
+  const entries: PronunciationDictEntry[] = []
+  const seenLines = new Set<string>()
+  const appendEntry = (order: number, line: string) => {
+    if (!line || seenLines.has(line)) return
+    seenLines.add(line)
+    entries.push({ order, line })
   }
+
+  const groups = new Map<string, {
+    order: number
+    rules: PronunciationRule[]
+  }>()
+
+  rules.forEach((rule, index) => {
+    const word = String(rule.word || '').trim()
+    if (!word || !text.includes(word)) return
+    const parsed = parsePinyinInput(rule.pinyin)
+    if (!parsed.valid || !parsed.base || !parsed.tone) return
+
+    const numbered = `${parsed.base}${parsed.tone}`
+    // 旧版/多字词条（如「处理/(chu3)(li3)」）保持原样透传。
+    if (Array.from(word).length > 1) {
+      appendEntry(index, `${word}/(${numbered})`)
+      return
+    }
+    if (rule.occurrence !== undefined) {
+      if (!Number.isInteger(rule.occurrence) || getPronunciationPosition(text, word, rule.occurrence) < 0) return
+    }
+    const existing = groups.get(word)
+    const normalized: PronunciationRule = { word, pinyin: numbered }
+    if (rule.occurrence !== undefined) normalized.occurrence = rule.occurrence
+    if (existing) {
+      existing.rules.push(normalized)
+    } else {
+      groups.set(word, { order: index, rules: [normalized] })
+    }
+  })
+
+  for (const [word, group] of groups) {
+    const positions: number[] = []
+    let from = 0
+    while (from <= text.length - word.length) {
+      const found = text.indexOf(word, from)
+      if (found < 0) break
+      positions.push(found)
+      from = found + Math.max(1, word.length)
+    }
+    if (!positions.length) continue
+
+    // 旧规则没有 occurrence，代表全文统一；同字多条旧规则时保留第一条。
+    let globalPinyin: string | null = null
+    const specific = new Map<number, string>()
+    for (const rule of group.rules) {
+      if (rule.occurrence === undefined) {
+        if (!globalPinyin) globalPinyin = rule.pinyin
+      } else {
+        specific.set(rule.occurrence, rule.pinyin)
+      }
+    }
+
+    const resolved: Array<string | null> = positions.map((_, ordinal) => specific.get(ordinal) ?? globalPinyin)
+    const firstResolved = resolved.find((value): value is string => !!value)
+    if (!firstResolved) continue
+
+    const allResolved = resolved.every((value) => !!value)
+    const allSame = allResolved && resolved.every((value) => value === firstResolved)
+
+    // 只出现一次，或者所有出现位置都标注成同一个读音：直接发单字词典规则。
+    if (positions.length === 1 || allSame) {
+      appendEntry(group.order, `${word}/(${firstResolved})`)
+      continue
+    }
+
+    // 同字在不同位置读音不同/只标注了部分位置：按具体出现位置生成带上下文的词条。
+    const resolvedByPosition = new Map<number, string | null>()
+    positions.forEach((position, ordinal) => resolvedByPosition.set(position, resolved[ordinal]))
+    const occurrenceByPosition = new Map<number, number>()
+    positions.forEach((position, ordinal) => occurrenceByPosition.set(position, ordinal))
+    const covered = new Set<number>()
+
+    const buildReplacement = (start: number, length: number): { replacement: string; used: Array<string | null> } => {
+      let replacement = ''
+      const used: Array<string | null> = []
+      for (let offset = 0; offset < length; offset += 1) {
+        const position = start + offset
+        if (text[position] === word) {
+          const desired = resolvedByPosition.get(position) ?? null
+          used[offset] = desired
+          replacement += desired ? `(${desired})` : word
+        } else {
+          replacement += text[position]
+        }
+      }
+      return { replacement, used }
+    }
+
+    const findCompatibleWindow = (targetPosition: number): { start: number; length: number; replacement: string; used: Array<string | null> } | null => {
+      const maxWindow = Math.min(text.length, 48)
+      const tryWindow = (start: number, length: number) => {
+        const substring = text.slice(start, start + length)
+        const { replacement, used } = buildReplacement(start, length)
+        let search = 0
+        while (search <= text.length - substring.length) {
+          const match = text.indexOf(substring, search)
+          if (match < 0) break
+          let compatible = true
+          for (let offset = 0; offset < length; offset += 1) {
+            if (text[match + offset] !== word) continue
+            const desired = resolvedByPosition.get(match + offset) ?? null
+            if (desired !== (used[offset] ?? null)) {
+              compatible = false
+              break
+            }
+          }
+          if (!compatible) return null
+          search = match + 1
+        }
+        return { start, length, replacement, used }
+      }
+
+      // 优先用最短的上下文词条；通常 1–2 个相邻字就能区分开。
+      for (let length = 1; length <= maxWindow; length += 1) {
+        const minStart = Math.max(0, targetPosition - length + 1)
+        const maxStart = Math.min(targetPosition, text.length - length)
+        for (let start = maxStart; start >= minStart; start -= 1) {
+          const result = tryWindow(start, length)
+          if (result) return result
+        }
+      }
+      // 极端情况（重复句子里同字标了不同读音）退回整段文本，仍然能单独生效。
+      return tryWindow(0, text.length)
+    }
+
+    for (let ordinal = 0; ordinal < positions.length; ordinal += 1) {
+      if (resolved[ordinal] === null || covered.has(ordinal)) continue
+      const targetPosition = positions[ordinal]
+      const window = findCompatibleWindow(targetPosition)
+      if (!window) continue
+      const substring = text.slice(window.start, window.start + window.length)
+      appendEntry(group.order, `${substring}/${window.replacement}`)
+
+      // 同一个上下文词条已经覆盖到的其他同字位置，不必重复生成。
+      let search = 0
+      while (search <= text.length - substring.length) {
+        const match = text.indexOf(substring, search)
+        if (match < 0) break
+        for (let offset = 0; offset < window.length; offset += 1) {
+          if (text[match + offset] !== word) continue
+          const used = window.used[offset] ?? null
+          if (!used) continue
+          const matchedOrdinal = occurrenceByPosition.get(match + offset)
+          if (matchedOrdinal !== undefined && resolved[matchedOrdinal] === used) covered.add(matchedOrdinal)
+        }
+        search = match + 1
+      }
+    }
+  }
+
+  entries.sort((a, b) => a.order - b.order)
+  const tone = entries.map((entry) => entry.line)
   return tone.length ? { tone } : undefined
 }
