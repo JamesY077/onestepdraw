@@ -32,7 +32,7 @@
               :ref="(el: unknown) => setMotionRef(item.clip.id, el)"
               class="stage-media stage-animation stage-motion"
               :class="{ 'is-idle': !visibleSet.has(item.clip.id) }"
-              :src="item.clip.url"
+              :src="item.src"
               :title="item.clip.name"
               disable-click-to-play
               low-power-idle
@@ -299,16 +299,25 @@ watch(() => props.project.aspectRatio, () => nextTick(fitFrame))
 
 const hasClips = computed(() => props.project.tracks.some((track) => track.clips.length > 0))
 
-/** 只依赖 project：播放过程中不重建媒体节点。 */
+/** 动效源码更新后给预览地址带上版本参数：WebView 即使命中旧缓存也会重新加载最新工程。 */
+function versionedMotionPreviewUrl(url: string, version: number) {
+  if (!url || !(version > 0)) return url
+  return `${url}${url.includes('?') ? '&' : '?'}v=${version}`
+}
+
+/** 只依赖 project 与源码版本：播放过程中不重建媒体节点。 */
 const mediaNodes = computed(() => {
-  const list: Array<{ key: string; clip: TimelineClip }> = []
+  const list: Array<{ key: string; clip: TimelineClip; src: string }> = []
   for (const track of props.project.tracks) {
     for (const clip of track.clips) {
       const sourceVersion = clip.kind === 'motion' && clip.motionId
         ? motionStore.stateOf(clip.motionId).sourceVersion
         : 0
       // assetId 会随源码替换变化：iframe / Player 必须重建，不能沿用旧文档继续显示上一版画面。
-      list.push({ key: `${track.id}-${clip.id}-${clip.assetId || ''}-v${sourceVersion}`, clip })
+      const src = clip.kind === 'motion'
+        ? versionedMotionPreviewUrl(clip.url, sourceVersion)
+        : clip.url
+      list.push({ key: `${track.id}-${clip.id}-${clip.assetId || ''}-v${sourceVersion}`, clip, src })
     }
   }
   return list
@@ -900,7 +909,7 @@ watch(
 )
 
 watch(
-  () => [props.project.tracks, props.project.captions],
+  () => [props.project.tracks, props.project.captions, props.project.assets],
   () => {
     refreshActive()
     void nextTick(syncMedia)

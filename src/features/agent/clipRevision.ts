@@ -351,6 +351,11 @@ export function buildLocalMotionRuntimePrompt(): string {
 \`\`\`onestep-motion-clip
 {"motionId":"motion_xxx","name":"S01 标题","start":0,"duration":6}
 \`\`\`
+- 已在时间轴上的工程只改源码，不要再输出 onestep-motion-clip 重复入轨；需要移动、裁剪、删除片段或把已有片段的 duration 同步到新工程时长时，在回复最后输出 onestep-timeline 块（片段 ID 来自项目摘要）：
+\`\`\`onestep-timeline
+{"ops":[{"op":"trim","clipId":"片段ID","start":0,"duration":6}]}
+\`\`\`
+支持 move（start）、trim（start/duration）、delete、volume / opacity（value 0-1）。改短/改长已有工程源码后必须同步对应片段时间轴时长，否则界面仍按旧时长播放。
 - 一个工程只放一镜；禁止把多个镜号写进同一份工程。
 - 每个小节都要撑满：根合成 data-duration、片段 data-duration 与 GSAP 时间线总长不低于时间轴片段时长；写回带 requiredDuration 时短于目标时长会直接拒绝保存，抓帧 duration 短于片段会报 short_duration。
 - 成片规范（${MOTION_EDIT_RULES}）同样适用于本机 CLI：首帧已成立、一镜一个视觉事件、结尾不空白、后段不静止；每镜写完必须跑 check + frames，把 error 级问题修到 0 才算完成，宿主还会再次自动复查。

@@ -113,7 +113,7 @@ import { useSettingsStore } from '@/stores/settingsStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { createFlowSystemPrompt } from '@/features/agent/createSkill'
 import { useEditProjectStore, motionEntryUrl } from '@/stores/editProjectStore'
-import { buildAutoAlignPlan } from '@/features/edit/autoAlign'
+import { AUTO_ALIGN_MENTION, buildAutoAlignPlan } from '@/features/edit/autoAlign'
 import { registerAgentConversationBridge } from '@/stores/agentConversationBridge'
 import { useMotionStore } from '@/stores/motionStore'
 import { useChatModeStore, type AutomationMode, type ConversationMode, type CreativeEngineMode } from '@/stores/chatModeStore'
@@ -284,6 +284,16 @@ export const useAgentStore = defineStore('agent', () => {
   const activeProductionRuns = new Set<string>()
   const cancelledAnimationRuns = new Set<string>()
   const storyboardRevisionTargets = new Map<string, { planId: string; shotId: string }>()
+  /** 本轮同时产出旁白和画面时，交付前自动走一遍逐字对齐；只跟踪宿主生成/修改的素材，上传不触发。 */
+  const generatedTurnMedia = new Map<string, {
+    audio: boolean
+    visual: boolean
+    aligned: boolean
+    assistantId?: string
+    updatedAt: number
+  }>()
+  const generationTurnIds = new Map<string, string>()
+  const deliveryAlignTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
   const activeConversation = computed(
     () => conversations.value.find((conversation) => conversation.id === activeId.value) || null,
@@ -1185,6 +1195,7 @@ ${text}`
             name,
             ...(generation.duration ? { duration: generation.duration } : {}),
           })
+          markGenerationVisual(conversation, generation)
           return
         }
       }
@@ -1207,6 +1218,7 @@ ${text}`
           name,
           ...(generation.kind === 'video' && generation.duration ? { duration: generation.duration } : {}),
         })
+        markGenerationVisual(conversation, generation)
         return
       }
     }
@@ -1230,6 +1242,7 @@ ${text}`
         shot.clipId = clip.id
         shot.clipUrl = clip.url
       }
+      markGenerationVisual(conversation, generation)
     }
   }
 
@@ -1387,19 +1400,39 @@ ${text}`
   }
 
   /** 本机 Agent 回复里带出的 /generated 链接自动入轨。 */
-  function attachLocalMediaToProject(conversation: AgentConversation, content: string) {
+  function attachLocalMediaToProject(
+    conversation: AgentConversation,
+    content: string,
+    context: { turnId?: string; assistantId?: string } = {},
+  ) {
     if (!conversation.projectId) return
     const projects = useEditProjectStore()
+    const added = { audio: false, visual: false }
     for (const media of extractMediaUrls(content)) {
       if (projects.hasAssetUrl(conversation.projectId, media.url)) continue
       const name =
         media.url.split('/').pop()?.split('?')[0] ||
         (media.kind === 'image' ? '生成图片' : media.kind === 'video' ? '生成视频' : '生成音频')
-      projects.appendAsset(conversation.projectId, {
+      const clip = projects.appendAsset(conversation.projectId, {
         name: name.slice(0, 40),
         kind: media.kind,
         url: media.url,
         source: 'chat',
+      })
+      if (!clip) continue
+      if (media.kind === 'audio') added.audio = true
+      else added.visual = true
+    }
+    if (added.audio) {
+      markGeneratedTurnMedia(conversation, 'audio', {
+        turnId: context.turnId,
+        assistantId: context.assistantId,
+      })
+    }
+    if (added.visual) {
+      markGeneratedTurnMedia(conversation, 'visual', {
+        turnId: context.turnId,
+        assistantId: context.assistantId,
       })
     }
   }
@@ -1620,6 +1653,7 @@ ${text}`
     if (result.status === 'applied') {
       generation.replacementStatus = 'replaced'
       generation.attachedToProject = true
+      markGenerationVisual(conversation, generation)
       const originalKind = generation.targetSourceKind
       const convertedToAigc = originalKind === 'motion' || originalKind === 'animation'
       const shotId = conversation.production?.shots.find((shot) =>
@@ -1775,6 +1809,7 @@ ${text}`
     }
     // 保留 reactive 代理：直接改原始对象不会触发结果卡片更新。
     const generation = reactive(built)
+    generationTurnIds.set(generation.id, userTurnId)
     setMessageGeneration(message, generation)
     conversation.updatedAt = Date.now()
     persistNow()
@@ -2000,6 +2035,7 @@ ${text}`
       persistNow()
     } finally {
       activeProductionRuns.delete(production.id)
+      schedulePendingGeneratedTurnAutoAlign(conversation)
     }
   }
 
@@ -2891,6 +2927,7 @@ ${text}`
       cancelledAnimationRuns.delete(production.id)
       production.updatedAt = Date.now()
       persistNow()
+      schedulePendingGeneratedTurnAutoAlign(conversation)
     }
   }
 
@@ -3244,6 +3281,7 @@ ${text}`
   async function attachMotionClipsFromReply(
     conversation: AgentConversation,
     requests: AgentMotionClipRequest[],
+    context: { turnId?: string; assistantId?: string } = {},
   ): Promise<number> {
     if (!requests.length || !conversation.projectId) return 0
     const projectId = conversation.projectId
@@ -3259,6 +3297,29 @@ ${text}`
     for (const request of requests) {
       const meta = list.find((item) => item.id === request.motionId)
       if (!meta) continue
+      const project = projects.getProject(projectId)
+      const existing = project?.tracks
+        .flatMap((track) => track.clips)
+        .find((clip) => clip.kind === 'motion' && clip.motionId === meta.id)
+      if (existing) {
+        // 已有工程只更新本片段的取景/时间，不再重复插一条相同工程的片段。
+        const state = await motion.refreshFromDisk(meta.id, meta).catch(() => null)
+        const sourceDuration = Number(state?.meta?.duration) || Number(meta.duration) || 0
+        if (sourceDuration > 0) projects.syncMotionAssetDuration(projectId, meta.id, sourceDuration)
+        const patch: { start?: number; duration?: number } = {}
+        if (typeof request.start === 'number' && Number.isFinite(request.start) &&
+          Math.abs(request.start - existing.start) > 0.01) {
+          patch.start = request.start
+        }
+        if (typeof request.duration === 'number' && request.duration > 0 &&
+          Math.abs(request.duration - existing.duration) > 0.01) {
+          patch.duration = request.duration
+        }
+        if (Object.keys(patch).length) projects.updateClip(projectId, existing.id, patch)
+        if (sourceDuration > 0) projects.normalizeMotionClipWindow(projectId, meta.id, sourceDuration)
+        markGeneratedTurnMedia(conversation, 'visual', context)
+        continue
+      }
       const clip = projects.appendAsset(
         projectId,
         {
@@ -3276,31 +3337,353 @@ ${text}`
       )
       if (clip) {
         added += 1
-        await motion.load(meta.id).catch(() => null)
+        // 直接重读磁盘源码而不是 load：新入轨或复用工程都要按最新版本重建预览。
+        await motion.refreshFromDisk(meta.id, meta).catch(() => null)
+        markGeneratedTurnMedia(conversation, 'visual', context)
       }
     }
     return added
   }
 
   /**
-   * 本机 Agent 直接改盘，宿主不经过 saveSource。每次改稿结束都重读工程源码，
-   * 保证剪辑区预览显示的是这一轮之后的画面，而不是上一版。
+   * 本机 Agent 直接改盘，宿主不经过 saveSource。每次改稿结束都重读工程源码与元数据，
+   * 把工程时长/取景窗口同步回项目；项目同步造成的版本变化会回传给本轮操作，
+   * 只有期间被人手动改过（before !== expectedRevision）才保持旧版本让调用方判定冲突。
    */
-  async function refreshMotionPreviews(conversation: AgentConversation) {
-    if (!conversation.projectId) return
-    const project = useEditProjectStore().getProject(conversation.projectId)
-    if (!project) return
+  async function syncProjectMotionState(
+    conversation: AgentConversation,
+    expectedRevision?: number,
+  ): Promise<{ changed: boolean; revision?: number }> {
+    if (!conversation.projectId) return { changed: false, revision: expectedRevision }
+    const projectId = conversation.projectId
+    const projects = useEditProjectStore()
+    const project = projects.getProject(projectId)
+    if (!project) return { changed: false, revision: expectedRevision }
+    const before = projects.revisionOf(projectId)
     const ids = new Set<string>()
     for (const track of project.tracks) {
       for (const clip of track.clips) {
         if (clip.kind === 'motion' && clip.motionId) ids.add(clip.motionId)
       }
     }
-    if (!ids.size) return
+    for (const asset of project.assets) {
+      if (asset.kind === 'motion' && asset.motionId) ids.add(asset.motionId)
+    }
+    if (!ids.size) return { changed: false, revision: expectedRevision }
     const motion = useMotionStore()
+    let list = motion.projects
+    try {
+      list = await motion.refreshProjects()
+    } catch {
+      // 列表服务不可用时仍用已有元数据兜底。
+    }
     await Promise.all(
-      [...ids].map((id) => motion.refreshFromDisk(id).catch(() => null)),
+      [...ids].map(async (id) => {
+        const meta = list.find((item) => item.id === id)
+        const entryUrl = motionEntryUrl(id)
+        const previousDuration = project.assets
+          .filter((asset) => asset.kind === 'motion' && (asset.motionId === id || asset.url === entryUrl))
+          .reduce((max, asset) => Math.max(max, Number(asset.duration) || 0), 0)
+        const state = await motion.refreshFromDisk(id, meta).catch(() => null)
+        const duration = Number(state?.meta?.duration) || Number(meta?.duration) || 0
+        if (!(duration > 0)) return
+        const durationChanged = !(previousDuration > 0) || Math.abs(previousDuration - duration) > 0.001
+        projects.syncMotionAssetDuration(projectId, id, duration)
+        // 只有工程源时长真的变化时才归一取景窗口；自动对齐等只改切点的操作不能被重置 trimStart。
+        if (durationChanged) projects.normalizeMotionClipWindow(projectId, id, duration)
+      }),
     )
+    const after = projects.revisionOf(projectId)
+    return {
+      changed: after !== before,
+      revision:
+        expectedRevision !== undefined && before === expectedRevision
+          ? after
+          : expectedRevision,
+    }
+  }
+
+  /** 兼容旧调用名：刷新全部动效预览并把最新状态同步回项目。 */
+  async function refreshMotionPreviews(conversation: AgentConversation) {
+    await syncProjectMotionState(conversation)
+  }
+
+  /** 内置与宿主代执行的自动逐字对齐：转写旁白，回写字幕时间与画面切点，并立即同步动效预览。 */
+  async function performAutoAlign(
+    conversation: AgentConversation,
+    args: Record<string, any> = {},
+    expectedRevision?: number,
+  ): Promise<{ result: Record<string, any>; revision?: number }> {
+    if (!conversation.projectId) {
+      throw new Error('当前对话没有关联剪辑项目，无法执行自动逐字对齐。')
+    }
+    const projects = useEditProjectStore()
+    const project = projects.getProject(conversation.projectId)
+    if (!project) throw new Error('找不到当前剪辑项目，无法执行自动逐字对齐。')
+
+    const audioClips = project.tracks
+      .filter((track) => track.kind === 'audio')
+      .flatMap((track) => track.clips)
+      .filter((clip) => clip.kind === 'audio' && String(clip.url || '').trim())
+      .sort((a, b) => a.start - b.start)
+    if (!audioClips.length) {
+      throw new Error('时间轴缺少音频旁白片段，无法自动逐字对齐；请先上传或生成旁白音频。')
+    }
+
+    const language = String(args.language || '').trim().slice(0, 24) || 'auto'
+    // 已知字幕文案作为转写提示，减少同音字误识别；时间戳仍以真实音频为准。
+    const captionPrompt = [...(project.captions || [])]
+      .sort((a, b) => a.start - b.start)
+      .map((cue) => cue.text)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 600)
+
+    type AgentAutoAlignWord = { text: string; start: number; end: number }
+    type ClipTranscript = {
+      cues: Array<{ start: number; end: number; text: string; words?: AgentAutoAlignWord[] }>
+      words: AgentAutoAlignWord[]
+      language: string
+    }
+    const cache = new Map<string, ClipTranscript>()
+    const transcripts: Array<{
+      clipId: string
+      clipStart: number
+      clipDuration: number
+      trimStart: number
+      cues: ClipTranscript['cues']
+      words: ClipTranscript['words']
+      language: string
+    }> = []
+    const failures: string[] = []
+
+    for (const clip of audioClips) {
+      const url = String(clip.url || '').trim()
+      if (!url.startsWith('/generated/')) {
+        failures.push(`「${clip.name}」不是本机生成的音频地址，无法交给本地语音模型`)
+        continue
+      }
+      let transcript = cache.get(url)
+      if (!transcript) {
+        try {
+          const response = await fetch('/local/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              url,
+              language,
+              ...(captionPrompt ? { prompt: captionPrompt } : {}),
+            }),
+          })
+          const payload = await response.json().catch(() => null)
+          if (!response.ok || !payload || payload.error) {
+            const detail = payload?.error?.message || payload?.error || `HTTP ${response.status}`
+            throw new Error(String(detail))
+          }
+          transcript = {
+            cues: Array.isArray(payload.cues) ? payload.cues : [],
+            words: Array.isArray(payload.words) ? payload.words : [],
+            language: typeof payload.language === 'string' ? payload.language : '',
+          }
+          cache.set(url, transcript)
+        } catch (error: any) {
+          failures.push(`「${clip.name}」转写失败：${String(error?.message || error).slice(0, 160)}`)
+          continue
+        }
+      }
+      transcripts.push({
+        clipId: clip.id,
+        clipStart: clip.start,
+        clipDuration: clip.duration,
+        trimStart: clip.trimStart || 0,
+        cues: transcript.cues,
+        words: transcript.words,
+        language: transcript.language,
+      })
+    }
+
+    if (!transcripts.length) {
+      throw new Error(`自动逐字对齐失败：${failures.join('；') || '本地语音模型不可用。'}`)
+    }
+
+    const alignVisual = args.align_visual !== false && args.alignVisual !== false
+    const plan = buildAutoAlignPlan(project, transcripts, { alignVisual })
+    if (!plan.captions.length && !plan.cuts.length) {
+      throw new Error('本地语音模型没有识别出可对齐的语音，未修改项目。')
+    }
+    const applied = projects.applyAutoAlign(
+      conversation.projectId,
+      { captions: plan.captions, cuts: plan.cuts },
+      expectedRevision,
+    )
+    if (applied.stale) {
+      throw new Error('时间轴在本轮执行期间已被手动修改，本次没有覆盖；请先 read_project 刷新后再试。')
+    }
+    if (!applied.applied) throw new Error('自动逐字对齐没有产生可应用的修改。')
+    let revision = projects.revisionOf(conversation.projectId)
+    // 先同步磁盘工程与项目时长/取景窗口，再让时间轴与预览按同一份最新状态渲染。
+    const synced = await syncProjectMotionState(conversation, revision)
+    revision = synced.revision ?? projects.revisionOf(conversation.projectId)
+    const warnings = [...failures, ...plan.warnings]
+    // 本轮已经显式/自动对齐过，不再让交付后的兜底调度重复执行一次。
+    markGeneratedTurnAligned(conversation)
+    return {
+      revision,
+      result: {
+        ok: true,
+        ...plan.stats,
+        captionMode: plan.captionMode,
+        captions: applied.captions,
+        cuts: applied.cuts,
+        skippedCuts: applied.skippedCuts,
+        audioClips: transcripts.length,
+        warnings,
+        message: `已用本地语音模型转写 ${transcripts.length} 段音频，对齐 ${applied.captions} 条字幕并调整 ${applied.cuts} 个画面片段切点。`,
+      },
+    }
+  }
+
+  function generatedTurnKey(conversationId: string, turnId: string) {
+    return `${conversationId}:${turnId}`
+  }
+
+  function currentTurnId(conversation: AgentConversation) {
+    return latestUserMessage(conversation.messages)?.id || conversation.id
+  }
+
+  function assistantIdForGeneration(conversation: AgentConversation, generationId: string) {
+    const message = conversation.messages.find((item) =>
+      item.role === 'assistant' && messageGenerations(item).some((generation) => generation.id === generationId),
+    )
+    return message?.id
+  }
+
+  function markGenerationVisual(conversation: AgentConversation, generation: AgentGeneration) {
+    if (generation.kind !== 'image' && generation.kind !== 'video') return
+    markGeneratedTurnMedia(conversation, 'visual', {
+      turnId: generationTurnIds.get(generation.id),
+      assistantId: assistantIdForGeneration(conversation, generation.id),
+    })
+  }
+
+  function markGeneratedTurnMedia(
+    conversation: AgentConversation,
+    kind: 'audio' | 'visual',
+    options: { turnId?: string; assistantId?: string } = {},
+  ) {
+    if (!conversation.projectId) return
+    let turnId = options.turnId || currentTurnId(conversation)
+    const key = generatedTurnKey(conversation.id, turnId)
+    let entry = generatedTurnMedia.get(key)
+    // 分镜/动画制作单会为每镜追加内部用户消息；若当前整片队列正在跑且之前这一轮生成过旁白，
+    // 把画面归到那条未对齐的旁白记录上，交付时仍能自动对齐一次。
+    if (kind === 'visual' && !entry?.audio) {
+      const production = conversation.production
+      if (production && activeProductionRuns.has(production.id)) {
+        const prefix = `${conversation.id}:`
+        let audioEntry: (typeof generatedTurnMedia extends Map<string, infer V> ? V : never) | undefined
+        let audioKey = ''
+        for (const [candidateKey, candidate] of generatedTurnMedia) {
+          if (!candidateKey.startsWith(prefix)) continue
+          if (candidate.audio && !candidate.aligned && candidate.updatedAt >= (entry?.updatedAt || 0)) {
+            audioEntry = candidate
+            audioKey = candidateKey
+          }
+        }
+        if (audioEntry) {
+          turnId = audioKey.slice(prefix.length)
+          entry = audioEntry
+        }
+      }
+    }
+    const mark = entry || { audio: false, visual: false, aligned: false, updatedAt: Date.now() }
+    mark[kind] = true
+    mark.updatedAt = Date.now()
+    if (options.assistantId && !mark.assistantId) mark.assistantId = options.assistantId
+    else if (!mark.assistantId && options.turnId) {
+      const assistant = [...conversation.messages].reverse().find((message) => message.role === 'assistant')
+      if (assistant) mark.assistantId = assistant.id
+    }
+    generatedTurnMedia.set(generatedTurnKey(conversation.id, turnId), mark)
+    if (mark.audio && mark.visual && !mark.aligned) {
+      scheduleGeneratedTurnAutoAlign(conversation, turnId)
+    }
+  }
+
+  function markGeneratedTurnAligned(conversation: AgentConversation, turnId?: string) {
+    const key = generatedTurnKey(conversation.id, turnId || currentTurnId(conversation))
+    const entry = generatedTurnMedia.get(key)
+    if (entry) entry.aligned = true
+  }
+
+  function scheduleGeneratedTurnAutoAlign(conversation: AgentConversation, turnId: string) {
+    const key = generatedTurnKey(conversation.id, turnId)
+    if (deliveryAlignTimers.has(key)) return
+    const timer = setTimeout(() => {
+      deliveryAlignTimers.delete(key)
+      void runGeneratedTurnAutoAlign(conversation.id, turnId).catch(() => {})
+    }, 60)
+    deliveryAlignTimers.set(key, timer)
+  }
+
+  function schedulePendingGeneratedTurnAutoAlign(conversation: AgentConversation) {
+    const prefix = `${conversation.id}:`
+    for (const [key, entry] of generatedTurnMedia) {
+      if (!key.startsWith(prefix)) continue
+      if (entry.audio && entry.visual && !entry.aligned) {
+        scheduleGeneratedTurnAutoAlign(conversation, key.slice(prefix.length))
+      }
+    }
+  }
+
+  /**
+   * 同一轮请求里宿主既生成了旁白音频、又生成了画面（图片 / 视频 / 动效 / 成片）时，
+   * 在交付前自动走一遍逐字对齐；只有用户上传素材时不会触发，需用户主动发起。
+   */
+  async function runGeneratedTurnAutoAlign(conversationId: string, turnId: string) {
+    const live = findConversation(conversationId)
+    if (!live || !live.projectId) return
+    const key = generatedTurnKey(conversationId, turnId)
+    const entry = generatedTurnMedia.get(key)
+    if (!entry || entry.aligned || !entry.audio || !entry.visual) return
+    const assistant =
+      (entry.assistantId && live.messages.find((message) => message.id === entry.assistantId)) ||
+      [...live.messages].reverse().find((message) => message.role === 'assistant')
+    if (assistant && assistant.status === 'streaming') return
+    if (
+      assistant &&
+      messageGenerations(assistant).some((generation) =>
+        generation.status === 'running' || generation.queued,
+      )
+    ) {
+      return
+    }
+    if (live.production && activeProductionRuns.has(live.production.id)) return
+    const projects = useEditProjectStore()
+    const revision = projects.revisionOf(live.projectId)
+    entry.aligned = true
+    try {
+      const aligned = await performAutoAlign(live, {}, revision)
+      const note = '已自动走一遍逐字对齐，字幕与画面切点已同步到剪辑台。'
+      if (assistant && !/逐字对齐/.test(assistant.content)) {
+        const base = assistant.content.trim()
+        assistant.content = `${base}${base ? '\n\n' : ''}${note}`.trim()
+      }
+      if (assistant) {
+        assistant.logs = [assistant.logs, `[${note}] ${aligned.result.message}`].filter(Boolean).join('\n').slice(-8000)
+      }
+      live.updatedAt = Date.now()
+      persistNow()
+    } catch (error: any) {
+      if (assistant) {
+        assistant.logs = [
+          assistant.logs,
+          `自动逐字对齐未执行：${String(error?.message || error).slice(0, 160)}`,
+        ].filter(Boolean).join('\n').slice(-8000)
+      }
+      persistNow()
+    }
   }
 
   function retryGeneration(messageId: string, generationId?: string) {
@@ -3669,11 +4052,32 @@ ${text}`
     }
 
     if (call.name === 'run_animation_pipeline') {
-      return executePipelineTool(call, conversation)
+      const projects = useEditProjectStore()
+      const revisionBefore = conversation.projectId ? projects.revisionOf(conversation.projectId) : undefined
+      const result = await executePipelineTool(call, conversation) as Record<string, any> | null
+      if (result?.ok) {
+        markGeneratedTurnMedia(conversation, 'visual', { assistantId: assistant.id })
+        if (
+          conversation.projectId &&
+          revisionBefore !== undefined &&
+          timeline.revision === revisionBefore &&
+          projects.revisionOf(conversation.projectId) !== revisionBefore
+        ) {
+          timeline.revision = projects.revisionOf(conversation.projectId)
+        }
+      }
+      return result
     }
 
     if (call.name.includes('motion_')) {
-      return executeMotionTool(call, conversation, timeline)
+      const result = await executeMotionTool(call, conversation, timeline)
+      if (
+        (call.name === 'create_motion_project' || call.name === 'write_motion_project') &&
+        (result as Record<string, any> | null)?.ok
+      ) {
+        markGeneratedTurnMedia(conversation, 'visual', { assistantId: assistant.id })
+      }
+      return result
     }
 
     if (call.name === 'search_knowledge' || call.name === 'read_knowledge') {
@@ -3872,126 +4276,9 @@ ${text}`
     }
 
     if (call.name === 'auto_align') {
-      if (!conversation.projectId) {
-        throw new Error('当前对话没有关联剪辑项目，无法执行自动逐字对齐。')
-      }
-      const projects = useEditProjectStore()
-      const project = projects.getProject(conversation.projectId)
-      if (!project) throw new Error('找不到当前剪辑项目，无法执行自动逐字对齐。')
-
-      const audioClips = project.tracks
-        .filter((track) => track.kind === 'audio')
-        .flatMap((track) => track.clips)
-        .filter((clip) => clip.kind === 'audio' && String(clip.url || '').trim())
-        .sort((a, b) => a.start - b.start)
-      if (!audioClips.length) {
-        throw new Error('时间轴缺少音频旁白片段，无法自动逐字对齐；请先上传或生成旁白音频。')
-      }
-
-      const language = String(call.args.language || '').trim().slice(0, 24) || 'auto'
-      // 已知字幕文案作为转写提示，减少同音字误识别；时间戳仍以真实音频为准。
-      const captionPrompt = [...(project.captions || [])]
-        .sort((a, b) => a.start - b.start)
-        .map((cue) => cue.text)
-        .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 600)
-
-      type ClipTranscript = {
-        cues: Array<{ start: number; end: number; text: string; words?: AgentAutoAlignWord[] }>
-        words: AgentAutoAlignWord[]
-        language: string
-      }
-      type AgentAutoAlignWord = { text: string; start: number; end: number }
-      const cache = new Map<string, ClipTranscript>()
-      const transcripts: Array<{
-        clipId: string
-        clipStart: number
-        clipDuration: number
-        trimStart: number
-        cues: ClipTranscript['cues']
-        words: ClipTranscript['words']
-        language: string
-      }> = []
-      const failures: string[] = []
-
-      for (const clip of audioClips) {
-        const url = String(clip.url || '').trim()
-        if (!url.startsWith('/generated/')) {
-          failures.push(`「${clip.name}」不是本机生成的音频地址，无法交给本地语音模型`)
-          continue
-        }
-        let transcript = cache.get(url)
-        if (!transcript) {
-          try {
-            const response = await fetch('/local/transcribe', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                url,
-                language,
-                ...(captionPrompt ? { prompt: captionPrompt } : {}),
-              }),
-            })
-            const payload = await response.json().catch(() => null)
-            if (!response.ok || !payload || payload.error) {
-              const detail = payload?.error?.message || payload?.error || `HTTP ${response.status}`
-              throw new Error(String(detail))
-            }
-            transcript = {
-              cues: Array.isArray(payload.cues) ? payload.cues : [],
-              words: Array.isArray(payload.words) ? payload.words : [],
-              language: typeof payload.language === 'string' ? payload.language : '',
-            }
-            cache.set(url, transcript)
-          } catch (error: any) {
-            failures.push(`「${clip.name}」转写失败：${String(error?.message || error).slice(0, 160)}`)
-            continue
-          }
-        }
-        transcripts.push({
-          clipId: clip.id,
-          clipStart: clip.start,
-          clipDuration: clip.duration,
-          trimStart: clip.trimStart || 0,
-          cues: transcript.cues,
-          words: transcript.words,
-          language: transcript.language,
-        })
-      }
-
-      if (!transcripts.length) {
-        throw new Error(`自动逐字对齐失败：${failures.join('；') || '本地语音模型不可用。'}`)
-      }
-
-      const alignVisual = call.args.align_visual !== false && call.args.alignVisual !== false
-      const plan = buildAutoAlignPlan(project, transcripts, { alignVisual })
-      if (!plan.captions.length && !plan.cuts.length) {
-        throw new Error('本地语音模型没有识别出可对齐的语音，未修改项目。')
-      }
-      const applied = projects.applyAutoAlign(
-        conversation.projectId,
-        { captions: plan.captions, cuts: plan.cuts },
-        timeline.revision,
-      )
-      if (applied.stale) {
-        throw new Error('时间轴在本轮执行期间已被手动修改，本次没有覆盖；请先 read_project 刷新后再试。')
-      }
-      if (!applied.applied) throw new Error('自动逐字对齐没有产生可应用的修改。')
-      timeline.revision = projects.revisionOf(conversation.projectId)
-      const warnings = [...failures, ...plan.warnings]
-      return {
-        ok: true,
-        ...plan.stats,
-        captionMode: plan.captionMode,
-        captions: applied.captions,
-        cuts: applied.cuts,
-        skippedCuts: applied.skippedCuts,
-        audioClips: transcripts.length,
-        warnings,
-        message: `已用本地语音模型转写 ${transcripts.length} 段音频，对齐 ${applied.captions} 条字幕并调整 ${applied.cuts} 个画面片段切点。`,
-      }
+      const aligned = await performAutoAlign(conversation, call.args || {}, timeline.revision)
+      if (aligned.revision !== undefined) timeline.revision = aligned.revision
+      return aligned.result
     }
 
     if (call.name === 'prepare_storyboard' || call.name === 'generate_storyboard') {
@@ -4006,6 +4293,8 @@ ${text}`
       if (selectedTarget) {
         const generation = buildAgentGeneration(call)
         if (!generation) throw new Error('缺少可执行的 prompt 生成参数。')
+        const projects = useEditProjectStore()
+        const revisionBefore = conversation.projectId ? projects.revisionOf(conversation.projectId) : undefined
         const targeted = createSelectedTargetGeneration(
           conversation,
           call,
@@ -4020,6 +4309,15 @@ ${text}`
           throw new Error(
             `${call.name === 'generate_image' ? '图片' : '视频'}生成失败：${result?.error || '未知错误'}`,
           )
+        }
+        if (
+          conversation.projectId &&
+          revisionBefore !== undefined &&
+          timeline.revision === revisionBefore &&
+          result.attachedToProject &&
+          projects.revisionOf(conversation.projectId) !== revisionBefore
+        ) {
+          timeline.revision = projects.revisionOf(conversation.projectId)
         }
         const url = result.kind === 'image' ? result.images?.[0] : result.videoUrl
         if (!url) throw new Error('生成成功但没有返回可用素材地址。')
@@ -4055,7 +4353,7 @@ ${text}`
     }
 
     if (call.name === 'generate_voiceover') {
-      return generateVoiceover(call, conversation)
+      return generateVoiceover(call, conversation, assistant)
     }
 
     if (call.name === 'open_voice' || call.name === 'open_3d') {
@@ -4194,6 +4492,20 @@ ${text}`
         // 避免用户看到长时间「没有任何动作」。
         assistant.logs = `已启动 ${engine.name}，正在读取项目与任务…\n`
         await ensureKnowledgeContext(conversation, controller.signal)
+        // 本机 CLI 调不到宿主原生工具：收到 @逐字对齐 时先由宿主完成同一套本地转写与回写，
+        // 预览与项目摘要立即是最新切点，本机 Agent 再按需继续改动画或同步时长。
+        let localAutoAlignNote = ''
+        const wantsAutoAlign = /逐字对齐|逐词对齐/.test(targetUser?.content || '') || (targetUser?.content || '').includes(AUTO_ALIGN_MENTION)
+        if (wantsAutoAlign && conversation.projectId) {
+          try {
+            const aligned = await performAutoAlign(conversation, {}, startRevision)
+            if (aligned.revision !== undefined) startRevision = aligned.revision
+            localAutoAlignNote = `宿主已自动执行逐字对齐：${aligned.result.message}`
+            assistant.logs = `${assistant.logs || ''}${localAutoAlignNote}\n`
+          } catch (error: any) {
+            assistant.logs = `${assistant.logs || ''}自动逐字对齐未执行：${String(error?.message || error).slice(0, 200)}\n`
+          }
+        }
         const projects = useEditProjectStore()
         const project = projects.getProject(conversation.projectId)
         const result = await streamLocalAgent({
@@ -4206,6 +4518,7 @@ ${text}`
           automation: conversation.automation || 'default',
           creativeEngine,
           projectSummary: [
+            localAutoAlignNote ? `[${localAutoAlignNote}]` : '',
             project ? projects.projectSummary(project) : '',
             describeStoryboardPlan(conversation.storyboard),
             describeProduction(conversation.production),
@@ -4250,20 +4563,30 @@ ${text}`
         } else {
           assistant.status = 'done'
           const raw = assistant.content
+          // 本机 Agent 直接写盘：先同步最新源码、元数据与项目时长/取景窗口，
+          // 再应用时间轴操作，避免用旧缓存时长把 Agent 的裁剪又夹回去。
+          const synced = await syncProjectMotionState(conversation, startRevision)
+          if (synced.revision !== undefined) startRevision = synced.revision
           if (selectedRoute === 'animation' && /```onestep-animation/.test(raw)) {
             applyAnimationEditsFromReply(conversation, assistant, selectedClips, startRevision)
-            await attachMotionClipsFromReply(conversation, extractAgentMotionClips(raw))
+            await attachMotionClipsFromReply(conversation, extractAgentMotionClips(raw), {
+              turnId: targetUser?.id,
+              assistantId: assistant.id,
+            })
             assistant.content = stripAgentControlBlocks(assistant.content)
           } else {
             const toolCalls = extractAgentToolCalls(raw)
-            const timelineHandled = applyTimelineOpsFromReply(
+            let timelineHandled = applyTimelineOpsFromReply(
               conversation,
               assistant,
               startRevision,
               allowedClipIds,
             )
             const motionRequests = extractAgentMotionClips(raw)
-            const added = await attachMotionClipsFromReply(conversation, motionRequests)
+            const added = await attachMotionClipsFromReply(conversation, motionRequests, {
+              turnId: targetUser?.id,
+              assistantId: assistant.id,
+            })
             let localReviewFailure = ''
             // 本机 CLI 交付物走与内置 Agent 相同的验收门禁：check + 真实画面帧。
             // 完全模式下不合格镜头最多自动退回修稿两轮，仍不通过就如实标记失败，不把问题镜头当完成。
@@ -4341,8 +4664,11 @@ ${text}`
                   const fixPrompt = [
                     `宿主已按成片规范自动复查你刚才交付的动画工程，下面这些镜头未通过，请只修正问题并保留其他已完成内容：`,
                     ...failures.map((item) => `### ${item.label}（${item.motionId}）\n${item.fixPrompt}`),
-                    '修正后重新写回并复查，最后仍按原格式输出 onestep-motion-clip 块。',
+                    '修正后重新写回并复查。若只是修改已有工程的源码或时长，不要再输出 onestep-motion-clip 重复入轨；需要移动、裁剪或把已有片段同步到新时长时，按协议在回复最后输出 onestep-timeline 块。',
                   ].join('\n\n')
+                  const fixRevision = conversation.projectId
+                    ? useEditProjectStore().revisionOf(conversation.projectId)
+                    : undefined
                   let fixRaw = ''
                   await streamLocalAgent({
                     agentId: engine.id,
@@ -4389,11 +4715,25 @@ ${text}`
                   if (fixRaw.trim()) {
                     assistant.content = `${assistant.content.trim()}\n\n${fixRaw.trim()}`
                     transcript = fixRaw
+                    const syncedFix = await syncProjectMotionState(conversation, fixRevision)
+                    if (
+                      applyTimelineOpsFromReply(
+                        conversation,
+                        assistant,
+                        syncedFix.revision,
+                        allowedClipIds,
+                      )
+                    ) {
+                      timelineHandled = true
+                    }
                   }
                   const newRequests = extractAgentMotionClips(fixRaw)
                   const fresh = newRequests.filter((request) => request.motionId && !targets.has(request.motionId))
                   if (fresh.length) {
-                    await attachMotionClipsFromReply(conversation, fresh)
+                    await attachMotionClipsFromReply(conversation, fresh, {
+                      turnId: targetUser?.id,
+                      assistantId: assistant.id,
+                    })
                     for (const request of fresh) {
                       targets.set(request.motionId, {
                         duration: Number(request.duration) || 0,
@@ -4424,7 +4764,12 @@ ${text}`
             if (added) {
               assistant.content = `${assistant.content}${assistant.content ? '\n\n' : ''}已把 ${added} 个动效工程放上时间轴。`
             }
-            if (!selectedClips.length) attachLocalMediaToProject(conversation, raw)
+            if (!selectedClips.length) {
+              attachLocalMediaToProject(conversation, raw, {
+                turnId: targetUser?.id,
+                assistantId: assistant.id,
+              })
+            }
           }
         }
       } else {
@@ -4635,6 +4980,7 @@ ${text}`
         // 剪辑区预览必须显示这一轮之后的画面，而不是停在上一版。
         if (conversation.projectId) {
           await refreshMotionPreviews(conversation).catch(() => {})
+          schedulePendingGeneratedTurnAutoAlign(conversation)
         }
       }
     }
@@ -4688,7 +5034,11 @@ ${text}`
   }
 
   /** 用户同意后，用 账号语音模型生成旁白；音色按语言与 tone 自动选。 */
-  async function generateVoiceover(call: AgentToolCall, conversation: AgentConversation) {
+  async function generateVoiceover(
+    call: AgentToolCall,
+    conversation: AgentConversation,
+    assistant?: AgentMessage,
+  ) {
     const text = String(call.args.text || '').trim()
     if (!text) throw new Error('generate_voiceover 需要旁白文本。')
     if (text.length > 10000) throw new Error('旁白文本超过 1 万字，请按段落拆成多次生成。')
@@ -4759,6 +5109,9 @@ ${text}`
       } else {
         attached = true
       }
+    }
+    if (attached) {
+      markGeneratedTurnMedia(conversation, 'audio', { assistantId: assistant?.id })
     }
     persistNow()
     return {

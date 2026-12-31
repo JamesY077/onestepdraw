@@ -407,6 +407,7 @@ export async function executeMotionTool(
     const name = shot ? `${shot.id} · ${rawName}` : rawName
     const dimensions = shot && conversation.production ? motionDimensions(conversation.production) : undefined
     const slotDuration = shot?.duration || (typeof call.args.duration === 'number' ? call.args.duration : 0) || template?.duration || 6
+    const revisionBeforeCreate = conversation.projectId ? projects.revisionOf(conversation.projectId) : undefined
     const project = await motion.create({
       name,
       template,
@@ -468,6 +469,13 @@ export async function executeMotionTool(
       if (!clip) throw new Error('时间轴片段创建失败。')
       clipId = clip.id
       if (shot) shot.clipId = clip.id
+      if (
+        revisionBeforeCreate !== undefined &&
+        timeline.revision === revisionBeforeCreate &&
+        projects.revisionOf(conversation.projectId) !== revisionBeforeCreate
+      ) {
+        timeline.revision = projects.revisionOf(conversation.projectId)
+      }
       return {
         ok: true,
         motionId: project.id,
@@ -485,6 +493,13 @@ export async function executeMotionTool(
     } catch (error) {
       // 创建、素材导入、源码写回和入轨是一个事务；任何一步失败都不留下孤儿工程或半入轨片段。
       if (clipId) projects.removeClip(conversation.projectId, clipId)
+      if (
+        revisionBeforeCreate !== undefined &&
+        timeline.revision === revisionBeforeCreate &&
+        projects.revisionOf(conversation.projectId) !== revisionBeforeCreate
+      ) {
+        timeline.revision = projects.revisionOf(conversation.projectId)
+      }
       if (shot) {
         shot.motionId = undefined
         shot.clipId = undefined

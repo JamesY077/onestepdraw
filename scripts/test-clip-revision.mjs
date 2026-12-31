@@ -1444,6 +1444,11 @@ try {
   assert.match(studioChatSource, /watch\(\(\) => props\.conversationId, scrollToLatest\)/, '切换会话也要定位到最新消息')
   const motionPlayer = studioPreviewSource.match(/<hyperframes-player[\s\S]*?\/>/)?.[0] || ''
   assert.ok(motionPlayer, '主画面必须保留 动效播放器')
+  assert.ok(motionPlayer.includes(':src="item.src"'), '动效播放器必须使用带版本参数的预览地址，不能固定原始 URL 命中旧缓存')
+  assert.match(studioPreviewSource, /versionedMotionPreviewUrl\(clip\.url, sourceVersion\)/, '动效预览地址必须按 sourceVersion 生成 cache-busting 参数')
+  assert.match(studioPreviewSource, /\[props\.project\.tracks, props\.project\.captions, props\.project\.assets\]/, '素材源时长变化也必须触发预览重新取景')
+  assert.match(agentStoreSource, /performAutoAlign\(conversation, \{\}, startRevision\)/, '本机 CLI 收到 @逐字对齐 时宿主必须先执行原生对齐')
+  assert.match(agentStoreSource, /\.includes\(AUTO_ALIGN_MENTION\)/, '本机 CLI 路径必须识别 @逐字对齐')
   assert.ok(!motionPlayer.includes(':poster='), '所有 motion 模板的主画面都不得绑定封面 poster')
   assert.equal((studioPreviewSource.match(/@seeked="syncMedia"/g) || []).length, 2, '视频与音频在异步 seek 完成后都必须按最新播放头再定位')
   assert.match(studioPreviewSource, /@timeupdate="syncMotion\(item\.clip\)"/, '动效引擎 异步 state 回写后也必须按最新播放头校正')
@@ -2157,6 +2162,8 @@ try {
   assert.match(localRuntimePrompt, /\/local\/motion\/create/)
   assert.match(localRuntimePrompt, /\/local\/motion\/write/)
   assert.match(localRuntimePrompt, /```onestep-motion-clip/)
+  assert.match(localRuntimePrompt, /```onestep-timeline/)
+  assert.match(localRuntimePrompt, /已有片段的 duration 同步/, '本机动效提示必须要求改稿后同步已有片段时间轴时长')
 
   const { extractAgentMotionClips, stripAgentControlBlocks } = await server.ssrLoadModule('/src/features/agent/tools.ts')
   const motionClips = extractAgentMotionClips(

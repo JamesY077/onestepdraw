@@ -743,6 +743,7 @@ try {
   })
   assert.match(animationPromptWithProject, /## 当前剪辑项目（执行事实/, '动画模式本机 CLI 必须看到项目与分镜摘要')
   assert.match(animationPromptWithProject, /S01 6 秒；S02 7 秒/)
+  assert.match(animationPromptWithProject, /onestep-timeline/, '动画模式本机 CLI 也必须拿到时间轴修改协议')
 
   // 剪辑台窗口直接操作权限：自动预授权 Codex Computer Use，并把真实窗口名写进提示词。
   const localAccess = buildRunPrompt({
@@ -1072,6 +1073,7 @@ try {
   const motionImportRequests = []
   const motionDiscardRequests = []
   const motionSources = new Map()
+  const motionMetas = new Map()
   const motionFetchOverrides = { check: null, frames: null }
   const generationRequests = []
   const videoCreateRequests = []
@@ -1105,6 +1107,36 @@ try {
   axios.defaults.adapter = async (config) => {
     const url = String(config.url || '')
     generationRequests.push({ url: config.url, body: config.data })
+
+    if (url.includes('/audio/minimax/voices/list')) {
+      return {
+        data: {
+          system_voice: [
+            { voice_id: 'Chinese (Mandarin)_Gentleman', voice_name: '沉稳男声', description: '中文旁白' },
+          ],
+          voice_cloning: [],
+          voice_generation: [],
+          base_resp: { status_code: 0 },
+        },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      }
+    }
+    if (url.includes('/audio/speech')) {
+      return {
+        data: {
+          data: { audio: 'fffb9064', status: 2 },
+          extra_info: { audio_length: 4000, audio_format: 'mp3', usage_characters: 4, audio_size: 4 },
+          base_resp: { status_code: 0 },
+        },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      }
+    }
 
     // 视频状态查询：S03 先于 S02 完成，用于验证“预留位置、完成即入轨”。
     const happywanQuery = url.includes('/happywan/videos/tasks/')
@@ -1261,9 +1293,17 @@ try {
   const queuedResponses = []
   const localAgentRequests = []
   const localAgentResponses = []
+  const transcribeRequests = []
   const waitFor = async (check) => {
     for (let index = 0; index < 100 && !check(); index += 1) {
       await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    assert.ok(check(), JSON.stringify({ message: store.activeConversation?.messages.at(-1), generationRequests }))
+  }
+  const waitUntil = async (check, timeoutMs = 2000) => {
+    const deadline = Date.now() + timeoutMs
+    while (!check() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
     }
     assert.ok(check(), JSON.stringify({ message: store.activeConversation?.messages.at(-1), generationRequests }))
   }
@@ -1353,6 +1393,30 @@ try {
         images: ['data:image/jpeg;base64,AAAA', 'data:image/jpeg;base64,BBBB'],
       }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
+    if (href.includes('/local/upload')) {
+      return new Response(JSON.stringify({
+        path: '/tmp/stepframe-mock-uploads/voiceover-mock.mp3',
+        url: '/generated/uploads/voiceover-mock.mp3',
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (href.includes('/local/transcribe')) {
+      const body = JSON.parse(init.body)
+      transcribeRequests.push(body)
+      return new Response(JSON.stringify({
+        ok: true,
+        language: 'zh',
+        cues: [
+          { start: 0.2, end: 1.9, text: '你好' },
+          { start: 2.4, end: 4.0, text: '世界' },
+        ],
+        words: [
+          { text: '你', start: 0.2, end: 0.5 },
+          { text: '好', start: 0.5, end: 1.9 },
+          { text: '世', start: 2.4, end: 3.1 },
+          { text: '界', start: 3.1, end: 4.0 },
+        ],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
     if (href.includes('/local/agent/run')) {
       const body = JSON.parse(init.body)
       localAgentRequests.push(body)
@@ -1374,18 +1438,24 @@ try {
         { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } },
       )
     }
+    if (href.includes('/local/motion/list')) {
+      return new Response(JSON.stringify({ ok: true, projects: [...motionMetas.values()] }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+    }
     if (href.includes('/local/motion/create')) {
       const body = JSON.parse(init.body)
       motionCreateRequests.push(body)
       const id = `motion_mock_${motionCreateRequests.length}`
       motionSources.set(id, '<html><body><div data-composition-id="main" data-start="0" data-duration="4"><section class="clip" data-start="0" data-duration="4" data-track-index="1"></section></div></body></html>')
-      return new Response(JSON.stringify({
-        project: {
-          id, name: body.name, entry: 'index.html', entryUrl: `/local/motion/view/${id}/index.html`,
-          templateId: '', sourceUrl: '', width: body.width || 1280, height: body.height || 720, fps: 30,
-          createdAt: Date.now(), updatedAt: Date.now(), params: {}, missingFiles: [],
-        },
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      const meta = {
+        id, name: body.name, entry: 'index.html', entryUrl: `/local/motion/view/${id}/index.html`,
+        templateId: '', sourceUrl: '', width: body.width || 1280, height: body.height || 720, fps: 30,
+        duration: body.duration || 4,
+        createdAt: Date.now(), updatedAt: Date.now(), params: {}, missingFiles: [],
+      }
+      motionMetas.set(id, meta)
+      return new Response(JSON.stringify({ project: meta }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     if (href.includes('/local/motion/import')) {
       const body = JSON.parse(init.body)
@@ -1445,12 +1515,21 @@ try {
       const body = JSON.parse(init.body)
       motionDiscardRequests.push(body)
       motionSources.delete(body.id)
+      motionMetas.delete(body.id)
       return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     if (href.includes('/local/motion/write')) {
       const body = JSON.parse(init.body)
       motionSources.set(body.id, body.content)
-      return new Response(JSON.stringify({ project: { id: body.id } }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      const previous = motionMetas.get(body.id) || { id: body.id }
+      const matched = String(body.content || '').match(/data-composition-id="main"[^>]*data-duration="([\d.]+)"/)
+      const meta = {
+        ...previous,
+        duration: matched ? Number(matched[1]) : Number(previous.duration) || 4,
+        updatedAt: Date.now(),
+      }
+      motionMetas.set(body.id, meta)
+      return new Response(JSON.stringify({ project: meta }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     if (href.includes('/local/motion/read')) {
       const body = JSON.parse(init.body)
@@ -2304,6 +2383,201 @@ try {
   assert.equal(customDirector.skillName, '自定义导演 Skill')
   assert.match(customDirector.content, /先写五个锚点再写镜头/)
   assert.equal(customDirector.isDefault, false)
+
+  // 本机 CLI Agent 直接改盘后，剪辑台必须立即同步最新源码、源时长与片段窗口，并应用 onestep-timeline 块。
+  const syncProject = projects.createProject('本机 Agent 自动同步剪辑台')
+  const syncClip = projects.appendAsset(syncProject.id, {
+    kind: 'motion',
+    name: 'S01 自动同步',
+    url: '/local/motion/view/motion_sync/index.html',
+    motionId: 'motion_sync',
+    duration: 6,
+    source: 'chat',
+  }, { at: 0, duration: 6 })
+  assert.ok(syncClip)
+  const syncMeta = {
+    id: 'motion_sync',
+    name: 'S01 自动同步',
+    entry: 'index.html',
+    entryUrl: '/local/motion/view/motion_sync/index.html',
+    templateId: '',
+    sourceUrl: '',
+    width: 1280,
+    height: 720,
+    fps: 30,
+    duration: 6,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    params: {},
+    missingFiles: [],
+  }
+  motionSources.set('motion_sync', '<html data-duration="6">v1</html>')
+  motionMetas.set('motion_sync', syncMeta)
+  await motionStore.refreshFromDisk('motion_sync', syncMeta)
+  assert.equal(motionStore.stateOf('motion_sync').sourceVersion, 1)
+  motionSources.set('motion_sync', '<html data-duration="4">v2</html>')
+  motionMetas.set('motion_sync', { ...syncMeta, duration: 4, updatedAt: Date.now() })
+  const syncConversation = store.createConversation()
+  syncConversation.mode = 'create'
+  syncConversation.creativeEngine = 'animation'
+  syncConversation.projectId = syncProject.id
+  localAgentResponses.push([
+    '已把 S01 改短到 4 秒并同步时间轴。',
+    '```onestep-timeline',
+    JSON.stringify({ ops: [{ op: 'trim', clipId: syncClip.id, start: 0, duration: 4 }] }),
+    '```',
+  ].join('\n'))
+  await store.sendMessage('把 S01 改短到 4 秒')
+  const syncedMotion = motionStore.stateOf('motion_sync')
+  assert.equal(syncedMotion.sourceVersion, 2, '本机 Agent 改盘后宿主必须升版并重建预览')
+  assert.equal(syncedMotion.source, '<html data-duration="4">v2</html>')
+  const syncedProject = projects.getProject(syncProject.id)
+  assert.equal(
+    syncedProject.assets.find((asset) => asset.id === syncClip.assetId)?.duration,
+    4,
+    '工程源时长必须同步回项目素材',
+  )
+  const syncedClip = syncedProject.tracks.flatMap((track) => track.clips).find((clip) => clip.id === syncClip.id)
+  assert.equal(syncedClip.duration, 4, '时间轴片段必须同步到新工程时长')
+  assert.equal(syncedClip.trimStart, 0)
+  assert.ok(
+    !store.activeConversation.messages.at(-1).content.includes('onestep-timeline'),
+    '时间轴控制块不能显示在正文里',
+  )
+
+
+  // 本机 CLI 路径收到 @逐字对齐：宿主先执行原生逐字对齐并同步新版旁白切点，预览立刻拿到最新工程。
+  const alignProject = projects.createProject('本机 Agent 逐字对齐同步')
+  const oldAudio = projects.appendAsset(alignProject.id, {
+    kind: 'audio',
+    name: '旁白2',
+    url: '/generated/audio-new-narration.mp3',
+    duration: 6,
+    source: 'upload',
+  }, { at: 0, duration: 6 })
+  const alignClipA = projects.appendAsset(alignProject.id, {
+    kind: 'motion',
+    name: 'S01 对齐第一镜',
+    url: '/local/motion/view/motion_align_a/index.html',
+    motionId: 'motion_align_a',
+    duration: 6,
+    source: 'chat',
+  }, { at: 0, duration: 2 })
+  const alignClipB = projects.appendAsset(alignProject.id, {
+    kind: 'motion',
+    name: 'S02 对齐第二镜',
+    url: '/local/motion/view/motion_align_b/index.html',
+    motionId: 'motion_align_b',
+    duration: 6,
+    source: 'chat',
+  }, { at: 2, duration: 4 })
+  assert.ok(oldAudio && alignClipA && alignClipB)
+  projects.addCaption(alignProject.id, { text: '你好', start: 4.5, duration: 1.5 })
+  projects.addCaption(alignProject.id, { text: '世界', start: 6.2, duration: 1.5 })
+  for (const [id, label] of [['motion_align_a', 'S01 对齐第一镜'], ['motion_align_b', 'S02 对齐第二镜']]) {
+    const meta = {
+      id, name: label, entry: 'index.html', entryUrl: `/local/motion/view/${id}/index.html`,
+      templateId: '', sourceUrl: '', width: 1280, height: 720, fps: 30,
+      duration: 6, createdAt: Date.now(), updatedAt: Date.now(), params: {}, missingFiles: [],
+    }
+    motionMetas.set(id, meta)
+    motionSources.set(id, `<html data-duration="6">${id}-v1</html>`)
+  }
+  await motionStore.refreshFromDisk('motion_align_a', motionMetas.get('motion_align_a'))
+  await motionStore.refreshFromDisk('motion_align_b', motionMetas.get('motion_align_b'))
+  const versionBeforeAlign = motionStore.stateOf('motion_align_a').sourceVersion
+  // 模拟本机 Agent 在回复前已把两个镜头源码改成新版。
+  motionSources.set('motion_align_a', '<html data-duration="6">motion_align_a-v2</html>')
+  motionSources.set('motion_align_b', '<html data-duration="6">motion_align_b-v2</html>')
+  const alignConversation = store.createConversation()
+  alignConversation.mode = 'create'
+  alignConversation.creativeEngine = 'animation'
+  alignConversation.projectId = alignProject.id
+  localAgentResponses.push('已按新版旁白完成逐字对齐，并同步核对最新动画工程。')
+  await store.sendMessage('@逐字对齐 这是新旁白，请重新对齐动画')
+  const alignedProject = projects.getProject(alignProject.id)
+  const alignedA = alignedProject.tracks.flatMap((track) => track.clips).find((clip) => clip.id === alignClipA.id)
+  const alignedB = alignedProject.tracks.flatMap((track) => track.clips).find((clip) => clip.id === alignClipB.id)
+  assert.ok(alignedA && alignedB)
+  assert.ok(Math.abs(alignedA.duration - 2.4) < 0.02, `第一镜切点应吸到新版旁白停顿，实际 ${alignedA.duration}`)
+  assert.ok(Math.abs(alignedB.start - 2.4) < 0.02, `第二镜起点应跟随新版旁白，实际 ${alignedB.start}`)
+  assert.ok(Math.abs(alignedB.trimStart - 0.4) < 0.02, '第二镜取景偏移应保留对齐后的 0.4s，不能被同步重置')
+  assert.ok(Math.abs(alignedProject.captions[0].start - 0.2) < 0.02)
+  assert.ok(Math.abs(alignedProject.captions[1].start - 2.4) < 0.02)
+  assert.equal(transcribeRequests.length, 1, '本机 CLI 路径也应由宿主调用本地转写')
+  assert.equal(transcribeRequests[0].url, '/generated/audio-new-narration.mp3')
+  assert.equal(motionStore.stateOf('motion_align_a').sourceVersion, versionBeforeAlign + 1, '新版动效源码必须升版重建预览')
+  assert.match(motionStore.stateOf('motion_align_a').source, /motion_align_a-v2/)
+  assert.match(localAgentRequests.at(-1).projectSummary, /宿主已自动执行逐字对齐/)
+  assert.ok(!store.activeConversation.messages.at(-1).content.includes('onestep-timeline'))
+
+  // 同一轮同时生成画面和旁白：交付前自动走一遍逐字对齐并写入最新字幕。
+  localAgents.select('builtin')
+  const generatedProject = projects.createProject('同时生成画面与旁白自动对齐')
+  const generatedConversation = store.createConversation()
+  generatedConversation.mode = 'create'
+  generatedConversation.creativeEngine = 'aigc'
+  generatedConversation.projectId = generatedProject.id
+  projects.addCaption(generatedProject.id, { text: '你好', start: 5, duration: 1 })
+  projects.addCaption(generatedProject.id, { text: '世界', start: 6, duration: 1 })
+  const transcribeBeforeGenerated = transcribeRequests.length
+  queuedResponses.push(
+    { name: 'generate_voiceover', args: { text: '你好世界', tone: 'narration' } },
+    { name: 'generate_image', args: { prompt: '一杯咖啡的产品图' } },
+    { content: '旁白和画面都已生成。', toolCalls: [] },
+  )
+  await store.sendMessage('同时生成画面和旁白', { conversationId: generatedConversation.id })
+  await waitUntil(() =>
+    transcribeRequests.length === transcribeBeforeGenerated + 1 &&
+    projects.getProject(generatedProject.id).captions.every((caption) => caption.start < 3),
+  )
+  const generatedAligned = projects.getProject(generatedProject.id)
+  assert.equal(transcribeRequests.length, transcribeBeforeGenerated + 1, '同时生成画面与旁白后应自动转写一次')
+  assert.equal(transcribeRequests.at(-1).url, '/generated/uploads/voiceover-mock.mp3')
+  assert.ok(Math.abs(generatedAligned.captions[0].start - 0.2) < 0.02, '自动对齐后字幕应吸到真实语音时间')
+  assert.ok(Math.abs(generatedAligned.captions[1].start - 2.4) < 0.02)
+  assert.ok(generatedAligned.tracks.some((track) => track.kind === 'audio' && track.clips.length), '旁白应已进入音频轨')
+  assert.ok(
+    generatedAligned.tracks.some((track) => track.kind !== 'audio' && track.clips.some((clip) => clip.kind === 'image')),
+    '画面应已进入画面轨',
+  )
+  assert.match(
+    store.conversations.find((item) => item.id === generatedConversation.id)?.messages.at(-1)?.content || '',
+    /自动走一遍逐字对齐/,
+    '交付消息应说明已自动逐字对齐',
+  )
+
+  // 只生成旁白、没有生成画面时，不触发自动逐字对齐。
+  const audioOnlyProject = projects.createProject('仅生成旁白不自动对齐')
+  const audioOnlyConversation = store.createConversation()
+  audioOnlyConversation.mode = 'create'
+  audioOnlyConversation.creativeEngine = 'animation'
+  audioOnlyConversation.projectId = audioOnlyProject.id
+  queuedResponses.push(
+    { name: 'generate_voiceover', args: { text: '只有旁白' } },
+    { content: '旁白已生成。', toolCalls: [] },
+  )
+  await store.sendMessage('只生成旁白', { conversationId: audioOnlyConversation.id })
+  await new Promise((resolve) => setTimeout(resolve, 120))
+  assert.equal(transcribeRequests.length, transcribeBeforeGenerated + 1, '缺少画面时不得自动逐字对齐')
+
+  // 项目里已经同时有音频和画面，但本轮只是查看/上传素材、没有要求逐字对齐：不得擅自触发。
+  const existingProject = projects.createProject('已有素材不自动对齐')
+  projects.appendAsset(existingProject.id, {
+    kind: 'audio', name: '已有旁白', url: '/generated/uploads/existing.mp3', duration: 4, source: 'upload',
+  }, { at: 0, duration: 4 })
+  projects.appendAsset(existingProject.id, {
+    kind: 'image', name: '已有画面', url: '/generated/uploads/existing.png', source: 'upload',
+  }, { at: 0, duration: 4 })
+  const existingConversation = store.createConversation()
+  existingConversation.mode = 'create'
+  existingConversation.creativeEngine = 'animation'
+  existingConversation.projectId = existingProject.id
+  queuedResponses.push({ content: '已收到，没有改动时间轴。', toolCalls: [] })
+  await store.sendMessage('看看当前项目里的素材', { conversationId: existingConversation.id })
+  await new Promise((resolve) => setTimeout(resolve, 120))
+  assert.equal(transcribeRequests.length, transcribeBeforeGenerated + 1, '只查看或上传素材不得触发自动逐字对齐')
+
   pipelineStore.resetAll()
   localStorage.removeItem('artskills')
   pipelineStore.refresh()

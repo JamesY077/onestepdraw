@@ -86,13 +86,19 @@ function clipEnd(clip: TimelineClip): number {
 
 /**
  * 判定剪辑台是否已具备自动逐字对齐所需的音频与画面：
- * - 音频：任意音频轨道上存在片段；
- * - 画面：任意画面 / 叠加轨道上存在 video / image / animation / motion 片段。
+ * - 音频：任意音频轨道上存在片段，或弹窗里已选择音频文件准备上传；
+ * - 画面：任意画面 / 叠加轨道上存在 video / image / animation / motion 片段，
+ *   或弹窗里已选择画面文件准备上传。
+ * 只有两侧同时存在时 ready 才为 true，按钮和确认入口都按这个条件启用。
  */
-export function autoAlignMaterialState(project: EditProject | null | undefined): AutoAlignMaterialState {
+export function autoAlignMaterialState(
+  project: EditProject | null | undefined,
+  options: { audioUploaded?: boolean; visualUploaded?: boolean } = {},
+): AutoAlignMaterialState {
   const tracks = project?.tracks || []
-  const hasAudio = tracks.some((track) => track.kind === 'audio' && track.clips.length > 0)
-  const hasVisual = tracks.some(
+  const hasAudio = !!options.audioUploaded ||
+    tracks.some((track) => track.kind === 'audio' && track.clips.length > 0)
+  const hasVisual = !!options.visualUploaded || tracks.some(
     (track) => track.kind !== 'audio' && track.clips.some((clip) => isVisualClip(clip)),
   )
   const missing: AutoAlignMissingMaterial[] = []
@@ -156,9 +162,10 @@ export function buildAutoAlignPrompt(
     '2. 以真实语音时间为基准对齐时间轴：把逐字/逐词时间回写到项目字幕 captions（可按可读句合并，但每个字/词的时间必须来自实际音频）；画面、镜头与动画的关键切点对齐到对应口播的句读或换气处，不切在词中间。',
     '3. 先读取当前项目与轨道状态，保留现有素材、轨道、文案和总时长；只调整对齐所需的字幕时间与片段切点，不改写用户文案。',
     '4. 如果画面或音频仍有缺失，直接说明缺哪一侧，不要编造逐字时间；完成后汇报对齐覆盖的片段数、字数、使用的音频，以及仍存在的偏差。',
+    '5. 对齐由宿主原生能力直接完成，不要为此编写临时脚本、/tmp 文件、独立对齐副本或触发下载/保存弹窗；如确有中间文件，只能跟随当前项目目录保存且不要询问用户保存位置。',
   ]
   if (visualMissing) {
-    lines.push('5. 当前时间轴尚未检测到画面片段：先完成音频转写与逐字时间，等待或提示用户补充画面后再落对齐切点。')
+    lines.push('6. 当前时间轴尚未检测到画面片段：先完成音频转写与逐字时间，等待或提示用户补充画面后再落对齐切点。')
   }
   return lines.join('\n')
 }

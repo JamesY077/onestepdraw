@@ -1146,6 +1146,35 @@ try {
     globalThis.fetch = originalFetch
   }
 
+  // 工程时长元数据变化同样要推进 sourceVersion，并更新 store 里的 meta。
+  let metaProbe = { id: 'motion_meta_probe', duration: 6, entryUrl: '/local/motion/view/motion_meta_probe/index.html' }
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/local/motion/list')) {
+      return new Response(JSON.stringify({ ok: true, projects: [metaProbe] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    if (String(url).includes('/local/motion/read')) {
+      return new Response(JSON.stringify({ ok: true, content: '<html>same</html>' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    throw new Error(`未拦截的请求：${url}`)
+  }
+  try {
+    const loadedMeta = await motionStore.refreshFromDisk('motion_meta_probe')
+    assert.equal(loadedMeta.sourceVersion, 1)
+    assert.equal(loadedMeta.meta?.duration, 6)
+    metaProbe = { ...metaProbe, duration: 4 }
+    const changedMeta = await motionStore.refreshFromDisk('motion_meta_probe')
+    assert.equal(changedMeta.sourceVersion, 2, '工程时长变化后必须升版，预览与取景才按新时长重建')
+    assert.equal(changedMeta.meta?.duration, 4)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+
   // 动效复查工具：检测环境缺 esbuild 时必须明确告知不要改稿，而不是伪装成源码错误。
   globalThis.fetch = async (url, init = {}) => {
     const href = String(url)

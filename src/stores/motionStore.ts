@@ -126,13 +126,22 @@ export const useMotionStore = defineStore('motion', () => {
    * 本机 CLI Agent 与官方 Studio 会直接改盘，不经过 saveSource。
    * 改动完成后重读一次源码，源码变了就升版，主画面与检查器才会重建为最新画面。
    */
-  async function refreshFromDisk(id: string) {
+  async function refreshFromDisk(id: string, knownMeta?: MotionProject) {
     const state = stateOf(id)
-    const source = await readMotionFile(id)
+    const [source, list] = await Promise.all([
+      readMotionFile(id),
+      knownMeta ? Promise.resolve(projects.value) : refreshProjects().catch(() => projects.value),
+    ])
+    const meta = knownMeta || list.find((item) => item.id === id) || state.meta
+    const durationChanged =
+      !!meta &&
+      Math.abs((Number(meta.duration) || 0) - (Number(state.meta?.duration) || 0)) > 0.001
     const changed = state.source === undefined || state.source !== source
+    if (meta) state.meta = meta
     state.source = source
     state.variables = parseMotionVariables(source)
-    if (changed) {
+    // 源码或工程时长变化都必须升版：主画面既要重新加载最新源码，也要按新时长重建取景。
+    if (changed || durationChanged) {
       state.sourceVersion += 1
       invalidateRender(state)
     }

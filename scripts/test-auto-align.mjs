@@ -104,6 +104,17 @@ try {
     }, `${visualKind} 应视为可对齐画面`)
   }
 
+  // 弹窗内已选上传文件同样参与两侧判定：只有音频+画面同时具备才可确认
+  assert.equal(autoAlignMaterialState(projectWith([]), { audioUploaded: true }).ready, false)
+  assert.equal(autoAlignMaterialState(projectWith([]), { visualUploaded: true }).ready, false)
+  assert.deepEqual(autoAlignMaterialState(projectWith([]), { audioUploaded: true }).missing, ['visual'])
+  assert.deepEqual(autoAlignMaterialState(projectWith([]), { visualUploaded: true }).missing, ['audio'])
+  assert.equal(autoAlignMaterialState(projectWith([]), { audioUploaded: true, visualUploaded: true }).ready, true)
+  assert.equal(autoAlignMaterialState(audioOnly, { visualUploaded: true }).ready, true)
+  assert.equal(autoAlignMaterialState(visualOnly, { audioUploaded: true }).ready, true)
+  assert.equal(autoAlignMaterialState(audioOnly, { audioUploaded: true }).ready, false)
+  assert.equal(autoAlignMaterialState(visualOnly, { visualUploaded: true }).ready, false)
+
   // 叠加轨上的画面片段也计入画面素材
   const overlayState = autoAlignMaterialState(projectWith([
     { id: 'trk_a', kind: 'audio', name: '旁白', clips: [clip('a', 'audio', '旁白')] },
@@ -127,6 +138,8 @@ try {
   assert.match(readyPrompt, /不要重新生成配音或画面/)
   assert.match(readyPrompt, /回写到项目字幕 captions/)
   assert.match(readyPrompt, /不切在词中间/)
+  assert.match(readyPrompt, /不要为此编写临时脚本/)
+  assert.match(readyPrompt, /保存弹窗/)
   assert.doesNotMatch(readyPrompt, /尚未检测到画面片段/)
 
   // 缺画面时提示词明确说明当前没有画面，不迫使 Agent 编造
@@ -233,9 +246,17 @@ try {
   assert.match(agentStoreSource, /applyAutoAlign\(/)
   const storeSource = readFileSync('src/stores/editProjectStore.ts', 'utf8')
   assert.match(storeSource, /function applyAutoAlign/)
+  assert.match(agentStoreSource, /async function performAutoAlign/, '自动逐字对齐必须走可复用的宿主执行入口')
+  assert.match(agentStoreSource, /宿主已自动执行逐字对齐/, '本机 CLI 路径也要在收到 @逐字对齐 时先执行原生对齐')
+  assert.match(agentStoreSource, /自动走一遍逐字对齐/, '同时生成画面和旁白时交付前应自动逐字对齐')
+  assert.match(agentStoreSource, /markGeneratedTurnMedia/, '生成画面与旁白时要记录本轮生成素材并触发交付前对齐')
   const serverSource = readFileSync('server/local/server.mjs', 'utf8')
   assert.match(serverSource, /function resolveTranscribeFile/)
   assert.match(serverSource, /function handleTranscribe/)
+  const localPromptSource = readFileSync('server/local/agents.mjs', 'utf8')
+  assert.match(localPromptSource, /宿主已在本轮开始前用原生 auto_align 完成本机语音模型转写/, '本机 CLI 提示词要说明宿主已执行对齐，避免重复转写或另存副本')
+  assert.match(localPromptSource, /禁止为逐字对齐创建任何临时脚本/, '本机 CLI 提示词要禁止为对齐生成临时脚本')
+  assert.match(localPromptSource, /保存弹窗/, '对齐产物跟随项目存储，不触发下载保存弹窗')
 
   // 输入框高亮：@逐字对齐 必须被识别为引用 token，且不影响已有引用
   const segments = splitMentionSegments(`${AUTO_ALIGN_MENTION} 请执行 @素材1`, [AUTO_ALIGN_MENTION, '@素材1'])
@@ -255,6 +276,10 @@ try {
   const studioSource = readFileSync('src/views/EditStudio.vue', 'utf8')
   assert.match(studioSource, /@auto-align="openAutoAlign"/)
   assert.match(studioSource, /上传需要对齐的视频的音频/)
+  assert.match(studioSource, /上传需要对齐的画面素材/)
+  assert.match(studioSource, /autoAlignDialogState\.value\.ready/, '弹窗确认必须要求音频与画面两侧同时存在')
+  assert.doesNotMatch(studioSource, /补充对齐的画面素材（可选）/, '画面素材不再是可选上传')
+  assert.doesNotMatch(studioSource, /不上传也会先把提示词写入对话框/)
   assert.match(studioSource, /confirmAutoAlign/)
   assert.match(studioSource, /buildAutoAlignPrompt/)
   assert.match(studioSource, /insertAutoAlignPrompt/)

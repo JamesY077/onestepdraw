@@ -439,11 +439,12 @@
           <button type="button" aria-label="关闭自动逐字对齐" @click="closeAutoAlign">✕</button>
         </header>
         <div class="align-body">
-          <div class="align-state" :class="{ ok: autoAlignState.hasAudio }">
+          <div class="align-state" :class="{ ok: autoAlignDialogState.hasAudio }">
             <span class="align-state-dot" aria-hidden="true" />
             <div>
               <strong>音频旁白</strong>
               <p v-if="autoAlignState.hasAudio">已检测到音频轨道：{{ autoAlignAudioSummary }}</p>
+              <p v-else-if="autoAlignAudioFile">已选择上传：{{ autoAlignAudioFile.name }}</p>
               <p v-else>还没有可对齐的音频</p>
             </div>
           </div>
@@ -453,18 +454,19 @@
             <small>{{ autoAlignAudioFile ? `${autoAlignFileSize(autoAlignAudioFile)} · 点击更换` : '支持 MP3 / WAV / M4A / AAC 等音频文件' }}</small>
           </label>
 
-          <div class="align-state" :class="{ ok: autoAlignState.hasVisual }">
+          <div class="align-state" :class="{ ok: autoAlignDialogState.hasVisual }">
             <span class="align-state-dot" aria-hidden="true" />
             <div>
               <strong>画面素材</strong>
               <p v-if="autoAlignState.hasVisual">已检测到画面轨道：{{ autoAlignVisualSummary }}</p>
+              <p v-else-if="autoAlignVisualFile">已选择上传：{{ autoAlignVisualFile.name }}</p>
               <p v-else>还没有视频 / 动画 / 动效画面</p>
             </div>
           </div>
           <label v-if="!autoAlignState.hasVisual" class="align-upload" :class="{ picked: !!autoAlignVisualFile }">
             <input type="file" accept="video/*,image/*,.mp4,.mov,.webm,.m4v,.png,.jpg,.jpeg,.webp,.gif" @change="pickAutoAlignVisual" />
-            <span class="align-upload-title">{{ autoAlignVisualFile ? autoAlignVisualFile.name : '补充对齐的画面素材（可选）' }}</span>
-            <small>{{ autoAlignVisualFile ? `${autoAlignFileSize(autoAlignVisualFile)} · 点击更换` : '视频 / 图片；不上传也会先把提示词写入对话框' }}</small>
+            <span class="align-upload-title">{{ autoAlignVisualFile ? autoAlignVisualFile.name : '上传需要对齐的画面素材' }}</span>
+            <small>{{ autoAlignVisualFile ? `${autoAlignFileSize(autoAlignVisualFile)} · 点击更换` : '支持视频 / 图片（MP4 / MOV / PNG / JPG 等）' }}</small>
           </label>
 
           <p v-if="autoAlignUploadError" class="align-error">{{ autoAlignUploadError }}</p>
@@ -472,8 +474,8 @@
         <footer>
           <span class="align-hint">
             {{ autoAlignCanConfirm
-              ? '确认后上传所选素材并把提示词写入对话框，不会自动发送。'
-              : '先选择需要对齐的音频，再点确认。' }}
+              ? '音频与画面已齐，确认后上传所选素材并把提示词写入对话框，不会自动发送。'
+              : autoAlignMissingHint }}
           </span>
           <button type="button" @click="closeAutoAlign">取消</button>
           <button
@@ -643,6 +645,10 @@ const SHORTCUT_GROUPS = [
 const projectId = computed(() => String(route.params.id || ''))
 const project = computed(() => projectStore.getProject(projectId.value))
 const autoAlignState = computed(() => autoAlignMaterialState(project.value))
+const autoAlignDialogState = computed(() => autoAlignMaterialState(project.value, {
+  audioUploaded: !!autoAlignAudioFile.value,
+  visualUploaded: !!autoAlignVisualFile.value,
+}))
 const autoAlignAudioSummary = computed(() => {
   const clips = project.value?.tracks
     .filter((track) => track.kind === 'audio')
@@ -663,8 +669,14 @@ const autoAlignVisualSummary = computed(() => {
   return names.length > 3 ? `${shown} 等 ${names.length} 段` : shown
 })
 const autoAlignCanConfirm = computed(() =>
-  !!project.value && (autoAlignState.value.hasAudio || !!autoAlignAudioFile.value),
+  !!project.value && autoAlignDialogState.value.ready,
 )
+const autoAlignMissingHint = computed(() => {
+  const missing: string[] = []
+  if (!autoAlignDialogState.value.hasAudio) missing.push('音频旁白')
+  if (!autoAlignDialogState.value.hasVisual) missing.push('画面素材')
+  return `还需要补充${missing.join('和')}，两侧齐全后才能确认。`
+})
 /** 素材库点选后先在这里预览，确认后再由用户点「加入轨道」。 */
 const previewAssetId = ref('')
 const previewAsset = computed(() => project.value?.assets.find((item) => item.id === previewAssetId.value) || null)

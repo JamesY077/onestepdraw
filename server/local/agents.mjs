@@ -912,6 +912,11 @@ export function buildRunPrompt({
                 projectSummary,
                 '- 重做或新增镜头时必须保留用户要求的镜号、每镜秒数与时间轴顺序；每镜一个独立工程，工程名含镜号。',
                 '- 已有分镜/制作单里的秒数就是本镜的目标时长，写入与复查时必须按该时长校验，不得缩短或让动画提前结束。',
+                '- 当用户要求移动、裁剪、删除片段、调整音量/透明度，或改稿后工程时长变化需要同步已有片段时间轴时，在回复最后输出：',
+                '```onestep-timeline',
+                '{"ops":[{"op":"trim","clipId":"片段ID","start":0,"duration":6}]}',
+                '```',
+                '支持 move（start）、trim（start/duration）、delete、volume / opacity（value 0-1）。片段 ID 必须来自上面的摘要。已有片段只通过 onestep-timeline 更新，不要再输出 onestep-motion-clip 重复入轨。',
               ]
             : []),
         ]
@@ -979,6 +984,7 @@ export function buildRunPrompt({
     `- 渲染成片：POST ${baseUrl}/local/motion/render  {"id":"motion_xxx","end":6,"duration":6}，再用 GET /local/motion/render/status?jobId= 轮询；渲染前会跑与内置一致的真实帧门禁，成片规范未通过会阻止渲染，只有用户明确要求跳过规范时才可传 "force":true`,
     `- 模板检索：GET ${baseUrl}/local/motion/templates?query=美漫&limit=6，再用 ?id=builtin:xxx 或 ?id=motion-xxx 取完整条目（含 aesthetic.brief 通用审美规范与 motionStandard 成片标准）；动效模板库 条目可作 template 传给 /local/motion/create，内置模板按 guide 从空白工程实现。不要声称没有模板检索工具`,
     '- 新建或改完后需要入轨时，在回复最后单独输出 ```onestep-motion-clip 块：{"motionId":"motion_xxx","name":"S01 标题","start":0,"duration":6}',
+    '- onestep-motion-clip 只用于新建或尚未入轨的工程；已有片段不要重复输出该块，改用 ```onestep-timeline 块调 move/trim（start/duration），改短或改长工程源码后必须把对应片段 duration 同步到新时长，否则剪辑台仍按旧时长播放。',
   ]
 
   // 参考链接与网页取证：CLI 没有宿主工具，必须把本机 /local/web/* 接口写清楚。
@@ -1170,7 +1176,7 @@ export function buildRunPrompt({
     '',
     '工作原则：',
     ...workPrinciples,
-    '- 用户消息出现 @逐字对齐 时：内置 Agent 直接调用原生 auto_align 工具完成本机语音模型转写与逐字/逐词时间对齐，把字幕时间与画面切点回写项目；不要按字数估算，不要重新生成配音或画面，缺少音频或画面时如实指出缺哪一侧。本机 CLI 环境无法调用原生工具时，可 POST /local/transcribe 传 {"url":"/generated/..."} 获取逐字时间并在回复中说明结果或限制，不要伪造已写回。',
+    '- 用户消息出现 @逐字对齐 或要求逐字对齐时：宿主已在本轮开始前用原生 auto_align 完成本机语音模型转写，字幕时间与画面切点已回写当前剪辑项目（执行结果会标在项目摘要开头）。请直接核对最新剪辑项目摘要，不要重复转写、不要按字数估算、不要另存独立对齐副本或重新生成配音/画面；禁止为逐字对齐创建任何临时脚本、/tmp 目录文件、辅助 HTML/打包文件或触发下载/保存弹窗，确需中间文件只能写进当前项目目录且不要询问用户保存位置；若用户还要求校准动画时长或镜内节奏，直接在原工程源码上修改，并用 onestep-timeline 在原项目上同步片段切点与 duration。摘要未出现执行结果时说明缺哪一侧或宿主未完成，不要伪造已写回。',
     '- 只修改与当前任务相关的文件，不要执行删除类命令，不要提交 git。',
     '- 用中文回答，先说结果，再简要说明改了什么。',
     ...(animationStandardBlock ? [animationStandardBlock] : []),
